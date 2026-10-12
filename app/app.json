@@ -11,6 +11,11 @@
       "supportsTablet": false,
       "bundleIdentifier": "tech.knowledgegraph.kgc",
       "buildNumber": "1",
+      "icon": {
+        "light": "./assets/images/icon.png",
+        "dark": "./assets/images/icon-dark.png",
+        "tinted": "./assets/images/icon-tinted.png"
+      },
       "config": {
         "usesNonExemptEncryption": false
       },
@@ -117,7 +122,7 @@
         {
           "backgroundColor": "#222c4f",
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 76
+          "imageWidth": 200
         }
       ],
       "expo-font",
