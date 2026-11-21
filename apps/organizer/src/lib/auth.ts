@@ -9,7 +9,7 @@ import { redirect } from 'next/navigation';
 import { COLLECTIONS, type TeamRole } from '@kgc/shared';
 import { db } from './firestore';
 import { endMemberSessions, findMember, stampSignIn } from './team';
-import { canExport, canMoveTrack, canOpen, canRunAction, cfpScope, homeFor, inCfpScope } from './team-core';
+import { canExport, canMoveTrack, canOpen, canRunAction, cfpScope, homeFor, inCfpScope, isDocId } from './team-core';
 import {
   SESSION_COOKIE,
   cookieOptions,
@@ -402,7 +402,7 @@ export async function submissionsInScope(
   if (scope === null) return true;
   // An id that is not a plain document id (empty, or with a slash that would
   // address some other document) is refused rather than read.
-  if (ids.some((id) => !/^[A-Za-z0-9_-]{1,128}$/.test(id))) return false;
+  if (!ids.every(isDocId)) return false;
   if (ids.length === 0) return true;
   const refs = [...new Set(ids)].map((id) => db().collection(COLLECTIONS.submissions).doc(id));
   const snaps = await db().getAll(...refs);

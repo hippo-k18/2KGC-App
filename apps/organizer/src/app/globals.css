@@ -3975,6 +3975,13 @@ html:has(dialog[open]) {
     max-width: 100%;
   }
 
+  /* A field's group in a wrapping flex form sizes to the field, so the field's
+     max-width had nothing to be a percentage of (the Call picker, T446). */
+  .whova-form-group:has(> .whova-input-sm, > .whova-input-lg, > .whova-input-xl) {
+    max-width: 100%;
+    min-width: 0;
+  }
+
   /* A form row is one column here, so a short field has the line to itself. */
   .form-row .whova-input-sm {
     width: 100%;

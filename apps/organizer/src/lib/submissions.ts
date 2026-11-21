@@ -37,6 +37,7 @@ import { db } from './firestore';
 import { ensureSpeakerContact } from './speaker-contacts';
 import { deriveTimes } from './time';
 import { getCall, getCallDoc } from './calls';
+import { isDocId } from './team-core';
 
 /**
  * Submissions, from the organizer's side: reading them, deciding on them, and
@@ -901,6 +902,11 @@ export async function moveSubmissionTrack(input: {
   trackId: string;
   actor: string;
 }): Promise<SubmissionResult> {
+  // The same id check a track owner's actions get, before anything is read:
+  // `gB1/identity/author` would otherwise write a track onto the author's
+  // identity doc.
+  if (!isDocId(input.id)) return { ok: false, error: 'That submission does not exist.' };
+  if (!isDocId(input.trackId)) return { ok: false, error: 'That track no longer exists. Reload and try again.' };
   try {
     const ref = db().collection(COLLECTIONS.submissions).doc(input.id);
     const trackRef = db().collection(COLLECTIONS.tracks).doc(input.trackId);

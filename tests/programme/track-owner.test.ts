@@ -12,6 +12,7 @@ import {
   cfpScope,
   homeFor,
   inCfpScope,
+  isDocId,
   parseRoles,
   parseTrackIds,
   seesEventStats,
@@ -124,6 +125,37 @@ describe('which tracks somebody sees', () => {
     expect(canMoveTrack(['reviews'])).toBe(true);
     expect(canMoveTrack(TO)).toBe(false);
     expect(canMoveTrack(['agenda', 'trackOwner'])).toBe(false);
+  });
+
+  it('takes only a plain document id, so a slash cannot reach another document', () => {
+    for (const id of ['gB1', 'subA1', 'a_b-C9', 'x'.repeat(128)]) expect(isDocId(id), id).toBe(true);
+    for (const id of [
+      '',
+      'gB1/identity/author',
+      'gB1/',
+      '/gB1',
+      '..',
+      '%2e%2e',
+      'gB1%2Fidentity%2Fauthor',
+      '%67B1',
+      ' gB1',
+      'gB1;x',
+      'gB1\0',
+      '__proto__.x',
+      'x'.repeat(129),
+    ]) {
+      expect(isDocId(id), JSON.stringify(id)).toBe(false);
+    }
+    for (const v of [undefined, null, 1, ['gB1'], { id: 'gB1' }]) expect(isDocId(v)).toBe(false);
+  });
+
+  it('checks the id in the move itself, before anything is read', () => {
+    const src = readFileSync(path.resolve(import.meta.dirname, '../../apps/organizer/src/lib/submissions.ts'), 'utf8');
+    const body = src.split('export async function moveSubmissionTrack(')[1].split('\nexport ')[0];
+    const check = body.indexOf('if (!isDocId(input.id))');
+    expect(check).toBeGreaterThan(-1);
+    expect(body.indexOf('isDocId(input.trackId)')).toBeGreaterThan(-1);
+    expect(check).toBeLessThan(body.indexOf('db()'));
   });
 
   it('keeps only sane track ids from a form', () => {

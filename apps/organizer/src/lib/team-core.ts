@@ -282,10 +282,20 @@ export function seesEventStats(roles: readonly TeamRole[]): boolean {
   return roles.some((r) => r !== 'trackOwner');
 }
 
+/**
+ * A plain Firestore document id: letters, digits, `_` and `-`, 1 to 128 long.
+ * An empty id, or one with a slash or an encoding in it, would address some
+ * other document (`gB1/identity/author` is the author's identity doc), so it
+ * is refused before anything is read.
+ */
+export function isDocId(id: unknown): id is string {
+  return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
+}
+
 /** Real-looking track ids, once each. The tracks themselves are checked by the caller. */
 export function parseTrackIds(raw: unknown): string[] {
   const given = Array.isArray(raw) ? raw.map(String) : [];
-  return [...new Set(given.map((t) => t.trim()).filter((t) => /^[A-Za-z0-9_-]{1,128}$/.test(t)))];
+  return [...new Set(given.map((t) => t.trim()).filter(isDocId))];
 }
 
 // ---------------------------------------------------------------------------
