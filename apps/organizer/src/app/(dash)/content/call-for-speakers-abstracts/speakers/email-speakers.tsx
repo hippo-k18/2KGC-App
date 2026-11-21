@@ -65,7 +65,7 @@ export function EmailSpeakers({
         <input type="hidden" name="scopeKey" value={shown.key} />
         <input type="hidden" name="subject" value={shown.subject} />
         <input type="hidden" name="text" value={shown.text} />
-        <input type="hidden" name="expected" value={shown.count} />
+        <input type="hidden" name="digest" value={shown.digest} />
         <FormBanner state={sent.ok ? {} : sent} />
         <p className="body-2" style={{ marginTop: 0 }}>
           <strong>

@@ -23,7 +23,15 @@ import { listCfpSubmissions, listContactMessages } from '@/lib/cfp';
 import { submissionsInScope } from '@/lib/cfp-scope';
 import { moveSubmissionType } from '@/lib/submissions';
 import { assignReviewer, unassignReviewer } from '@/lib/reviewers';
-import { NOT_YOUR_TRACK, sendSpeakerEmail, speakerRecipients } from '@/lib/speaker-email';
+import {
+  LIST_CHANGED,
+  NOT_YOUR_TRACK,
+  RATE,
+  broadcastAllowed,
+  previewSpeakerEmail,
+  sendSpeakerEmail,
+  speakerRecipients,
+} from '@/lib/speaker-email';
 import { cfpScope, inCfpScope } from '@/lib/team-core';
 
 const CALL = 'live-like-call';
@@ -39,6 +47,9 @@ beforeAll(() => {
   if (process.env.RESEND_API_KEY) throw new Error('RESEND_API_KEY must not be set for this suite.');
   captureDir = mkdtempSync(path.join(tmpdir(), 'kgc-t446-'));
   process.env.EMAIL_CAPTURE_DIR = captureDir;
+  process.env.CONSOLE_SESSION_SECRET = 'test-secret-t448-0123456789abcdef';
+  // The real pace is one mail a second; the suite would take minutes.
+  process.env.BROADCAST_MAX_PER_SECOND = '1000';
 });
 
 afterAll(() => {
@@ -51,7 +62,7 @@ const captured = () =>
 
 async function wipe() {
   await db().recursiveDelete(db().collection(COLLECTIONS.submissions));
-  for (const name of [COLLECTIONS.calls, COLLECTIONS.reviewers, COLLECTIONS.auditLog, COLLECTIONS.emailLog]) {
+  for (const name of [COLLECTIONS.calls, COLLECTIONS.reviewers, COLLECTIONS.auditLog, COLLECTIONS.emailLog, COLLECTIONS.rateLimits]) {
     const snap = await db().collection(name).get();
     await Promise.all(snap.docs.map((d) => d.ref.delete()));
   }
@@ -115,6 +126,7 @@ beforeEach(async () => {
   for (const [id, status] of [
     ['rev_on', 'accepted'],
     ['rev_gone', 'removed'],
+    ['rev_invited', 'invited'],
   ]) {
     await db().collection(COLLECTIONS.reviewers).doc(id).set({
       eventId: EVENT_ID,
@@ -193,6 +205,31 @@ describe('reviewer assignment from the submission page', () => {
     expect(a.ok).toBe(false);
   });
 
+  it('refuses a reviewer who was invited and has not accepted yet (T448)', async () => {
+    const a = await assignReviewer({ submissionId: 'h3', reviewerId: 'rev_invited', by: 'manual', actor: 'ta@kgc.test', activeOnly: true });
+    expect(a).toEqual({ ok: false, error: expect.stringMatching(/has not accepted/) });
+    const review = await db().collection(COLLECTIONS.submissions).doc('h3').collection(SUBCOLLECTIONS.reviews).doc('rev_invited').get();
+    expect(review.exists).toBe(false);
+  });
+
+  for (const [what, draft] of [
+    ['a comment to the committee', { commentsToCommittee: 'Half written.' }],
+    ['a comment to the author', { commentsToAuthors: 'Nice.' }],
+    ['a criterion comment', { criterionComments: { novelty: 'Strong.' } }],
+    ['a confidence', { confidence: 3 }],
+    ['an overall', { overall: 7.5 }],
+  ] as const) {
+    it(`keeps a review holding only ${what}: it cannot be unassigned (T448)`, async () => {
+      await assignReviewer({ submissionId: 'h3', reviewerId: 'rev_on', by: 'manual', actor: CHAIR, activeOnly: true });
+      const ref = db().collection(COLLECTIONS.submissions).doc('h3').collection(SUBCOLLECTIONS.reviews).doc('rev_on');
+      await ref.update(draft);
+      const u = await unassignReviewer({ submissionId: 'h3', reviewerId: 'rev_on', actor: CHAIR });
+      expect(u.ok).toBe(false);
+      expect((await ref.get()).exists).toBe(true);
+      expect((await db().collection(COLLECTIONS.submissions).doc('h3').get()).get('reviewsAssigned')).toBe(1);
+    });
+  }
+
   it('keeps a scored review: it cannot be unassigned', async () => {
     await assignReviewer({ submissionId: 'h3', reviewerId: 'rev_on', by: 'manual', actor: CHAIR, activeOnly: true });
     await db()
@@ -211,6 +248,21 @@ describe('reviewer assignment from the submission page', () => {
   });
 });
 
+/** Preview as `actor`, then send what was previewed. */
+async function previewThenSend(over: { key?: string; subject?: string; text?: string; actor?: string; scope?: ReturnType<typeof cfpScope>; nowMs?: number } = {}) {
+  const input = {
+    callId: CALL,
+    key: over.key ?? 'type:hcls',
+    subject: over.subject ?? 'Your HCLS slot',
+    text: over.text ?? 'Hi,\n\nSlides by Friday.',
+    actor: over.actor ?? 'ta@kgc.test',
+    scope: over.scope === undefined ? HCLS_OWNER : over.scope,
+  };
+  const p = await previewSpeakerEmail(input);
+  if (!p.ok) throw new Error(p.error);
+  return { preview: p, send: () => sendSpeakerEmail({ ...input, digest: p.digest, nowMs: over.nowMs }) };
+}
+
 describe('email all speakers in a track', () => {
   it('goes to exactly the accepted speakers of the track in the sender’s scope', async () => {
     const r = await speakerRecipients(CALL, HCLS_OWNER, 'type:hcls');
@@ -221,40 +273,34 @@ describe('email all speakers in a track', () => {
 
   it('is refused for a track the owner does not own, and sends nothing', async () => {
     expect(await speakerRecipients(CALL, HCLS_OWNER, 'type:talk')).toEqual({ ok: false, error: NOT_YOUR_TRACK });
+    expect(await previewSpeakerEmail({ callId: CALL, key: 'type:talk', subject: 'x', text: 'y', actor: 'ta@kgc.test', scope: HCLS_OWNER })).toEqual({
+      ok: false,
+      error: NOT_YOUR_TRACK,
+    });
+    // Even with a digest the chair could have got for that track.
+    const chair = await previewThenSend({ key: 'type:talk', actor: 'ta@kgc.test', scope: null });
     const s = await sendSpeakerEmail({
       callId: CALL,
       key: 'type:talk',
-      subject: 'Hello',
-      text: 'Hi all',
-      actor: 'ta@kgc.test',
-      scope: HCLS_OWNER,
-      expected: 1,
-    });
-    expect(s.ok).toBe(false);
-    expect(captured()).toHaveLength(0);
-    // Nor does a malformed key reach anything.
-    expect((await speakerRecipients(CALL, null, 'type:hcls/x')).ok).toBe(false);
-  });
-
-  it('sends one email each, keeps a copy on each submission, and a second press sends nothing', async () => {
-    const input = {
-      callId: CALL,
-      key: 'type:hcls',
       subject: 'Your HCLS slot',
       text: 'Hi,\n\nSlides by Friday.',
       actor: 'ta@kgc.test',
       scope: HCLS_OWNER,
-      expected: 2,
-      nowMs: Date.parse('2026-11-21T15:00:00Z'),
-    };
-    const [a, b] = await Promise.all([sendSpeakerEmail(input), sendSpeakerEmail(input)]);
-    expect(a.ok || b.ok).toBe(true);
+      digest: chair.preview.digest,
+    });
+    expect(s).toEqual({ ok: false, error: NOT_YOUR_TRACK });
+    expect(captured()).toHaveLength(0);
+    expect((await speakerRecipients(CALL, null, 'type:hcls/x')).ok).toBe(false);
+  });
+
+  it('sends one email each, keeps a copy on each submission, and a second press sends nothing', async () => {
+    const { send } = await previewThenSend({ nowMs: Date.parse('2026-11-21T15:00:00Z') });
+    const [a, b] = await Promise.all([send(), send()]);
+    expect(a.ok && b.ok).toBe(true);
     const sent = captured();
     expect(sent.map((m) => m.to).sort()).toEqual(['h1@authors.test', 'h2@authors.test']);
-    // Each its own email: one address per message.
     for (const m of sent) expect(m.to).not.toMatch(/,/);
-    const again = await sendSpeakerEmail(input);
-    expect(again.ok).toBe(true);
+    const again = await send();
     expect(again.ok && again.message).toMatch(/already had this message/);
     expect(captured()).toHaveLength(2);
     for (const id of ['h1', 'h2']) {
@@ -266,17 +312,98 @@ describe('email all speakers in a track', () => {
     expect(await listContactMessages('h3')).toHaveLength(0);
   });
 
-  it('refuses when the list changed since the preview', async () => {
-    const s = await sendSpeakerEmail({
-      callId: CALL,
-      key: 'type:hcls',
-      subject: 'Hello',
-      text: 'Hi',
-      actor: CHAIR,
-      scope: null,
-      expected: 3,
-    });
-    expect(s.ok).toBe(false);
+  it('refuses a list that changed since the preview, even when it is the same size (T447 #1)', async () => {
+    const { preview, send } = await previewThenSend();
+    expect(preview.recipients.map((r) => r.submissionId).sort()).toEqual(['h1', 'h2']);
+    // h3 is accepted and h1 withdraws: still two speakers, not the same two.
+    await db().collection(COLLECTIONS.submissions).doc('h3').update({ status: 'accepted', decision: { accept: true, by: CHAIR, at: new Date(), round: 1 } });
+    await db().collection(COLLECTIONS.submissions).doc('h1').update({ 'acceptance.withdrawnAt': new Date() });
+    const now = await speakerRecipients(CALL, HCLS_OWNER, 'type:hcls');
+    expect(now.ok && now.recipients.length).toBe(2);
+    expect(await send()).toEqual({ ok: false, error: LIST_CHANGED });
     expect(captured()).toHaveLength(0);
+  });
+
+  it('refuses a send with no preview, or with words that are not the previewed ones (T447 #2)', async () => {
+    const base = { callId: CALL, key: 'type:hcls', subject: 'Your HCLS slot', text: 'Hi,\n\nSlides by Friday.', actor: 'ta@kgc.test', scope: HCLS_OWNER };
+    expect(await sendSpeakerEmail({ ...base, digest: '' })).toEqual({ ok: false, error: LIST_CHANGED });
+    expect(await sendSpeakerEmail({ ...base, digest: 'f'.repeat(64) })).toEqual({ ok: false, error: LIST_CHANGED });
+    const { preview } = await previewThenSend();
+    expect(await sendSpeakerEmail({ ...base, subject: 'Something else', digest: preview.digest })).toEqual({ ok: false, error: LIST_CHANGED });
+    // A digest is this sender's: another sender cannot reuse it.
+    expect(await sendSpeakerEmail({ ...base, actor: 'other@kgc.test', digest: preview.digest })).toEqual({ ok: false, error: LIST_CHANGED });
+    expect(captured()).toHaveLength(0);
+  });
+
+  it('treats the same words to the same speakers as a duplicate on any later day (T447 #5)', async () => {
+    const first = await previewThenSend({ nowMs: Date.parse('2026-11-21T23:30:00Z') });
+    expect((await first.send()).ok).toBe(true);
+    // 7:30 pm Eastern is past midnight UTC: once keyed on the UTC day, this sent again.
+    const later = await previewThenSend({ nowMs: Date.parse('2026-11-22T00:30:00Z') });
+    const r = await later.send();
+    expect(r.ok && r.message).toMatch(/already had this message/);
+    const weekLater = await previewThenSend({ nowMs: Date.parse('2026-11-29T15:00:00Z') });
+    expect((await weekLater.send()).ok).toBe(true);
+    expect(captured()).toHaveLength(2);
+    // New words are a new message.
+    const edited = await previewThenSend({ text: 'Hi,\n\nSlides by Monday now.', nowMs: Date.parse('2026-11-29T15:00:00Z') });
+    expect((await edited.send()).ok).toBe(true);
+    expect(captured()).toHaveLength(4);
+  });
+
+  it('allows a sender 3 broadcasts in 10 minutes and 10 in 24 hours, from Firestore (T447 #3)', async () => {
+    const t0 = Date.parse('2026-11-21T15:00:00Z');
+    for (let i = 0; i < 3; i++) {
+      const { send } = await previewThenSend({ text: `Message ${i}`, nowMs: t0 + i * 1000 });
+      expect((await send()).ok).toBe(true);
+    }
+    const fourth = await previewThenSend({ text: 'Message 3', nowMs: t0 + 5000 });
+    const refused = await fourth.send();
+    expect(refused.ok).toBe(false);
+    expect(!refused.ok && refused.error).toMatch(/3 times in the last 10 minutes\. Nothing was sent\. You can send again at 10:10 AM Eastern/);
+    expect(captured()).toHaveLength(6);
+    // Another sender is not held back by this one.
+    const chair = await previewThenSend({ text: 'From the chair', actor: CHAIR, scope: null, nowMs: t0 + 6000 });
+    expect((await chair.send()).ok).toBe(true);
+    // After ten minutes the short window opens again; the day still counts.
+    let n = 3;
+    for (let k = 1; n < 10; k++) {
+      for (let i = 0; i < 3 && n < 10; i++, n++) {
+        const { send } = await previewThenSend({ text: `Later ${n}`, nowMs: t0 + k * RATE.shortMs + i * 1000 });
+        expect((await send()).ok, `send ${n}`).toBe(true);
+      }
+    }
+    const eleventh = await previewThenSend({ text: 'Eleventh', nowMs: t0 + 5 * RATE.shortMs });
+    const r = await eleventh.send();
+    expect(!r.ok && r.error).toMatch(/10 times in the last 24 hours/);
+    // A press that finds everyone already emailed is not counted and is not refused.
+    const repeat = await previewThenSend({ text: 'Message 0', nowMs: t0 + 5 * RATE.shortMs });
+    expect((await repeat.send()).ok).toBe(true);
+  });
+
+  it('counts the limit the same way for any clock, as a pure rule', () => {
+    const t = Date.parse('2026-11-21T15:00:00Z');
+    expect(broadcastAllowed([], t).ok).toBe(true);
+    expect(broadcastAllowed([t - 1, t - 2], t).ok).toBe(true);
+    expect(broadcastAllowed([t - 1, t - 2, t - 3], t).ok).toBe(false);
+    expect(broadcastAllowed([t - RATE.shortMs, t - 2, t - 3], t).ok).toBe(true);
+    const day = Array.from({ length: 10 }, (_, i) => t - RATE.shortMs - i * 60_000);
+    expect(broadcastAllowed(day, t).ok).toBe(false);
+    expect(broadcastAllowed(day.map((x) => x - RATE.dayMs), t).ok).toBe(true);
+  });
+
+  it('paces itself under the Resend limit, one broadcast at a time (T447 #3)', async () => {
+    process.env.BROADCAST_MAX_PER_SECOND = '5';
+    try {
+      const a = await previewThenSend({ text: 'Paced one' });
+      const b = await previewThenSend({ text: 'Paced two', actor: CHAIR, scope: null });
+      const started = Date.now();
+      await Promise.all([a.send(), b.send()]);
+      // Four mails at 5 a second, one broadcast after the other: at least three gaps of 200 ms.
+      expect(Date.now() - started).toBeGreaterThanOrEqual(550);
+      expect(captured()).toHaveLength(4);
+    } finally {
+      process.env.BROADCAST_MAX_PER_SECOND = '1000';
+    }
   });
 });

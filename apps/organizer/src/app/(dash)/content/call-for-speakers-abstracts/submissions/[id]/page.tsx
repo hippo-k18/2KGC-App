@@ -84,7 +84,7 @@ export default async function SubmissionDetailPage({
   // Reviewers who could be given this one here (T446): on the committee, and
   // neither holding it nor kept off it already.
   const assignable = committee
-    .filter((r) => (r.status === 'invited' || r.status === 'accepted') && !reviews.some((v) => v.reviewerId === r.id))
+    .filter((r) => r.status === 'accepted' && !reviews.some((v) => v.reviewerId === r.id))
     .map((r) => ({ id: r.id, name: r.name, assignedCount: r.assignedCount, maxAssignments: r.maxAssignments }));
   const excludable = committee
     .filter((r) => r.status !== 'removed' && !off.has(r.id))
@@ -379,7 +379,7 @@ export default async function SubmissionDetailPage({
                         {r.conflictNote}
                       </span>
                     ) : null}
-                    {!gone && r.status === 'assigned' && Object.keys(r.scores).length === 0 ? (
+                    {!gone && r.status === 'assigned' && !r.started ? (
                       <UnassignButton submissionId={submission.id} reviewerId={r.reviewerId} />
                     ) : null}
                     {gone && r.liftable ? (

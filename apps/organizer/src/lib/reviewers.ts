@@ -284,7 +284,7 @@ export async function assignReviewer(input: {
   reviewerId: string;
   by: NonNullable<ReviewDoc['assignedBy']>;
   actor: string;
-  /** Refuse a reviewer who declined or was removed. Set from the submission page (T446). */
+  /** Only a reviewer who has accepted. Set from the submission page (T446, T448). */
   activeOnly?: boolean;
 }): Promise<ReviewerResult> {
   try {
@@ -418,6 +418,8 @@ export async function assignByTrack(input: {
 /** The message `assignOne` returns when the pair already exists. */
 const ALREADY = 'That reviewer already has this submission.';
 const NOT_ON_COMMITTEE = 'That reviewer is no longer on the committee.';
+const NOT_ACCEPTED =
+  'That reviewer has not accepted their invitation yet. Once they open their review link, they can be assigned here.';
 /** And when the pair is a conflict of interest. An error, unlike the above. */
 const EXCLUDED =
   'That reviewer has a conflict of interest with this submission, so it cannot be assigned to them.';
@@ -453,8 +455,11 @@ async function assignOne(
       if (!subSnap.exists) throw new Error('That submission does not exist.');
       if (!reviewerSnap.exists) throw new Error('That reviewer does not exist.');
       if (activeOnly) {
+        // Only a reviewer who has accepted (opened their link): T448. An
+        // invited reviewer has not agreed to review anything yet.
         const status = (reviewerSnap.data() as ReviewerDoc).status;
-        if (status !== 'invited' && status !== 'accepted') throw new Error(NOT_ON_COMMITTEE);
+        if (status === 'invited') throw new Error(NOT_ACCEPTED);
+        if (status !== 'accepted') throw new Error(NOT_ON_COMMITTEE);
       }
       if (reviewSnap.exists) {
         // A declined review is a conflict of interest, declared or imposed. It
@@ -501,6 +506,7 @@ async function assignOne(
     if (message === ALREADY) return { ok: true, message: ALREADY };
     if (message === EXCLUDED) return { ok: false, error: EXCLUDED };
     if (message === NOT_ON_COMMITTEE) return { ok: false, error: NOT_ON_COMMITTEE };
+    if (message === NOT_ACCEPTED) return { ok: false, error: NOT_ACCEPTED };
     return { ok: false, error: message };
   }
 }
@@ -734,6 +740,27 @@ export async function liftExclusion(input: {
 }
 
 /**
+ * Whether a review holds anything the reviewer wrote or chose (T448): a score,
+ * a comment of any kind, a confidence, an overall, or a submitted review. Any
+ * of it is their work, and an unassign would delete it with the document.
+ */
+export function reviewHasContent(r: Partial<ReviewDoc>): boolean {
+  const filled = (m: Record<string, unknown> | undefined) =>
+    Boolean(m) && Object.values(m!).some((v) => v !== undefined && v !== null && String(v).trim() !== '');
+  const text = (v: unknown) => typeof v === 'string' && v.trim() !== '';
+  return (
+    r.status === 'submitted' ||
+    Boolean(r.submittedAt) ||
+    filled(r.scores) ||
+    filled(r.criterionComments) ||
+    text(r.commentsToCommittee) ||
+    text(r.commentsToAuthors) ||
+    r.confidence !== undefined ||
+    r.overall !== undefined
+  );
+}
+
+/**
  * Take one reviewer off one submission they were given and have not scored
  * (T446). The review document goes and both counters come down, in one
  * transaction, the reverse of `assignOne`.
@@ -766,8 +793,11 @@ export async function unassignReviewer(input: {
       if (review.conflict || review.status === 'declined') {
         return { ok: false as const, error: 'That is a conflict of interest, not an assignment. Use Lift exclusion.' };
       }
-      if (review.status === 'submitted' || (review.scores && Object.keys(review.scores).length > 0)) {
-        return { ok: false as const, error: 'They have already scored this submission, so the review stays.' };
+      if (reviewHasContent(review)) {
+        return {
+          ok: false as const,
+          error: 'They have already started this review (a score, a comment or a saved draft), so it stays.',
+        };
       }
       tx.delete(reviewRef);
       const held = (subSnap.data() as SubmissionDoc).reviewsAssigned ?? 0;

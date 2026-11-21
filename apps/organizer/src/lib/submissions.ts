@@ -38,6 +38,7 @@ import { ensureSpeakerContact } from './speaker-contacts';
 import { deriveTimes } from './time';
 import { getCall, getCallDoc } from './calls';
 import { isDocId } from './team-core';
+import { reviewHasContent } from './reviewers';
 
 /**
  * Submissions, from the organizer's side: reading them, deciding on them, and
@@ -270,6 +271,8 @@ export interface ReviewRow {
   liftable: boolean;
   assignedBy?: ReviewDoc['assignedBy'];
   submittedAtMs?: number;
+  /** Anything saved on it, a draft included (T448). Such a review cannot be unassigned. */
+  started: boolean;
 }
 
 /** The reviews entered against one submission, assigned ones included. */
@@ -299,6 +302,7 @@ export async function listReviews(submissionId: string): Promise<ReviewRow[]> {
           liftable: Boolean(r.excludedBy) && Object.keys(r.scores ?? {}).length === 0,
           assignedBy: r.assignedBy,
           submittedAtMs: r.submittedAt ? ms(r.submittedAt) : undefined,
+          started: reviewHasContent(r),
         };
       })
       .sort((a, b) => a.reviewerId.localeCompare(b.reviewerId));

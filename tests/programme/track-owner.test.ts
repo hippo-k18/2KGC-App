@@ -269,7 +269,7 @@ describe('every call-for-papers server action checks the track or the role', () 
     for (const name of ['previewSpeakerEmailAction', 'sendSpeakerEmailAction']) {
       const body = sp.split(`export async function ${name}(`)[1].split('export async function')[0];
       expect(body, name).toMatch(/const \{ (access, )?scope \} = await requireCfpAccess\(\)/);
-      expect(body, name).toMatch(/scope[,)]/);
+      expect(body, name).toMatch(/\bscope[,)\s}]/);
     }
   });
 
