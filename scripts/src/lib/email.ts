@@ -3099,7 +3099,15 @@ type CfpTemplate = Extract<EmailLogDoc['template'], `cfp-${string}`>;
 /** Send one built call-for-papers message. Never throws, like every sender here. */
 export async function sendCfpMessage(
   store: Firestore,
-  input: { to: string; message: CfpMessage; template: CfpTemplate; submissionId?: string; actor?: string },
+  input: {
+    to: string;
+    message: CfpMessage;
+    template: CfpTemplate;
+    submissionId?: string;
+    actor?: string;
+    /** Resend's idempotency key, so a retried send of the same message is one email (T446). */
+    idempotencyKey?: string;
+  },
 ): Promise<SendOutcome> {
   return send(store, {
     to: input.to,
@@ -3109,6 +3117,7 @@ export async function sendCfpMessage(
     template: input.template,
     submissionId: input.submissionId,
     actor: input.actor,
+    ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
   });
 }
 

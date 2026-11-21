@@ -10,6 +10,7 @@ import { Email, GapPanel, PageHeader, Panel, Table, Tag } from '../../ui';
 import { AdminSettingsForm } from './form';
 import { InviteForm, MemberActions, type RoleOption, type TrackChoice } from './team';
 import { listTrackOptions } from '@/lib/data';
+import { cfpScopeOptions, scopeLabel, type ScopeOption } from '@/lib/cfp-scope';
 import { BlogInviteForm, BlogRowActions } from './blog';
 import { blogPublicOrigin } from '@kgc/shared';
 import { blogPeopleUrl, listBlogPeople } from '@/lib/blog-access';
@@ -49,14 +50,22 @@ export const dynamic = 'force-dynamic';
 export default async function AdminSettingsPage() {
   await requireOwner();
 
-  const [s, members, blogPeople, trackOptions] = await Promise.all([
+  const [s, members, blogPeople, trackOptions, scopeOptions] = await Promise.all([
     readSettings(SETTINGS_KEYS.access),
     listMembers(),
     listBlogPeople(),
     listTrackOptions(),
+    cfpScopeOptions().catch(() => [] as ScopeOption[]),
   ]);
-  const tracks: TrackChoice[] = trackOptions.map((t) => ({ id: t.id, name: t.name }));
-  const trackName = new Map(tracks.map((t) => [t.id, t.name]));
+  // What a track owner can be given (T446): the call's session types first,
+  // then tracks when a call asks for one. The key is what is stored.
+  const tracks: TrackChoice[] = scopeOptions.map((o) => ({ id: o.key, name: o.label }));
+  const trackName = new Map(trackOptions.map((t) => [t.id, t.name]));
+  const keyLabel = (k: string) => scopeLabel(k, scopeOptions, trackName);
+  const keyOrder = (k: string) => {
+    const i = scopeOptions.findIndex((o) => o.key === k);
+    return i < 0 ? 999 : i;
+  };
   const admins = allowlist();
   // An address in both places is an owner: the allowlist is asked first.
   const team = members.filter((m) => !admins.includes(m.email));
@@ -137,9 +146,9 @@ export default async function AdminSettingsPage() {
                   .map((r) =>
                     r === 'trackOwner'
                       ? `${ROLE_LABELS[r].label}: ${
-                          [...m.trackIds]
-                            .sort((x, y) => (trackName.get(x) ?? '').localeCompare(trackName.get(y) ?? ''))
-                            .map((t) => trackName.get(t) ?? 'a deleted track')
+                          [...m.cfpScopes]
+                            .sort((x, y) => keyOrder(x) - keyOrder(y))
+                            .map(keyLabel)
                             .join(', ') || 'no track'
                         }`
                       : ROLE_LABELS[r].label,
@@ -165,7 +174,7 @@ export default async function AdminSettingsPage() {
                 memberId={m.id}
                 email={m.email}
                 held={m.roles}
-                heldTracks={m.trackIds}
+                heldTracks={m.cfpScopes}
                 options={options}
                 tracks={tracks}
               />,
@@ -186,10 +195,10 @@ export default async function AdminSettingsPage() {
       <Panel>
         <h2 className="section-header">Track owners</h2>
         <p className="body-2">
-          Who owns each track of the call for speakers. A track owner sees only that
-          track&rsquo;s submissions and speakers, and nothing else in this dashboard. To change
-          who owns a track, use Change roles on the person above, or invite them with Track owner
-          ticked.
+          Who owns each track of the call for speakers. The tracks are the session types every
+          submitter picks from, followed by the tracks of any call that asks for one. A track owner sees only that track&rsquo;s
+          submissions and speakers, and nothing else in this dashboard. To change who owns a
+          track, use Change roles on the person above, or invite them with Track owner ticked.
         </p>
         <Table
           stackSm
@@ -197,9 +206,9 @@ export default async function AdminSettingsPage() {
             { key: 't', label: 'Track', className: 'cell-md' },
             { key: 'o', label: 'Track owners', className: 'cell-fill' },
           ]}
-          empty="There are no tracks yet."
+          empty="There are no tracks yet. A call needs at least one session type."
           rows={tracks.map((t) => {
-            const owners = team.filter((m) => m.roles.includes('trackOwner') && m.trackIds.includes(t.id));
+            const owners = team.filter((m) => m.roles.includes('trackOwner') && m.cfpScopes.includes(t.id));
             return [
               <strong key="t">{t.name}</strong>,
               <span key="o" data-track-owners={t.id}>

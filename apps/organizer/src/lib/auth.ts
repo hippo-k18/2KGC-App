@@ -8,8 +8,17 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { COLLECTIONS, type TeamRole } from '@kgc/shared';
 import { db } from './firestore';
+import { submissionsInScope } from './cfp-scope';
 import { endMemberSessions, findMember, stampSignIn } from './team';
-import { canExport, canMoveTrack, canOpen, canRunAction, cfpScope, homeFor, inCfpScope, isDocId } from './team-core';
+import {
+  canExport,
+  canMoveTrack,
+  canOpen,
+  canRunAction,
+  cfpScope,
+  homeFor,
+  type CfpScope,
+} from './team-core';
 import {
   SESSION_COOKIE,
   cookieOptions,
@@ -61,8 +70,8 @@ export type { ConsoleSession };
 export interface ConsoleAccess {
   email: string;
   roles: TeamRole[];
-  /** A track owner's tracks (T444). Empty for everyone else. */
-  trackIds: string[];
+  /** A track owner's scope keys (T444, T446). Empty for everyone else. */
+  cfpScopes: string[];
 }
 
 /**
@@ -363,10 +372,10 @@ export async function requireOwner(): Promise<string> {
  */
 export async function requireCfpAccess(): Promise<{
   access: ConsoleAccess;
-  scope: ReadonlySet<string> | null;
+  scope: CfpScope;
 }> {
   const access = await requireAccess();
-  return { access, scope: cfpScope(access.roles, access.trackIds) };
+  return { access, scope: cfpScope(access.roles, access.cfpScopes) };
 }
 
 /**
@@ -390,24 +399,7 @@ export async function requireTrackMover(): Promise<string> {
   return access.email;
 }
 
-/**
- * May the signed-in person act on these submissions? Reads each one's track.
- * A submission that does not exist is out of scope too, so a track owner
- * cannot tell an id that is missing from one that belongs to another track.
- */
-export async function submissionsInScope(
-  scope: ReadonlySet<string> | null,
-  ids: readonly string[],
-): Promise<boolean> {
-  if (scope === null) return true;
-  // An id that is not a plain document id (empty, or with a slash that would
-  // address some other document) is refused rather than read.
-  if (!ids.every(isDocId)) return false;
-  if (ids.length === 0) return true;
-  const refs = [...new Set(ids)].map((id) => db().collection(COLLECTIONS.submissions).doc(id));
-  const snaps = await db().getAll(...refs);
-  return snaps.every((s) => s.exists && inCfpScope(scope, s.get('trackId') as string | undefined));
-}
+export { submissionsInScope };
 
 /**
  * For an action on one or more submissions: the audit actor, or `null` when any

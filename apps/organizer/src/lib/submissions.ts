@@ -17,7 +17,7 @@ import {
   type SubmissionIdentityDoc,
   type SubmissionStatus,
 } from '@kgc/shared';
-import { agendaFormat } from '@kgc/scripts/src/lib/cfp-core';
+import { agendaFormat, typeLabel } from '@kgc/scripts/src/lib/cfp-core';
 import { mintSubmissionToken } from '@kgc/scripts/src/lib/submission-token';
 import { emailEnabled, sendSubmissionDecision } from '@kgc/scripts/src/lib/email';
 import { sessionId as deriveSessionId, speakerId, stableGuid } from '@kgc/scripts/src/lib/ids';
@@ -966,6 +966,68 @@ export async function moveSubmissionTrack(input: {
     };
   } catch (err) {
     recordError('submissions.moveTrack', err);
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not move it.' };
+  }
+}
+
+/**
+ * Move a submission to another session type of its call (T446).
+ *
+ * On a call that does not ask for a track, which is the live one, the session
+ * type is what its organizers call the track: talks and keynotes, HCLS,
+ * posters, demos. Track owners are given session types, so this is the
+ * program chair's "move it from talks and keynotes to HCLS". The old type's
+ * owners lose it on their next request, since scope is read from the
+ * submission every time.
+ *
+ * Only the type changes. Its reviews stay where they are, and answers to a
+ * question only the old type was asked stay on the record. A session already
+ * on the agenda keeps its own format.
+ */
+export async function moveSubmissionType(input: {
+  id: string;
+  sessionType: string;
+  actor: string;
+}): Promise<SubmissionResult> {
+  if (!isDocId(input.id)) return { ok: false, error: 'That submission does not exist.' };
+  if (!isDocId(input.sessionType)) return { ok: false, error: 'That track is not one of this call’s tracks.' };
+  try {
+    const ref = db().collection(COLLECTIONS.submissions).doc(input.id);
+    const outcome = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return { ok: false as const, error: 'That submission does not exist.' };
+      const sub = snap.data() as SubmissionDoc;
+      if (sub.eventId !== EVENT_ID) return { ok: false as const, error: 'That submission does not exist.' };
+      const call = await getCallDoc(sub.callId);
+      if (!call || !(call.sessionTypes ?? []).includes(input.sessionType as CallSessionType)) {
+        return { ok: false as const, error: 'That track is not one of this call’s tracks.' };
+      }
+      if (sub.sessionType === input.sessionType) {
+        return { ok: false as const, error: 'It is already in that track.' };
+      }
+      tx.update(ref, { sessionType: input.sessionType, updatedAt: FieldValue.serverTimestamp() });
+      return { ok: true as const, before: sub.sessionType ?? null, onAgenda: Boolean(sub.sessionId) };
+    });
+    if (!outcome.ok) return outcome;
+
+    await appendAudit({
+      actor: input.actor,
+      action: 'submission.moveTrack',
+      targetPath: `${COLLECTIONS.submissions}/${input.id}`,
+      targetId: input.id,
+      before: { sessionType: outcome.before },
+      after: { sessionType: input.sessionType },
+    });
+
+    return {
+      ok: true,
+      message:
+        `Moved to ${typeLabel(input.sessionType)}. The owners of that track can see it now, and the old track's owners no longer can. ` +
+        'Check its reviewers: they were not changed.' +
+        (outcome.onAgenda ? ' Its session on the agenda keeps its own format.' : ''),
+    };
+  } catch (err) {
+    recordError('submissions.moveType', err);
     return { ok: false, error: err instanceof Error ? err.message : 'Could not move it.' };
   }
 }

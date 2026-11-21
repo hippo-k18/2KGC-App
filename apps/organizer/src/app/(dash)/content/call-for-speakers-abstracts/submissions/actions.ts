@@ -3,9 +3,17 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { OUT_OF_SCOPE, requireSubmissionActor, requireTrackMover } from '@/lib/auth';
-import { decideMany, decideSubmission, getSubmission, moveSubmissionTrack, undoDecision } from '@/lib/submissions';
+import {
+  decideMany,
+  decideSubmission,
+  getSubmission,
+  moveSubmissionTrack,
+  moveSubmissionType,
+  undoDecision,
+} from '@/lib/submissions';
 import { acceptCfp, contactAuthor, contactDraft, getCfpCall, rejectCfp, type AcceptE2, type AcceptResult } from '@/lib/cfp';
-import { excludeReviewer, liftExclusion } from '@/lib/reviewers';
+import { assignReviewer, excludeReviewer, liftExclusion, unassignReviewer } from '@/lib/reviewers';
+import { isDocId } from '@/lib/team-core';
 import { recordError } from '@/lib/errors';
 import type { FormState } from '../../../form';
 import { editedEmailFrom } from '../edited-email';
@@ -221,6 +229,47 @@ export async function excludeReviewerAction(_prev: FormState, formData: FormData
   return { ok: true, message: result.message };
 }
 
+/**
+ * Give one reviewer this submission (T446). The program chair's Reviewers
+ * screen does this for the whole call; here it is one submission, and a track
+ * owner may do it for a submission in their own tracks. They do not have to:
+ * nothing waits on it. The reviewer must be on the committee already; the
+ * committee itself stays the program chair's.
+ */
+export async function assignHereAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const submissionId = String(formData.get('submissionId') ?? '');
+  const actor = await requireSubmissionActor([submissionId]);
+  if (!actor) return { error: OUT_OF_SCOPE };
+  const reviewerId = String(formData.get('reviewerId') ?? '');
+  if (!isDocId(submissionId)) return { error: OUT_OF_SCOPE };
+  if (!isDocId(reviewerId)) return { error: 'Choose a reviewer.' };
+  try {
+    const result = await assignReviewer({ submissionId, reviewerId, by: 'manual', actor, activeOnly: true });
+    if (!result.ok) return { error: result.error };
+    revalidate(submissionId);
+    revalidatePath(`${CFA_BASE}/reviewers`);
+    return { ok: true, message: result.message };
+  } catch (err) {
+    recordError('submission.assignHere', err);
+    return { error: 'Could not assign the reviewer.' };
+  }
+}
+
+/** Take a reviewer back off this submission, while they have not scored it (T446). */
+export async function unassignHereAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const submissionId = String(formData.get('submissionId') ?? '');
+  const actor = await requireSubmissionActor([submissionId]);
+  if (!actor) return { error: OUT_OF_SCOPE };
+  const reviewerId = String(formData.get('reviewerId') ?? '');
+  if (!isDocId(submissionId)) return { error: OUT_OF_SCOPE };
+  if (!isDocId(reviewerId)) return { error: 'Choose a reviewer.' };
+  const result = await unassignReviewer({ submissionId, reviewerId, actor });
+  if (!result.ok) return { error: result.error };
+  revalidate(submissionId);
+  revalidatePath(`${CFA_BASE}/reviewers`);
+  return { ok: true, message: result.message };
+}
+
 export async function liftExclusionAction(formData: FormData): Promise<void> {
   const submissionId = String(formData.get('submissionId') ?? '');
   const actor = await requireSubmissionActor([submissionId]);
@@ -302,10 +351,14 @@ export async function moveTrackAction(_prev: FormState, formData: FormData): Pro
   const actor = await requireTrackMover();
   const submissionId = String(formData.get('submissionId') ?? '');
   const trackId = String(formData.get('trackId') ?? '');
+  // On a call that does not ask for a track, the session type is the track (T446).
+  const sessionType = String(formData.get('sessionType') ?? '');
   if (!submissionId) return { error: 'No submission was named.' };
-  if (!trackId) return { error: 'Choose the track to move it to.' };
+  if (!trackId && !sessionType) return { error: 'Choose the track to move it to.' };
   try {
-    const r = await moveSubmissionTrack({ id: submissionId, trackId, actor });
+    const r = sessionType
+      ? await moveSubmissionType({ id: submissionId, sessionType, actor })
+      : await moveSubmissionTrack({ id: submissionId, trackId, actor });
     if (!r.ok) return { error: r.error };
     revalidate(submissionId);
     revalidatePath(`${CFA_BASE}/review`);

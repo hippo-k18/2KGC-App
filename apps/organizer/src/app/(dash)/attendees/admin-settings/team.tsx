@@ -17,7 +17,10 @@ export interface RoleOption {
   covers: string;
 }
 
-/** A track a track owner can be given (T444). */
+/**
+ * A track a track owner can be given (T444, T446). `id` is the scope key the
+ * server stores: `type:hcls` for a session type, `track:<id>` for a track.
+ */
 export interface TrackChoice {
   id: string;
   name: string;
@@ -56,14 +59,14 @@ function RoleBoxes({
             <div data-track-boxes style={{ margin: '6px 0 6px 26px' }}>
               {tracks.length === 0 ? (
                 <p className="muted" style={{ fontSize: 12, margin: 0 }}>
-                  There are no tracks yet. Add them under Content › Agenda Center first.
+                  There are no tracks yet. A call for speakers needs at least one session type.
                 </p>
               ) : (
                 <FieldSet legend="Tracks they own">
                   {tracks.map((t) => (
                     <CheckboxField
                       key={t.id}
-                      name="trackIds"
+                      name="cfpScopes"
                       value={t.id}
                       label={t.name}
                       defaultChecked={heldTracks.includes(t.id)}
@@ -115,7 +118,7 @@ export function InviteForm({ options, tracks }: { options: RoleOption[]; tracks:
         options={options}
         held={state.typed?.roles ?? []}
         tracks={tracks}
-        heldTracks={state.typed?.trackIds ?? []}
+        heldTracks={state.typed?.cfpScopes ?? []}
       />
       <FormActions>
         <SubmitButton pendingLabel="Inviting…">Invite</SubmitButton>

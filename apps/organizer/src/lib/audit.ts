@@ -446,6 +446,7 @@ export interface AuditEntry {
     | 'call.cfpPass'
     | 'call.cfpCloseDecisions'
     | 'call.cfpStillOpen'
+    | 'call.cfpSpeakersEmail'
     | 'submission.undoDecision'
     | 'submission.moveTrack'
     /**

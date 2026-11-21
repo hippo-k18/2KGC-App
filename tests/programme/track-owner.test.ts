@@ -14,7 +14,9 @@ import {
   inCfpScope,
   isDocId,
   parseRoles,
-  parseTrackIds,
+  matchesKey,
+  parseScopeKeys,
+  splitScopeKey,
   seesEventStats,
 } from '../../apps/organizer/src/lib/team-core';
 import { NAV, allPaths } from '../../apps/organizer/src/lib/nav';
@@ -106,18 +108,36 @@ describe('which tracks somebody sees', () => {
   });
 
   it('is only their tracks for a track owner, and none for anyone else', () => {
-    const a = cfpScope(TO, ['a']);
-    const ab = cfpScope(TO, ['a', 'b']);
-    expect(inCfpScope(a, 'a')).toBe(true);
-    expect(inCfpScope(a, 'b')).toBe(false);
-    expect(inCfpScope(ab, 'b')).toBe(true);
-    expect(inCfpScope(ab, 'c')).toBe(false);
+    const a = cfpScope(TO, ['track:a']);
+    const ab = cfpScope(TO, ['track:a', 'track:b']);
+    expect(inCfpScope(a, { trackId: 'a' })).toBe(true);
+    expect(inCfpScope(a, { trackId: 'b' })).toBe(false);
+    expect(inCfpScope(ab, { trackId: 'b' })).toBe(true);
+    expect(inCfpScope(ab, { trackId: 'c' })).toBe(false);
     // No track, or an "Other" topic, belongs to no track owner.
+    expect(inCfpScope(ab, {})).toBe(false);
+    expect(inCfpScope(ab, { trackId: '' })).toBe(false);
     expect(inCfpScope(ab, undefined)).toBe(false);
-    expect(inCfpScope(ab, '')).toBe(false);
-    expect(inCfpScope(cfpScope(TO, []), 'a')).toBe(false);
-    expect(inCfpScope(cfpScope(['agenda'], ['a']), 'a')).toBe(false);
+    expect(inCfpScope(cfpScope(TO, []), { trackId: 'a' })).toBe(false);
+    expect(inCfpScope(cfpScope(['agenda'], ['track:a']), { trackId: 'a' })).toBe(false);
     expect(inCfpScope(null, undefined)).toBe(true);
+  });
+
+  it('owns a session type on a call with no tracks, which is the live call (T446)', () => {
+    const hcls = cfpScope(TO, ['type:hcls']);
+    expect(inCfpScope(hcls, { sessionType: 'hcls' })).toBe(true);
+    expect(inCfpScope(hcls, { sessionType: 'talk' })).toBe(false);
+    // A track id that happens to be spelled like a type is not that type.
+    expect(inCfpScope(hcls, { trackId: 'hcls' })).toBe(false);
+    expect(inCfpScope(hcls, {})).toBe(false);
+    const both = cfpScope(TO, ['type:poster', 'track:metadata']);
+    expect(inCfpScope(both, { sessionType: 'poster' })).toBe(true);
+    expect(inCfpScope(both, { sessionType: 'talk', trackId: 'metadata' })).toBe(true);
+    expect(inCfpScope(both, { sessionType: 'talk', trackId: 'other' })).toBe(false);
+    expect(matchesKey({ sessionType: 'hcls' }, 'type:hcls')).toBe(true);
+    expect(matchesKey({ sessionType: 'hcls' }, 'type:demo')).toBe(false);
+    // A bare id, or a type no call can offer, is dropped: it would match nothing safely.
+    expect([...(cfpScope(TO, ['hcls', 'type:nope', 'type:demo']) ?? [])]).toEqual(['type:demo']);
   });
 
   it('moves a submission between tracks only as an owner or the program chair', () => {
@@ -158,9 +178,13 @@ describe('which tracks somebody sees', () => {
     expect(check).toBeLessThan(body.indexOf('db()'));
   });
 
-  it('keeps only sane track ids from a form', () => {
-    expect(parseTrackIds(['a', 'a', ' b ', '', '../x', 'c d'])).toEqual(['a', 'b']);
-    expect(parseTrackIds('a')).toEqual([]);
+  it('keeps only well-formed scope keys from a form', () => {
+    expect(
+      parseScopeKeys(['type:hcls', 'type:hcls', ' track:a ', '', 'track:../x', 'track:c d', 'a', 'type:x', 'track:'])
+    ).toEqual(['type:hcls', 'track:a']);
+    expect(parseScopeKeys('type:hcls')).toEqual([]);
+    expect(splitScopeKey('type:demo')).toEqual({ kind: 'type', id: 'demo' });
+    expect(splitScopeKey('track:gB1/identity')).toBeNull();
   });
 });
 
@@ -180,16 +204,20 @@ function walk(dir: string): string[] {
 
 const files = walk(ROOT);
 const serverFiles = files.filter((f) => /^\s*['"]use server['"]/.test(readFileSync(f, 'utf8')));
-const GUARD = /await (requireSubmissionActor\(|requireCfpAdmin\(\)|requireTrackMover\(\))/;
+// `requireCfpAccess()` is a guard only where the action then works out
+// everything from `scope` on the server: the email to a track's speakers (T446),
+// pinned below.
+const GUARD = /await (requireSubmissionActor\(|requireCfpAdmin\(\)|requireTrackMover\(\)|requireCfpAccess\(\))/;
 
 describe('every call-for-papers server action checks the track or the role', () => {
-  it('finds the six action files', () => {
+  it('finds the seven action files', () => {
     expect(serverFiles.map((f) => path.relative(ROOT, f)).sort()).toEqual([
       'actions.ts',
       'form-builder/actions.ts',
       'review/actions.ts',
       'reviewers/actions.ts',
       'rolling-review/actions.ts',
+      'speakers/actions.ts',
       'submissions/actions.ts',
     ]);
   });
@@ -220,12 +248,29 @@ describe('every call-for-papers server action checks the track or the role', () 
       'liftExclusionAction',
       'contactDraftAction',
       'contactAuthorAction',
+      'assignHereAction',
+      'unassignHereAction',
     ]) {
       const body = subs.split(`export async function ${name}(`)[1].split('export async function')[0];
       expect(body, name).toMatch(/requireSubmissionActor\(/);
     }
     const move = subs.split('export async function moveTrackAction(')[1];
     expect(move).toMatch(/await requireTrackMover\(\)/);
+  });
+
+  it('uses requireCfpAccess() only in the speakers email, which passes the scope on', () => {
+    for (const file of serverFiles) {
+      const src = readFileSync(file, 'utf8');
+      const rel = path.relative(ROOT, file);
+      if (rel === 'speakers/actions.ts') continue;
+      expect(src, rel).not.toMatch(/requireCfpAccess\(/);
+    }
+    const sp = readFileSync(path.join(ROOT, 'speakers/actions.ts'), 'utf8');
+    for (const name of ['previewSpeakerEmailAction', 'sendSpeakerEmailAction']) {
+      const body = sp.split(`export async function ${name}(`)[1].split('export async function')[0];
+      expect(body, name).toMatch(/const \{ (access, )?scope \} = await requireCfpAccess\(\)/);
+      expect(body, name).toMatch(/scope[,)]/);
+    }
   });
 
   it('keeps the whole-call actions away from a track owner', () => {

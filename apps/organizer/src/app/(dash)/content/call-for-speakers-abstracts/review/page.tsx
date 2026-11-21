@@ -44,7 +44,7 @@ export default async function ReviewPage({
     );
   }
 
-  const all = (await listCfpSubmissions(call.id)).filter((r) => inCfpScope(scope, r.trackId));
+  const all = (await listCfpSubmissions(call.id)).filter((r) => inCfpScope(scope, r));
   const type = sp.type && (call.sessionTypes as string[]).includes(sp.type) ? sp.type : undefined;
   const counts = reviewCounts(all);
   const queue = reviewQueue(all, call.cfp.lastPassAtMs).filter(

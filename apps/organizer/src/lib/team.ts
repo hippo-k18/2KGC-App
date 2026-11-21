@@ -7,6 +7,7 @@ import { sendTeamInvitation } from '@kgc/scripts/src/lib/email';
 import { appendAudit } from './audit';
 import { recordError } from './errors';
 import { db } from './firestore';
+import { cfpScopeOptions } from './cfp-scope';
 import { ROLE_LABELS, looksLikeEmail, memberIdFor, newNonce, sameToken } from './team-core';
 
 /**
@@ -28,8 +29,8 @@ export interface TeamMember {
   email: string;
   name: string;
   roles: TeamRole[];
-  /** A track owner's tracks (T444). */
-  trackIds: string[];
+  /** A track owner's scope keys (T444, T446): `type:hcls`, `track:<id>`. */
+  cfpScopes: string[];
   status: TeamMemberDoc['status'];
   sessionEpoch: string;
   invitedBy: string;
@@ -51,7 +52,7 @@ function toMember(id: string, d: TeamMemberDoc): TeamMember {
     email: d.email,
     name: d.name ?? '',
     roles: d.roles ?? [],
-    trackIds: d.roles?.includes('trackOwner') ? (d.trackIds ?? []) : [],
+    cfpScopes: d.roles?.includes('trackOwner') ? (d.cfpScopes ?? []) : [],
     status: d.status,
     sessionEpoch: d.sessionEpoch,
     invitedBy: d.invitedBy,
@@ -168,22 +169,23 @@ async function dashboardOrigin(): Promise<string> {
 const rolesLabel = (roles: TeamRole[]) => roles.map((r) => ROLE_LABELS[r].label).join(', ');
 
 /**
- * The tracks a track owner is given, checked against `tracks` (T444).
+ * What a track owner is given, checked against what the event offers (T444,
+ * T446): a session type some call offers, or a track when a call asks for one.
  *
  * Without the role the list is dropped, whatever was ticked, so a stray tick
- * cannot leave a track on somebody who does not own tracks. With it, at least
- * one track is needed: a track owner with none would sign in to an empty list.
+ * cannot leave a scope on somebody who does not own tracks. With it, at least
+ * one is needed: a track owner with none would sign in to an empty list.
  */
-async function checkTracks(
+async function checkScopes(
   roles: TeamRole[],
-  trackIds: string[],
-): Promise<{ ok: true; trackIds: string[]; names: string[] } | { ok: false; error: string }> {
-  if (!roles.includes('trackOwner')) return { ok: true, trackIds: [], names: [] };
-  if (trackIds.length === 0) return { ok: false, error: 'Tick at least one track for a track owner.' };
-  const snaps = await db().getAll(...trackIds.map((id) => db().collection(COLLECTIONS.tracks).doc(id)));
-  const missing = snaps.filter((t) => !t.exists || t.get('eventId') !== EVENT_ID);
+  keys: string[],
+): Promise<{ ok: true; keys: string[]; names: string[] } | { ok: false; error: string }> {
+  if (!roles.includes('trackOwner')) return { ok: true, keys: [], names: [] };
+  if (keys.length === 0) return { ok: false, error: 'Tick at least one track for a track owner.' };
+  const options = await cfpScopeOptions();
+  const missing = keys.filter((k) => !options.some((o) => o.key === k));
   if (missing.length > 0) return { ok: false, error: 'One of those tracks no longer exists. Reload and try again.' };
-  return { ok: true, trackIds, names: snaps.map((t) => String(t.get('name') ?? t.id)) };
+  return { ok: true, keys, names: keys.map((k) => options.find((o) => o.key === k)!.label) };
 }
 
 const tracksLabel = (names: string[]) => (names.length ? ` (${names.join(', ')})` : '');
@@ -216,7 +218,7 @@ export async function inviteMember(input: {
   email: string;
   name: string;
   roles: TeamRole[];
-  trackIds?: string[];
+  cfpScopes?: string[];
   actor: string;
 }): Promise<TeamResult> {
   const email = input.email.trim().toLowerCase();
@@ -226,7 +228,7 @@ export async function inviteMember(input: {
   if (input.roles.length === 0) return { ok: false, error: 'Pick at least one role.' };
 
   try {
-    const tracks = await checkTracks(input.roles, input.trackIds ?? []);
+    const tracks = await checkScopes(input.roles, input.cfpScopes ?? []);
     if (!tracks.ok) return tracks;
     const id = memberIdFor(email);
     const ref = members().doc(id);
@@ -239,7 +241,7 @@ export async function inviteMember(input: {
         email,
         ...(name ? { name } : {}),
         roles: input.roles,
-        ...(tracks.trackIds.length ? { trackIds: tracks.trackIds } : {}),
+        ...(tracks.keys.length ? { cfpScopes: tracks.keys } : {}),
         status: 'invited',
         inviteToken,
         sessionEpoch: newNonce(),
@@ -263,7 +265,7 @@ export async function inviteMember(input: {
       targetPath: `${COLLECTIONS.teamMembers}/${id}`,
       targetId: id,
       before: {},
-      after: { email, roles: input.roles, trackIds: tracks.trackIds, emailed },
+      after: { email, roles: input.roles, cfpScopes: tracks.keys, emailed },
     });
 
     return { ok: true, message: `${email} added. ${inviteMessage(email, emailed, signInUrl)}` };
@@ -276,7 +278,7 @@ export async function inviteMember(input: {
 export async function setMemberRoles(input: {
   memberId: string;
   roles: TeamRole[];
-  trackIds?: string[];
+  cfpScopes?: string[];
   actor: string;
 }): Promise<TeamResult> {
   if (input.roles.length === 0) {
@@ -287,14 +289,14 @@ export async function setMemberRoles(input: {
     const snap = await ref.get();
     if (!snap.exists) return { ok: false, error: 'They are no longer on the team.' };
     const before = snap.data() as TeamMemberDoc;
-    const tracks = await checkTracks(input.roles, input.trackIds ?? []);
+    const tracks = await checkScopes(input.roles, input.cfpScopes ?? []);
     if (!tracks.ok) return tracks;
 
     await ref.update({
       roles: input.roles,
       // Deleted rather than emptied when the role goes (AGENTS.md gotcha 9), so
       // a missing field always means "owns no track".
-      trackIds: tracks.trackIds.length ? tracks.trackIds : FieldValue.delete(),
+      cfpScopes: tracks.keys.length ? tracks.keys : FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: input.actor,
     });
@@ -303,8 +305,8 @@ export async function setMemberRoles(input: {
       action: 'team.roles',
       targetPath: `${COLLECTIONS.teamMembers}/${input.memberId}`,
       targetId: input.memberId,
-      before: { email: before.email, roles: before.roles, trackIds: before.trackIds ?? [] },
-      after: { email: before.email, roles: input.roles, trackIds: tracks.trackIds },
+      before: { email: before.email, roles: before.roles, cfpScopes: before.cfpScopes ?? [] },
+      after: { email: before.email, roles: input.roles, cfpScopes: tracks.keys },
     });
     return {
       ok: true,

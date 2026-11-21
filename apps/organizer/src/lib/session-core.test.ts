@@ -123,7 +123,7 @@ describe('a long session is still revocable at once', () => {
     expect(judgeSession(renewed, { owner: false, member: member() })).toEqual({
       email: 'crew@example.com',
       roles: ['agenda'],
-      trackIds: [],
+      cfpScopes: [],
     });
   });
 
@@ -142,7 +142,7 @@ describe('a long session is still revocable at once', () => {
 
   it('locks out an owner once their epoch is bumped, and a cookie with no epoch', () => {
     const owner = newSession({ email: 'o@b.co', epoch: 'own-1', roles: ['owner'], keep: true, now: T0 });
-    expect(judgeSession(owner, { owner: true, epoch: 'own-1' })).toEqual({ email: 'o@b.co', roles: ['owner'], trackIds: [] });
+    expect(judgeSession(owner, { owner: true, epoch: 'own-1' })).toEqual({ email: 'o@b.co', roles: ['owner'], cfpScopes: [] });
     expect(judgeSession(owner, { owner: true, epoch: 'own-2' })).toBeNull();
     expect(judgeSession({ ...owner, epoch: undefined }, { owner: true, epoch: undefined })).toBeNull();
   });
@@ -154,15 +154,15 @@ describe('a track owner’s tracks come from the member document (T444)', () => 
     expect(
       judgeSession(s, {
         owner: false,
-        member: { email: 'ta@example.com', status: 'active', roles: ['trackOwner'], sessionEpoch: 'e1', trackIds: ['hcls'] },
+        member: { email: 'ta@example.com', status: 'active', roles: ['trackOwner'], sessionEpoch: 'e1', cfpScopes: ['type:hcls'] },
       }),
-    ).toEqual({ email: 'ta@example.com', roles: ['trackOwner'], trackIds: ['hcls'] });
+    ).toEqual({ email: 'ta@example.com', roles: ['trackOwner'], cfpScopes: ['type:hcls'] });
     // A track taken away is gone on the next request, whatever the cookie says.
     expect(
       judgeSession(s, {
         owner: false,
-        member: { email: 'ta@example.com', status: 'active', roles: ['trackOwner'], sessionEpoch: 'e1', trackIds: [] },
-      })?.trackIds,
+        member: { email: 'ta@example.com', status: 'active', roles: ['trackOwner'], sessionEpoch: 'e1', cfpScopes: [] },
+      })?.cfpScopes,
     ).toEqual([]);
   });
 });

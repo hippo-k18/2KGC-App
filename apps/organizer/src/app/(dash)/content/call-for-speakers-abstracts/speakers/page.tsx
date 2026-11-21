@@ -4,7 +4,9 @@ import { requireCfpAccess } from '@/lib/auth';
 import { listCalls } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import { currentCfpCallId, listCfpSubmissions, listContactMessages } from '@/lib/cfp';
-import { inCfpScope } from '@/lib/team-core';
+import { inCfpScope, matchesKey, splitScopeKey, trackKey, typeKey } from '@/lib/team-core';
+import { cfpScopeOptions, scopeLabel, type ScopeOption } from '@/lib/cfp-scope';
+import { EmailSpeakers } from './email-speakers';
 import { dateIn, formatDay } from '@kgc/scripts/src/lib/cfp-core';
 import { Banner, Email, NotInputted, PageHeader, Panel, Table, Tag } from '../../../ui';
 import { ContactAuthor } from '../cfp-dialogs';
@@ -48,15 +50,34 @@ export default async function CfpSpeakersPage({
     );
   }
 
-  const [rows, tracks] = await Promise.all([listCfpSubmissions(callId), listTrackOptions()]);
+  const call = calls.find((c) => c.id === callId);
+  const [rows, tracks, options] = await Promise.all([
+    listCfpSubmissions(callId),
+    listTrackOptions(),
+    cfpScopeOptions().catch(() => [] as ScopeOption[]),
+  ]);
   const trackName = new Map(tracks.map((t) => [t.id, t.name]));
-  const mine = rows.filter((r) => inCfpScope(scope, r.trackId));
+  const label = (k: string) => scopeLabel(k, options, trackName);
+  // What this call calls a track (T446): the track on a call that asks for
+  // one, otherwise the session type, which is what the live call does.
+  const keyOfRow = (r: { trackId?: string; sessionType?: string }) =>
+    call?.askTrack ? (r.trackId ? trackKey(r.trackId) : '') : r.sessionType ? typeKey(r.sessionType) : '';
+  const callKeys = call?.askTrack ? call.trackIds.map(trackKey) : (call?.sessionTypes ?? []).map(typeKey);
+  const mine = rows.filter((r) => inCfpScope(scope, r));
   const accepted = mine.filter((r) => r.status === 'accepted' && !r.acceptance?.withdrawnAtMs);
-  const shownTracks = [...new Set(accepted.map((r) => r.trackId ?? ''))];
+  // A track owner's own tracks, or every track of the call, each with its count.
+  const emailable = (scope ? [...scope] : callKeys)
+    .filter((k) => splitScopeKey(k))
+    .map((k) => ({ key: k, label: label(k), count: accepted.filter((r) => matchesKey(r, k) && r.email).length }));
+  const shownTracks = [...new Set(accepted.map(keyOfRow))];
   const track = sp.track && shownTracks.includes(sp.track) ? sp.track : undefined;
   const listed = accepted
-    .filter((r) => !track || r.trackId === track)
-    .sort((a, b) => (a.trackName ?? '').localeCompare(b.trackName ?? '') || (a.name ?? '').localeCompare(b.name ?? ''));
+    .filter((r) => !track || keyOfRow(r) === track)
+    .sort(
+      (a, b) =>
+        (keyOfRow(a) ? label(keyOfRow(a)) : '').localeCompare(keyOfRow(b) ? label(keyOfRow(b)) : '') ||
+        (a.name ?? '').localeCompare(b.name ?? ''),
+    );
   const messages = await Promise.all(listed.map((r) => listContactMessages(r.id)));
 
   return (
@@ -82,7 +103,7 @@ export default async function CfpSpeakersPage({
         <Banner kind="info">
           <strong>
             Speakers in the tracks you own:{' '}
-            {[...scope].map((id) => trackName.get(id) ?? 'a deleted track').join(', ') || 'none yet'}.
+            {[...scope].map(label).join(', ') || 'none yet'}.
           </strong>{' '}
           Every message you send from here is kept on the submission, where the program chair can
           read it.
@@ -115,7 +136,7 @@ export default async function CfpSpeakersPage({
                   <option value="">All {scope ? 'your ' : ''}tracks</option>
                   {shownTracks.map((t) => (
                     <option key={t} value={t}>
-                      {trackName.get(t) ?? 'No track'}
+                      {t ? label(t) : 'No track'}
                     </option>
                   ))}
                 </select>
@@ -156,7 +177,7 @@ export default async function CfpSpeakersPage({
               <span key="t">
                 <Link href={`${CFA_BASE}/submissions/${r.id}`}>{r.title || 'Untitled'}</Link>
               </span>,
-              <span key="k">{r.trackName ?? <span className="muted">none</span>}</span>,
+              <span key="k">{keyOfRow(r) ? label(keyOfRow(r)) : <span className="muted">none</span>}</span>,
               <span key="d">
                 {r.detailsReceivedAtMs ? (
                   <Tag color="green">received</Tag>
@@ -183,6 +204,19 @@ export default async function CfpSpeakersPage({
           })}
         />
       </Panel>
+
+      {emailable.length > 0 && (
+        <Panel style={{ marginTop: 16 }} id="email-speakers">
+          <h2 className="section-header" style={{ marginTop: 0 }}>
+            Email all speakers in a track
+          </h2>
+          <p className="body-2">
+            One email to each accepted speaker in the track, from contact@knowledgegraph.tech.
+            You see who it goes to before it is sent. Replies arrive in the contact@ inbox.
+          </p>
+          <EmailSpeakers callId={callId} tracks={emailable} defaultKey={track} />
+        </Panel>
+      )}
     </>
   );
 }

@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { SubmissionStatus } from '@kgc/shared';
 import { requireCfpAccess } from '@/lib/auth';
-import { canOpen, inCfpScope } from '@/lib/team-core';
+import { canOpen, inCfpScope, splitScopeKey } from '@/lib/team-core';
 import { listCalls, windowOf } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import { countSubmissions, listSubmissions, type SubmissionRow } from '@/lib/submissions';
@@ -125,7 +125,7 @@ export default async function SubmissionsPage({
     getCfpCall(callId),
   ]);
   // Everything below, the counts and the search included, sees only these rows.
-  const all = everything.filter((s) => inCfpScope(scope, s.trackId));
+  const all = everything.filter((s) => inCfpScope(scope, s));
   const counts = countSubmissions(all);
   // Past the close an Accept holds its email for E4, and the bulk confirm says so.
   const bulkHoldsE2 = cfpCall?.enabled ? holdE2ForClose(Date.now(), cfpCall.cfp, cfpCall.timeZone) : false;
@@ -606,7 +606,12 @@ function matches(s: SubmissionRow, q: string): boolean {
 
 /** What a track owner is looking at (T444), so an empty list is not mistaken for an empty call. */
 function TrackScopeBanner({ scope, trackName }: { scope: ReadonlySet<string>; trackName: Map<string, string> }) {
-  const names = [...scope].map((id) => trackName.get(id) ?? 'a deleted track');
+  // Session types by the call's own names, tracks by theirs (T446).
+  const names = [...scope].map((k) => {
+    const key = splitScopeKey(k);
+    if (key?.kind === 'type') return typeLabel(key.id);
+    return (key && trackName.get(key.id)) ?? 'a deleted track';
+  });
   return (
     <Banner kind="info">
       <strong>You see the tracks you own: {names.length ? names.join(', ') : 'none yet'}.</strong>{' '}

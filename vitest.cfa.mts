@@ -78,6 +78,7 @@ export default defineConfig({
             'tests/cfa/call-text.test.ts',
             'tests/cfa/weekly-review.test.ts',
             'tests/cfa/move-track.test.ts',
+            'tests/cfa/track-scope.test.ts',
           ],
         },
       },

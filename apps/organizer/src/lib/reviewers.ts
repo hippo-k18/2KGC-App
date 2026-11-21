@@ -284,9 +284,11 @@ export async function assignReviewer(input: {
   reviewerId: string;
   by: NonNullable<ReviewDoc['assignedBy']>;
   actor: string;
+  /** Refuse a reviewer who declined or was removed. Set from the submission page (T446). */
+  activeOnly?: boolean;
 }): Promise<ReviewerResult> {
   try {
-    const outcome = await assignOne(input.submissionId, input.reviewerId, input.by);
+    const outcome = await assignOne(input.submissionId, input.reviewerId, input.by, input.activeOnly);
     if (!outcome.ok) return outcome;
 
     await appendAudit({
@@ -415,6 +417,7 @@ export async function assignByTrack(input: {
 
 /** The message `assignOne` returns when the pair already exists. */
 const ALREADY = 'That reviewer already has this submission.';
+const NOT_ON_COMMITTEE = 'That reviewer is no longer on the committee.';
 /** And when the pair is a conflict of interest. An error, unlike the above. */
 const EXCLUDED =
   'That reviewer has a conflict of interest with this submission, so it cannot be assigned to them.';
@@ -433,6 +436,7 @@ async function assignOne(
   submissionId: string,
   reviewerId: string,
   by: NonNullable<ReviewDoc['assignedBy']>,
+  activeOnly = false,
 ): Promise<ReviewerResult> {
   const subRef = db().collection(COLLECTIONS.submissions).doc(submissionId);
   const reviewRef = subRef.collection(SUBCOLLECTIONS.reviews).doc(reviewerId);
@@ -448,6 +452,10 @@ async function assignOne(
 
       if (!subSnap.exists) throw new Error('That submission does not exist.');
       if (!reviewerSnap.exists) throw new Error('That reviewer does not exist.');
+      if (activeOnly) {
+        const status = (reviewerSnap.data() as ReviewerDoc).status;
+        if (status !== 'invited' && status !== 'accepted') throw new Error(NOT_ON_COMMITTEE);
+      }
       if (reviewSnap.exists) {
         // A declined review is a conflict of interest, declared or imposed. It
         // stays on the path precisely so this `create` cannot happen.
@@ -492,6 +500,7 @@ async function assignOne(
     const message = err instanceof Error ? err.message : 'Could not assign.';
     if (message === ALREADY) return { ok: true, message: ALREADY };
     if (message === EXCLUDED) return { ok: false, error: EXCLUDED };
+    if (message === NOT_ON_COMMITTEE) return { ok: false, error: NOT_ON_COMMITTEE };
     return { ok: false, error: message };
   }
 }
@@ -721,6 +730,67 @@ export async function liftExclusion(input: {
   } catch (err) {
     recordError('reviewers.liftExclusion', err);
     return { ok: false, error: err instanceof Error ? err.message : 'Could not lift the exclusion.' };
+  }
+}
+
+/**
+ * Take one reviewer off one submission they were given and have not scored
+ * (T446). The review document goes and both counters come down, in one
+ * transaction, the reverse of `assignOne`.
+ *
+ * ⚠️ Refused once they have scored anything, and for a conflict or an
+ * exclusion: those are records, and the exclusion has its own Lift.
+ */
+export async function unassignReviewer(input: {
+  submissionId: string;
+  reviewerId: string;
+  actor: string;
+}): Promise<ReviewerResult> {
+  if (!input.submissionId || !input.reviewerId || /[/]/.test(input.submissionId + input.reviewerId)) {
+    return { ok: false, error: 'That reviewer does not have this submission.' };
+  }
+  const subRef = db().collection(COLLECTIONS.submissions).doc(input.submissionId);
+  const reviewRef = subRef.collection(SUBCOLLECTIONS.reviews).doc(input.reviewerId);
+  const reviewerRef = db().collection(COLLECTIONS.reviewers).doc(input.reviewerId);
+  try {
+    const result = await db().runTransaction(async (tx) => {
+      const [subSnap, reviewSnap, reviewerSnap] = await Promise.all([
+        tx.get(subRef),
+        tx.get(reviewRef),
+        tx.get(reviewerRef),
+      ]);
+      if (!subSnap.exists || !reviewSnap.exists) {
+        return { ok: false as const, error: 'That reviewer does not have this submission.' };
+      }
+      const review = reviewSnap.data() as ReviewDoc;
+      if (review.conflict || review.status === 'declined') {
+        return { ok: false as const, error: 'That is a conflict of interest, not an assignment. Use Lift exclusion.' };
+      }
+      if (review.status === 'submitted' || (review.scores && Object.keys(review.scores).length > 0)) {
+        return { ok: false as const, error: 'They have already scored this submission, so the review stays.' };
+      }
+      tx.delete(reviewRef);
+      const held = (subSnap.data() as SubmissionDoc).reviewsAssigned ?? 0;
+      tx.update(subRef, { reviewsAssigned: Math.max(0, held - 1), updatedAt: FieldValue.serverTimestamp() });
+      if (reviewerSnap.exists) {
+        const load = (reviewerSnap.data() as ReviewerDoc).assignedCount ?? 0;
+        tx.update(reviewerRef, { assignedCount: Math.max(0, load - 1), updatedAt: FieldValue.serverTimestamp() });
+      }
+      return { ok: true as const };
+    });
+    if (!result.ok) return result;
+    await appendAudit({
+      actor: input.actor,
+      action: 'reviewer.assign',
+      targetPath: `${COLLECTIONS.submissions}/${input.submissionId}`,
+      targetId: input.reviewerId,
+      before: { assigned: true },
+      after: { assigned: false },
+    });
+    return { ok: true, message: 'Unassigned. They no longer have this submission.' };
+  } catch (err) {
+    recordError('reviewers.unassign', err);
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not unassign the reviewer.' };
   }
 }
 

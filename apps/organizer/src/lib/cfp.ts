@@ -928,7 +928,9 @@ export interface ContactMessage {
   to: string;
   subject: string;
   text: string;
-  outcome: SendOutcome;
+  outcome: SendOutcome | 'sending';
+  /** One of an email to every speaker in a track (T446). */
+  broadcast: boolean;
 }
 
 /** What the Contact dialog starts with: the author's address and a greeting. */
@@ -1007,7 +1009,16 @@ export async function listContactMessages(submissionId: string): Promise<Contact
   return snap.docs
     .map((d) => {
       const m = d.data() as SubmissionContactMessageDoc;
-      return { id: d.id, atMs: ms(m.at) ?? 0, by: m.by, to: m.to, subject: m.subject, text: m.text, outcome: m.outcome };
+      return {
+        id: d.id,
+        atMs: ms(m.at) ?? 0,
+        by: m.by,
+        to: m.to,
+        subject: m.subject,
+        text: m.text,
+        outcome: m.outcome,
+        broadcast: Boolean(m.broadcast),
+      };
     })
     .sort((a, b) => b.atMs - a.atMs);
 }

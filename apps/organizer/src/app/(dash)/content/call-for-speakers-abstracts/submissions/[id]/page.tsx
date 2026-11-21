@@ -21,6 +21,7 @@ import { CFA_BASE } from '../../routes';
 import { DecisionPanel } from '../decision-panel';
 import { liftExclusionAction, undoDecisionAction } from '../actions';
 import { ExcludeReviewerForm } from '../exclude-form';
+import { AssignHereForm, UnassignButton } from '../assign-here';
 import { getCfpCall, getCfpDetail, listContactMessages, type CfpDetail, type ContactMessage } from '@/lib/cfp';
 import { ContactAuthor } from '../../cfp-dialogs';
 import { cfpStatus, formatDay, dateIn, leftThisPass, sessionTypeLine, trackLabel, typeLabel } from '@kgc/scripts/src/lib/cfp-core';
@@ -64,7 +65,7 @@ export default async function SubmissionDetailPage({
   const submission = await getSubmission(id);
   // Another track's submission is not found, the same as one that does not
   // exist, so its id tells a track owner nothing (T444).
-  if (!submission || !inCfpScope(scope, submission.trackId)) notFound();
+  if (!submission || !inCfpScope(scope, submission)) notFound();
 
   const [call, reviews, tracks, committee, cfpCall, cfp, messages] = await Promise.all([
     getCall(submission.callId),
@@ -80,6 +81,11 @@ export default async function SubmissionDetailPage({
   const reviewerName = new Map(committee.map((r) => [r.id, r.name]));
   const rubric = call?.rubric ?? [];
   const off = new Set(reviews.filter((r) => r.conflict || r.status === 'declined').map((r) => r.reviewerId));
+  // Reviewers who could be given this one here (T446): on the committee, and
+  // neither holding it nor kept off it already.
+  const assignable = committee
+    .filter((r) => (r.status === 'invited' || r.status === 'accepted') && !reviews.some((v) => v.reviewerId === r.id))
+    .map((r) => ({ id: r.id, name: r.name, assignedCount: r.assignedCount, maxAssignments: r.maxAssignments }));
   const excludable = committee
     .filter((r) => r.status !== 'removed' && !off.has(r.id))
     .map((r) => ({ id: r.id, name: r.name, holds: reviews.some((v) => v.reviewerId === r.id) }));
@@ -186,7 +192,7 @@ export default async function SubmissionDetailPage({
             <Row label="Track">
               {trackName ?? <span className="muted">none chosen</span>}
               {/* The program chair and owners move a submission between tracks (T444). */}
-              {canMoveTrack(access.roles) && call && (
+              {canMoveTrack(access.roles) && call && call.askTrack && (
                 <MoveTrackForm
                   submissionId={submission.id}
                   current={submission.trackId}
@@ -200,6 +206,16 @@ export default async function SubmissionDetailPage({
           )}
           <Row label="Session Type & Format">
             {submission.sessionType ? typeLabel(submission.sessionType) : <span className="muted">none chosen</span>}
+            {/* On a call with no tracks the session type is the track, and the
+                program chair moves it between types (T446). */}
+            {canMoveTrack(access.roles) && call && !call.askTrack && (
+              <MoveTrackForm
+                submissionId={submission.id}
+                current={submission.sessionType}
+                field="sessionType"
+                tracks={call.sessionTypes.map((t) => ({ id: t, name: typeLabel(t) }))}
+              />
+            )}
           </Row>
           {submission.durationMinutes ? <Row label="Talk length">{submission.durationMinutes} minutes</Row> : null}
           {submission.resourceLink && (
@@ -318,10 +334,11 @@ export default async function SubmissionDetailPage({
               Nobody has been assigned this submission.{' '}
               {open(`${CFA_BASE}/reviewers`) ? (
                 <>
-                  Assign reviewers from <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link>.
+                  Assign reviewers below, or for the whole call from{' '}
+                  <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link>.
                 </>
               ) : (
-                'The program chair assigns reviewers.'
+                'You can assign a reviewer below. You do not have to: the program chair also assigns reviewers.'
               )}
             </p>
           </>
@@ -361,6 +378,9 @@ export default async function SubmissionDetailPage({
                       <span className="muted" style={{ display: 'block', fontSize: 12 }}>
                         {r.conflictNote}
                       </span>
+                    ) : null}
+                    {!gone && r.status === 'assigned' && Object.keys(r.scores).length === 0 ? (
+                      <UnassignButton submissionId={submission.id} reviewerId={r.reviewerId} />
                     ) : null}
                     {gone && r.liftable ? (
                       <form action={liftExclusionAction}>
@@ -427,6 +447,19 @@ export default async function SubmissionDetailPage({
           </>
         )}
       </Panel>
+
+      {assignable.length > 0 && (
+        <Panel style={{ marginTop: 16 }} id="assign-reviewer">
+          <h2 className="section-header" style={{ marginTop: 0 }}>
+            Assign a reviewer
+          </h2>
+          <p className="body-2">
+            Give this submission to someone on the review committee. The numbers are how many
+            submissions they have and how many they said they would take.
+          </p>
+          <AssignHereForm submissionId={submission.id} reviewers={assignable} />
+        </Panel>
+      )}
 
       {excludable.length > 0 && (
         <Panel style={{ marginTop: 16 }}>
@@ -546,11 +579,16 @@ function MessagesSent({ messages, timeZone }: { messages: ContactMessage[]; time
           <li key={m.id} style={{ borderTop: '1px solid var(--hairline)', padding: '12px 0' }}>
             <div className="muted" style={{ fontSize: 12 }}>
               {when(m.atMs)} · {m.by} to {m.to}
+              {m.broadcast ? ' · to every speaker in the track' : ''}
               {m.outcome !== 'sent' ? (
                 <>
                   {' '}
-                  <Tag color="red" small>
-                    {m.outcome === 'skipped' ? 'not sent, email is off' : 'refused, not delivered'}
+                  <Tag color={m.outcome === 'sending' ? 'orange' : 'red'} small>
+                    {m.outcome === 'skipped'
+                      ? 'not sent, email is off'
+                      : m.outcome === 'sending'
+                        ? 'not confirmed as sent'
+                        : 'refused, not delivered'}
                   </Tag>
                 </>
               ) : null}

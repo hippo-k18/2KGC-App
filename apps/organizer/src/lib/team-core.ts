@@ -1,5 +1,6 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import type { TeamRole } from '@kgc/shared';
+import { CALL_SESSION_TYPES } from '@kgc/scripts/src/lib/cfp-core';
 
 /**
  * Team access: which role opens which screen, and the two secrets a member
@@ -238,34 +239,77 @@ export function canExport(roles: readonly TeamRole[], kind: string): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Track owners (T444)
+// Track owners (T444, T446)
 // ---------------------------------------------------------------------------
 
 /**
- * Which tracks of the call for papers somebody may see and act on.
+ * What a track owner is given: scope keys (T446).
  *
- * `null` means every track: an owner, or the program chair (`reviews`). A set
- * means only those tracks, and an empty set means none. Someone who is a track
- * owner *and* the program chair is the program chair, since that role already
- * covers every track.
- *
- * The path rules decide which screens open; this decides which submissions are
- * on them. A submission with no track, or an "Other" topic, belongs to no
- * track, so only the program chair and owners see it.
+ * The live call does not ask for a track. What its organizers call the tracks
+ * (talks and keynotes, HCLS, posters, demos) are its session types, so a key
+ * is either `type:<sessionType>` (`type:hcls`) or `track:<tracks id>` for a
+ * call that does ask for a track. A submission is in scope when its session
+ * type or its track matches any key.
  */
-export function cfpScope(
-  roles: readonly TeamRole[],
-  trackIds: readonly string[] | undefined,
-): ReadonlySet<string> | null {
-  if (roles.includes('owner') || roles.includes('reviews')) return null;
-  if (!roles.includes('trackOwner')) return new Set();
-  return new Set(trackIds ?? []);
+export type CfpScope = ReadonlySet<string> | null;
+
+export const typeKey = (sessionType: string) => `type:${sessionType}`;
+export const trackKey = (trackId: string) => `track:${trackId}`;
+
+/** `{ kind, id }` for a well-formed key, else null. */
+export function splitScopeKey(key: string): { kind: 'type' | 'track'; id: string } | null {
+  const m = /^(type|track):([A-Za-z0-9_-]{1,128})$/.exec(key);
+  if (!m) return null;
+  if (m[1] === 'type' && !(CALL_SESSION_TYPES as readonly string[]).includes(m[2])) return null;
+  return { kind: m[1] as 'type' | 'track', id: m[2] };
 }
 
-/** May this scope see a submission on `trackId`? */
-export function inCfpScope(scope: ReadonlySet<string> | null, trackId: string | undefined | null): boolean {
+/** Well-formed keys from a form or a document, once each. Checked against the event by the caller. */
+export function parseScopeKeys(raw: unknown): string[] {
+  const given = Array.isArray(raw) ? raw.map(String) : [];
+  return [...new Set(given.map((k) => k.trim()).filter((k) => splitScopeKey(k) !== null))];
+}
+
+/**
+ * Which part of the call for papers somebody may see and act on.
+ *
+ * `null` means all of it: an owner, or the program chair (`reviews`). A set of
+ * scope keys means only what matches them, and an empty set means nothing.
+ * Someone who is a track owner *and* the program chair is the program chair,
+ * since that role already covers everything.
+ *
+ * The path rules decide which screens open; this decides which submissions
+ * are on them. A submission that matches no key (no session type, an "Other"
+ * topic on a call that asks for a track) is seen only by the program chair
+ * and owners.
+ */
+export function cfpScope(roles: readonly TeamRole[], keys: readonly string[] | undefined): CfpScope {
+  if (roles.includes('owner') || roles.includes('reviews')) return null;
+  if (!roles.includes('trackOwner')) return new Set();
+  return new Set(parseScopeKeys(keys ?? []));
+}
+
+/** The keys a submission answers to. */
+export function keysOf(sub: { trackId?: string | null; sessionType?: string | null }): string[] {
+  return [
+    ...(sub.sessionType ? [typeKey(sub.sessionType)] : []),
+    ...(sub.trackId ? [trackKey(sub.trackId)] : []),
+  ];
+}
+
+/** May this scope see this submission? */
+export function inCfpScope(
+  scope: CfpScope,
+  sub: { trackId?: string | null; sessionType?: string | null } | null | undefined,
+): boolean {
   if (scope === null) return true;
-  return Boolean(trackId) && scope.has(trackId!);
+  if (!sub) return false;
+  return keysOf(sub).some((k) => scope.has(k));
+}
+
+/** Does a submission match one chosen key (the Speakers screen's filter, the email to a track)? */
+export function matchesKey(sub: { trackId?: string | null; sessionType?: string | null }, key: string): boolean {
+  return keysOf(sub).includes(key);
 }
 
 /** Moving a submission to another track is the program chair's, and the owners' (T444). */
@@ -290,12 +334,6 @@ export function seesEventStats(roles: readonly TeamRole[]): boolean {
  */
 export function isDocId(id: unknown): id is string {
   return typeof id === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(id);
-}
-
-/** Real-looking track ids, once each. The tracks themselves are checked by the caller. */
-export function parseTrackIds(raw: unknown): string[] {
-  const given = Array.isArray(raw) ? raw.map(String) : [];
-  return [...new Set(given.map((t) => t.trim()).filter(isDocId))];
 }
 
 // ---------------------------------------------------------------------------

@@ -4051,11 +4051,15 @@ export interface TeamMemberDoc extends BaseDoc {
   name?: string;
   roles: TeamRole[];
   /**
-   * With the `trackOwner` role (T444): the `tracks/{id}` whose call for papers
-   * submissions this person sees and manages. Ignored without that role, and
-   * deleted when the role is taken away, so a missing field means no tracks.
+   * With the `trackOwner` role (T444, T446): what part of the call for papers
+   * this person sees and manages, as scope keys. `type:<sessionType>` is one of
+   * a call's session types (`type:hcls`), which is what the live call calls its
+   * tracks; `track:<id>` is a `tracks/{id}`, for a call that asks for a track.
+   * A submission is theirs when its session type or its track matches any key.
+   * Ignored without the role, and deleted when the role is taken away, so a
+   * missing field means nothing.
    */
-  trackIds?: string[];
+  cfpScopes?: string[];
   /**
    * `invited` until they open the link in their invitation or first sign in,
    * whichever comes first. Either way access still needs an emailed code.
@@ -4126,5 +4130,11 @@ export interface SubmissionContactMessageDoc {
   to: string;
   subject: string;
   text: string;
-  outcome: "sent" | "skipped" | "failed";
+  /**
+   * `sending` while a message to every speaker of a track holds its place and
+   * has not been handed to Resend yet (T446). A retry finds it and skips it.
+   */
+  outcome: "sent" | "skipped" | "failed" | "sending";
+  /** Set when it was one of a message to every speaker of a track (T446). */
+  broadcast?: { key: string; scope: string };
 }
