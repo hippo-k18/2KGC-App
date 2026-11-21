@@ -80,6 +80,7 @@ export const AUDIT_VERB: Record<string, string> = {
   uploadImage: 'Uploaded an image for',
   undo: 'Undid',
   undoDecision: 'Took back the decision on',
+  moveTrack: 'Changed the track of',
 };
 
 /** `questionForm` → `question form`, for the end of the sentence. */

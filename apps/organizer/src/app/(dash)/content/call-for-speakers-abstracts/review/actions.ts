@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { requireOrganizer } from '@/lib/auth';
+import { OUT_OF_SCOPE, requireCfpAdmin, requireSubmissionActor } from '@/lib/auth';
 import { acceptCfp, finishPass, leaveCfp, previewAcceptEmail, rejectCfp, type AcceptPreview } from '@/lib/cfp';
 import { recordError } from '@/lib/errors';
 import type { FormState } from '../../../form';
@@ -16,8 +16,10 @@ import { CFA_BASE } from '../routes';
  * the pressed button from React (see `submissions/decision-panel.tsx`).
  */
 export async function reviewDecideAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
   const submissionId = String(formData.get('submissionId') ?? '');
+  // Signed in, and the submission in one of their tracks (T444).
+  const actor = await requireSubmissionActor([submissionId]);
+  if (!actor) return { error: OUT_OF_SCOPE };
   const verdict = String(formData.get('verdict') ?? '');
   if (!submissionId) return { error: 'No submission was named.' };
   try {
@@ -47,7 +49,7 @@ export async function reviewDecideAction(_prev: FormState, formData: FormData): 
 
 /** The acceptance email the dialog opens with. Reads only. */
 export async function acceptPreviewAction(submissionId: string): Promise<AcceptPreview> {
-  await requireOrganizer();
+  if (!(await requireSubmissionActor([submissionId]))) return { ok: false, error: OUT_OF_SCOPE };
   try {
     return await previewAcceptEmail(submissionId);
   } catch (err) {
@@ -57,7 +59,8 @@ export async function acceptPreviewAction(submissionId: string): Promise<AcceptP
 }
 
 export async function finishPassAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  // The pass is the whole call's, every track at once: not a track owner's (T444).
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   if (!callId) return { error: 'No call was named.' };
   const result = await finishPass(callId, actor);

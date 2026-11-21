@@ -447,6 +447,7 @@ export interface AuditEntry {
     | 'call.cfpCloseDecisions'
     | 'call.cfpStillOpen'
     | 'submission.undoDecision'
+    | 'submission.moveTrack'
     /**
      * An accepted abstract promoted onto the agenda — one session written, and
      * one speaker created or updated.

@@ -8,7 +8,8 @@ import { ROLE_LABELS, TEAM_ROLES } from '@/lib/team-core';
 import { SettingsReach } from '../../settings-reach';
 import { Email, GapPanel, PageHeader, Panel, Table, Tag } from '../../ui';
 import { AdminSettingsForm } from './form';
-import { InviteForm, MemberActions, type RoleOption } from './team';
+import { InviteForm, MemberActions, type RoleOption, type TrackChoice } from './team';
+import { listTrackOptions } from '@/lib/data';
 import { BlogInviteForm, BlogRowActions } from './blog';
 import { blogPublicOrigin } from '@kgc/shared';
 import { blogPeopleUrl, listBlogPeople } from '@/lib/blog-access';
@@ -48,11 +49,14 @@ export const dynamic = 'force-dynamic';
 export default async function AdminSettingsPage() {
   await requireOwner();
 
-  const [s, members, blogPeople] = await Promise.all([
+  const [s, members, blogPeople, trackOptions] = await Promise.all([
     readSettings(SETTINGS_KEYS.access),
     listMembers(),
     listBlogPeople(),
+    listTrackOptions(),
   ]);
+  const tracks: TrackChoice[] = trackOptions.map((t) => ({ id: t.id, name: t.name }));
+  const trackName = new Map(tracks.map((t) => [t.id, t.name]));
   const admins = allowlist();
   // An address in both places is an owner: the allowlist is asked first.
   const team = members.filter((m) => !admins.includes(m.email));
@@ -129,7 +133,18 @@ export default async function AdminSettingsPage() {
                 ) : null}
               </span>,
               <span key="r">
-                {m.roles.map((r) => ROLE_LABELS[r].label).join(', ')}
+                {m.roles
+                  .map((r) =>
+                    r === 'trackOwner'
+                      ? `${ROLE_LABELS[r].label}: ${
+                          [...m.trackIds]
+                            .sort((x, y) => (trackName.get(x) ?? '').localeCompare(trackName.get(y) ?? ''))
+                            .map((t) => trackName.get(t) ?? 'a deleted track')
+                            .join(', ') || 'no track'
+                        }`
+                      : ROLE_LABELS[r].label,
+                  )
+                  .join(', ')}
                 <span className="muted" style={{ display: 'block', fontSize: 12 }}>
                   Invited by {m.invitedBy}
                   {m.invitedAt ? ` on ${dayOfInstant(m.invitedAt)}` : ''}
@@ -150,7 +165,9 @@ export default async function AdminSettingsPage() {
                 memberId={m.id}
                 email={m.email}
                 held={m.roles}
+                heldTracks={m.trackIds}
                 options={options}
+                tracks={tracks}
               />,
             ]),
           ]}
@@ -163,7 +180,38 @@ export default async function AdminSettingsPage() {
           They get an email, then sign in with their address and a code we send them. They can
           open only what their roles cover.
         </p>
-        <InviteForm options={options} />
+        <InviteForm options={options} tracks={tracks} />
+      </Panel>
+
+      <Panel>
+        <h2 className="section-header">Track owners</h2>
+        <p className="body-2">
+          Who owns each track of the call for speakers. A track owner sees only that
+          track&rsquo;s submissions and speakers, and nothing else in this dashboard. To change
+          who owns a track, use Change roles on the person above, or invite them with Track owner
+          ticked.
+        </p>
+        <Table
+          stackSm
+          cols={[
+            { key: 't', label: 'Track', className: 'cell-md' },
+            { key: 'o', label: 'Track owners', className: 'cell-fill' },
+          ]}
+          empty="There are no tracks yet."
+          rows={tracks.map((t) => {
+            const owners = team.filter((m) => m.roles.includes('trackOwner') && m.trackIds.includes(t.id));
+            return [
+              <strong key="t">{t.name}</strong>,
+              <span key="o" data-track-owners={t.id}>
+                {owners.length === 0 ? (
+                  <span className="muted">No owner. The program chair and owners see it.</span>
+                ) : (
+                  owners.map((m) => m.name || m.email).join(', ')
+                )}
+              </span>,
+            ];
+          })}
+        />
       </Panel>
 
       <Panel>

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import type { SubmissionStatus } from '@kgc/shared';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAccess } from '@/lib/auth';
+import { canOpen, inCfpScope } from '@/lib/team-core';
 import { listCalls, windowOf } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import { countSubmissions, listSubmissions, type SubmissionRow } from '@/lib/submissions';
@@ -71,7 +72,9 @@ export default async function SubmissionsPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  await requireOrganizer();
+  // Who is asking, and which tracks they see: every one, or a track owner's own (T444).
+  const { access, scope } = await requireCfpAccess();
+  const open = (path: string) => canOpen(access.roles, path);
   const sp = await searchParams;
   const { page, baseParams } = listParams(sp);
 
@@ -116,11 +119,13 @@ export default async function SubmissionsPage({
   const q = (one('q') ?? '').trim().toLowerCase();
   const ranking = one('view') === 'ranking';
 
-  const [all, tracks, cfpCall] = await Promise.all([
+  const [everything, tracks, cfpCall] = await Promise.all([
     listSubmissions(callId),
     listTrackOptions(),
     getCfpCall(callId),
   ]);
+  // Everything below, the counts and the search included, sees only these rows.
+  const all = everything.filter((s) => inCfpScope(scope, s.trackId));
   const counts = countSubmissions(all);
   // Past the close an Accept holds its email for E4, and the bulk confirm says so.
   const bulkHoldsE2 = cfpCall?.enabled ? holdE2ForClose(Date.now(), cfpCall.cfp, cfpCall.timeZone) : false;
@@ -167,26 +172,42 @@ export default async function SubmissionsPage({
             </p>
           </>
         }
-        tags={<Tag color="blue">{counts.total} in this call</Tag>}
+        tags={
+          <Tag color="blue">
+            {counts.total} {scope ? 'in your tracks' : 'in this call'}
+          </Tag>
+        }
         links={[
-          <Link key="b" href={CFA_BASE}>
-            Call setup
-          </Link>,
-          <Link key="f" href={`${CFA_BASE}/form-builder?call=${callId}`}>
-            Submission form
-          </Link>,
-          <Link key="r" href={`${CFA_BASE}/reviewers`}>
-            Reviewers
-          </Link>,
+          // Only the links this person can follow (T444): a track owner has three screens.
+          ...(open(CFA_BASE.slice(1))
+            ? [
+                <Link key="b" href={CFA_BASE}>
+                  Call setup
+                </Link>,
+                <Link key="f" href={`${CFA_BASE}/form-builder?call=${callId}`}>
+                  Submission form
+                </Link>,
+                <Link key="r" href={`${CFA_BASE}/reviewers`}>
+                  Reviewers
+                </Link>,
+              ]
+            : []),
           <Link key="w" href={`${CFA_BASE}/review?call=${callId}`}>
             Weekly review
           </Link>,
-          <a key="x" href="/export/cfp-submissions" download>
-            Download CSV
-          </a>,
-          <Link key="d" href={`${CFA_BASE}/rolling-review?call=${callId}`}>
-            Dates and emails
+          <Link key="sp" href={`${CFA_BASE}/speakers?call=${callId}`}>
+            Speakers
           </Link>,
+          ...(scope === null
+            ? [
+                <a key="x" href="/export/cfp-submissions" download>
+                  Download CSV
+                </a>,
+                <Link key="d" href={`${CFA_BASE}/rolling-review?call=${callId}`}>
+                  Dates and emails
+                </Link>,
+              ]
+            : []),
           ranking ? (
             <Link key="v" href={`?call=${callId}`}>
               List
@@ -199,7 +220,9 @@ export default async function SubmissionsPage({
         ]}
       />
 
-      {cfpCall?.enabled && <CfpSettingsWarning callId={callId} cfp={cfpCall.cfp} />}
+      {scope && <TrackScopeBanner scope={scope} trackName={trackName} />}
+
+      {cfpCall?.enabled && scope === null && <CfpSettingsWarning callId={callId} cfp={cfpCall.cfp} />}
 
       {state === 'open' && (
         <Banner kind="info">
@@ -578,5 +601,17 @@ function matches(s: SubmissionRow, q: string): boolean {
     (s.author?.email.toLowerCase().includes(q) ?? false) ||
     (s.author?.affiliation?.toLowerCase().includes(q) ?? false) ||
     (s.trackOther?.toLowerCase().includes(q) ?? false)
+  );
+}
+
+/** What a track owner is looking at (T444), so an empty list is not mistaken for an empty call. */
+function TrackScopeBanner({ scope, trackName }: { scope: ReadonlySet<string>; trackName: Map<string, string> }) {
+  const names = [...scope].map((id) => trackName.get(id) ?? 'a deleted track');
+  return (
+    <Banner kind="info">
+      <strong>You see the tracks you own: {names.length ? names.join(', ') : 'none yet'}.</strong>{' '}
+      Submissions in other tracks are not shown. To move a submission to another track, ask the
+      program chair.
+    </Banner>
   );
 }

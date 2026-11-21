@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import type { BlindReviewMode, CallSessionType, PublishStatus } from '@kgc/shared';
 import { CALL_SESSION_TYPES } from '@kgc/scripts/src/lib/cfp-core';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAdmin } from '@/lib/auth';
 import { saveCall } from '@/lib/calls';
 import { recordError } from '@/lib/errors';
 import type { FormState } from '../../form';
@@ -27,7 +27,7 @@ const many = (formData: FormData, name: string) =>
   formData.getAll(name).map(String).filter(Boolean);
 
 export async function saveCallAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
 
   const id = String(formData.get('id') ?? '').trim();
   const status = String(formData.get('status') ?? 'draft') as PublishStatus;

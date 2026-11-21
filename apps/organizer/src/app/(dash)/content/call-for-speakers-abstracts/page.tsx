@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAdmin } from '@/lib/auth';
 import { callUrl, listCalls, windowOf, type CallRow } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import { countSubmissions, listSubmissions } from '@/lib/submissions';
@@ -49,7 +49,7 @@ export default async function CallForSpeakersPage({
 }: {
   searchParams: Promise<{ new?: string; edit?: string }>;
 }) {
-  await requireOrganizer();
+  await requireCfpAdmin();
   const { new: creating, edit } = await searchParams;
 
   const [calls, tracks] = await Promise.all([listCalls(), listTrackOptions()]);

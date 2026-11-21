@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAdmin } from '@/lib/auth';
 import { listCalls } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import {
@@ -47,7 +47,7 @@ export default async function ReviewersPage({
 }: {
   searchParams: Promise<{ call?: string }>;
 }) {
-  await requireOrganizer();
+  await requireCfpAdmin();
   const { call: callParam } = await searchParams;
 
   const [reviewers, tracks, calls] = await Promise.all([

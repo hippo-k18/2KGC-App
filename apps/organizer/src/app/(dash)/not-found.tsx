@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { currentAccess } from '@/lib/auth';
 import { NAV, ROUTES } from '@/lib/nav';
+import { canOpen, homeFor } from '@/lib/team-core';
 import { Banner, PageHeader, Panel } from './ui';
 
 /**
@@ -17,14 +19,25 @@ import { Banner, PageHeader, Panel } from './ui';
  * not the apology. Hence the section index below: it is the same `.index-grid`
  * shape the catch-all renders for a group header, so landing here looks like
  * arriving one level up rather than falling off the product.
+ *
+ * Somebody with limited roles is offered only what they can open (T444): a
+ * track owner shown every tab here would be sent back from each one.
  */
 
-export default function DashNotFound() {
+export default async function DashNotFound() {
+  const access = await currentAccess();
+  const roles = access?.roles ?? [];
+  const limited = !roles.includes('owner');
+  const tabs = NAV.filter((tab) => !limited || canOpen(roles, tab.slug));
   return (
     <>
       <PageHeader
         title="No screen at this address"
-        links={[
+        links={limited ? [
+          <Link key="home" href={homeFor(roles)}>
+            Back to your screens
+          </Link>,
+        ] : [
           <Link key="attendees" href={ROUTES.attendees}>
             Attendees
           </Link>,
@@ -40,18 +53,25 @@ export default function DashNotFound() {
       <Panel>
         <Banner kind="info">
           <div>
-            <strong>There is no screen at this address.</strong> The link may be old, or the record
-            it pointed to has been deleted.
+            <strong>There is no screen at this address.</strong> The link may be old, the record
+            it pointed to has been deleted, or it is not yours to open.
           </div>
         </Banner>
 
+        {limited ? (
+          <p className="body-2" style={{ marginBottom: 0 }}>
+            <Link href={homeFor(roles)}>Go back to your screens</Link>.
+          </p>
+        ) : null}
+        {tabs.length > 0 && (
+        <>
         <h2 className="section-header">Start from a section</h2>
         <p className="body-2" style={{ marginTop: 0 }}>
           Pick a tab below, or search for a feature in the bar at the top.
         </p>
 
         <div className="index-grid">
-          {NAV.map((tab) => (
+          {tabs.map((tab) => (
             <Link key={tab.slug} className="index-card" href={`/${tab.slug}`}>
               <span className="index-title">
                 {tab.title}
@@ -65,6 +85,8 @@ export default function DashNotFound() {
             </Link>
           ))}
         </div>
+        </>
+        )}
       </Panel>
     </>
   );

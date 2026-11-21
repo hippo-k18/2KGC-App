@@ -2,8 +2,8 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { requireOrganizer } from '@/lib/auth';
-import { decideMany, decideSubmission, getSubmission, undoDecision } from '@/lib/submissions';
+import { OUT_OF_SCOPE, requireSubmissionActor, requireTrackMover } from '@/lib/auth';
+import { decideMany, decideSubmission, getSubmission, moveSubmissionTrack, undoDecision } from '@/lib/submissions';
 import { acceptCfp, contactAuthor, contactDraft, getCfpCall, rejectCfp, type AcceptE2, type AcceptResult } from '@/lib/cfp';
 import { excludeReviewer, liftExclusion } from '@/lib/reviewers';
 import { recordError } from '@/lib/errors';
@@ -31,10 +31,11 @@ function revalidate(id: string): void {
 }
 
 export async function decideAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
-
   // `submissionId`, not `id`: see the warning in `decision-panel.tsx`.
   const id = String(formData.get('submissionId') ?? '');
+  // Signed in, and the submission in one of their tracks (T444).
+  const actor = await requireSubmissionActor([id]);
+  if (!actor) return { error: OUT_OF_SCOPE };
   const verdict = String(formData.get('verdict') ?? '');
   if (!id) return { error: 'No submission was named.' };
   if (verdict !== 'accept' && verdict !== 'reject' && verdict !== 'waitlist') {
@@ -93,9 +94,9 @@ export async function decideAction(_prev: FormState, formData: FormData): Promis
  * saying they were accepted would be worse than no button.
  */
 export async function undoDecisionAction(formData: FormData): Promise<void> {
-  const actor = await requireOrganizer();
   const id = String(formData.get('id') ?? '');
-  if (!id) return;
+  const actor = await requireSubmissionActor([id]);
+  if (!actor || !id) return;
 
   const result = await undoDecision({ id, actor });
   revalidate(id);
@@ -128,9 +129,11 @@ export async function undoDecisionAction(formData: FormData): Promise<void> {
  * here it is one press for many inboxes.
  */
 export async function bulkDecideAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
-
   const ids = formData.getAll('ids').map(String).filter(Boolean);
+  // Every ticked row has to be in one of their tracks, or none is touched (T444).
+  const actor = await requireSubmissionActor(ids);
+  if (!actor) return { error: 'One of the ticked submissions is not in a track you manage. Nothing was changed.' };
+
   const verdict = String(formData.get('verdict') ?? '');
   if (ids.length === 0) return { error: 'Tick at least one submission first.' };
   if (verdict !== 'accept' && verdict !== 'reject' && verdict !== 'waitlist') {
@@ -199,8 +202,9 @@ export async function bulkDecideAction(_prev: FormState, formData: FormData): Pr
 
 /** Keep one reviewer away from this submission, whether or not they hold it yet. */
 export async function excludeReviewerAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
   const submissionId = String(formData.get('submissionId') ?? '');
+  const actor = await requireSubmissionActor([submissionId]);
+  if (!actor) return { error: OUT_OF_SCOPE };
   const reviewerId = String(formData.get('reviewerId') ?? '');
   if (!submissionId || !reviewerId) return { error: 'Choose a reviewer.' };
 
@@ -218,8 +222,9 @@ export async function excludeReviewerAction(_prev: FormState, formData: FormData
 }
 
 export async function liftExclusionAction(formData: FormData): Promise<void> {
-  const actor = await requireOrganizer();
   const submissionId = String(formData.get('submissionId') ?? '');
+  const actor = await requireSubmissionActor([submissionId]);
+  if (!actor) return;
   const reviewerId = String(formData.get('reviewerId') ?? '');
   if (!submissionId || !reviewerId) return;
 
@@ -253,7 +258,7 @@ async function onRollingReview(submissionId: string): Promise<boolean> {
 export async function contactDraftAction(
   submissionId: string,
 ): Promise<{ ok: true; to: string; subject: string; text: string } | { ok: false; error: string }> {
-  await requireOrganizer();
+  if (!(await requireSubmissionActor([submissionId]))) return { ok: false, error: OUT_OF_SCOPE };
   try {
     return await contactDraft(submissionId);
   } catch (err) {
@@ -268,8 +273,9 @@ export async function contactDraftAction(
  * keeps its place, because nothing about the talk's place changed.
  */
 export async function contactAuthorAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
   const submissionId = String(formData.get('submissionId') ?? '');
+  const actor = await requireSubmissionActor([submissionId]);
+  if (!actor) return { error: OUT_OF_SCOPE };
   if (!submissionId) return { error: 'No submission was named.' };
   try {
     const r = await contactAuthor({
@@ -283,5 +289,30 @@ export async function contactAuthorAction(_prev: FormState, formData: FormData):
   } catch (err) {
     recordError('cfp.contact', err);
     return { error: 'Could not send the message. Check the Email Log before sending again.' };
+  }
+}
+
+/**
+ * Move a submission to another track of its call (T444). Owners and the
+ * program chair only: a track owner is sent home before anything is read.
+ * The track owner of the old track loses sight of it at once, and the owner of
+ * the new track sees it on their next page.
+ */
+export async function moveTrackAction(_prev: FormState, formData: FormData): Promise<FormState> {
+  const actor = await requireTrackMover();
+  const submissionId = String(formData.get('submissionId') ?? '');
+  const trackId = String(formData.get('trackId') ?? '');
+  if (!submissionId) return { error: 'No submission was named.' };
+  if (!trackId) return { error: 'Choose the track to move it to.' };
+  try {
+    const r = await moveSubmissionTrack({ id: submissionId, trackId, actor });
+    if (!r.ok) return { error: r.error };
+    revalidate(submissionId);
+    revalidatePath(`${CFA_BASE}/review`);
+    revalidatePath(`${CFA_BASE}/speakers`);
+    return { ok: true, message: r.message };
+  } catch (err) {
+    recordError('submission.moveTrack', err);
+    return { error: 'Could not move it. Reload the page to see which track it is on.' };
   }
 }

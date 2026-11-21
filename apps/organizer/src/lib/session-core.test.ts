@@ -123,6 +123,7 @@ describe('a long session is still revocable at once', () => {
     expect(judgeSession(renewed, { owner: false, member: member() })).toEqual({
       email: 'crew@example.com',
       roles: ['agenda'],
+      trackIds: [],
     });
   });
 
@@ -141,8 +142,27 @@ describe('a long session is still revocable at once', () => {
 
   it('locks out an owner once their epoch is bumped, and a cookie with no epoch', () => {
     const owner = newSession({ email: 'o@b.co', epoch: 'own-1', roles: ['owner'], keep: true, now: T0 });
-    expect(judgeSession(owner, { owner: true, epoch: 'own-1' })).toEqual({ email: 'o@b.co', roles: ['owner'] });
+    expect(judgeSession(owner, { owner: true, epoch: 'own-1' })).toEqual({ email: 'o@b.co', roles: ['owner'], trackIds: [] });
     expect(judgeSession(owner, { owner: true, epoch: 'own-2' })).toBeNull();
     expect(judgeSession({ ...owner, epoch: undefined }, { owner: true, epoch: undefined })).toBeNull();
+  });
+});
+
+describe('a track owner’s tracks come from the member document (T444)', () => {
+  it('carries the tracks on every request, and drops them for an owner', () => {
+    const s = newSession({ email: 'ta@example.com', epoch: 'e1', roles: ['trackOwner'], keep: false, now: Date.now() });
+    expect(
+      judgeSession(s, {
+        owner: false,
+        member: { email: 'ta@example.com', status: 'active', roles: ['trackOwner'], sessionEpoch: 'e1', trackIds: ['hcls'] },
+      }),
+    ).toEqual({ email: 'ta@example.com', roles: ['trackOwner'], trackIds: ['hcls'] });
+    // A track taken away is gone on the next request, whatever the cookie says.
+    expect(
+      judgeSession(s, {
+        owner: false,
+        member: { email: 'ta@example.com', status: 'active', roles: ['trackOwner'], sessionEpoch: 'e1', trackIds: [] },
+      })?.trackIds,
+    ).toEqual([]);
   });
 });

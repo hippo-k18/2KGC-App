@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { requireAccess } from '@/lib/auth';
+import { requireAccess, requireCfpAdmin } from '@/lib/auth';
 import { ROUTES } from '@/lib/nav';
 import { canOpen } from '@/lib/team-core';
 import { callStillOpen, currentCfpCallId, getCfpCall, listCfpSubmissions } from '@/lib/cfp';
@@ -31,6 +31,8 @@ export default async function RollingReviewPage({
 }: {
   searchParams: Promise<{ call?: string }>;
 }) {
+  // The dates and the mass sends are the whole call's (T444).
+  await requireCfpAdmin();
   const access = await requireAccess();
   // Only owners can open Tools; a reviewer would be bounced home by the link (T280 B#5).
   const showEmailLog = canOpen(access.roles, ROUTES.emailLog);

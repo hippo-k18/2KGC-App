@@ -1,7 +1,7 @@
 import Link from 'next/link';
-import { requireAccess } from '@/lib/auth';
+import { requireCfpAccess } from '@/lib/auth';
 import { ROUTES } from '@/lib/nav';
-import { canOpen } from '@/lib/team-core';
+import { canOpen, inCfpScope } from '@/lib/team-core';
 import { currentCfpCallId, getCfpCall, listCfpSubmissions } from '@/lib/cfp';
 import { REVIEW_HELP, holdE2ForClose, reviewCounts, reviewQueue, sessionTypeLine } from '@kgc/scripts/src/lib/cfp-core';
 import { NotInputted, PageHeader, Panel, StatTiles, Tag } from '../../../ui';
@@ -25,7 +25,8 @@ export default async function ReviewPage({
 }: {
   searchParams: Promise<{ call?: string; type?: string }>;
 }) {
-  const access = await requireAccess();
+  // A track owner reviews only their own tracks (T444).
+  const { access, scope } = await requireCfpAccess();
   // Only owners can open Tools; a reviewer would be bounced home by the link (T280 B#5).
   const showEmailLog = canOpen(access.roles, ROUTES.emailLog);
   const sp = await searchParams;
@@ -43,7 +44,7 @@ export default async function ReviewPage({
     );
   }
 
-  const all = await listCfpSubmissions(call.id);
+  const all = (await listCfpSubmissions(call.id)).filter((r) => inCfpScope(scope, r.trackId));
   const type = sp.type && (call.sessionTypes as string[]).includes(sp.type) ? sp.type : undefined;
   const counts = reviewCounts(all);
   const queue = reviewQueue(all, call.cfp.lastPassAtMs).filter(
@@ -60,11 +61,15 @@ export default async function ReviewPage({
         tags={<Tag color="blue">{call.title}</Tag>}
         links={[
           <Link key="s" href={`${CFA_BASE}/submissions?call=${call.id}`}>
-            All submissions
+            {scope ? 'Submissions' : 'All submissions'}
           </Link>,
-          <Link key="r" href={`${CFA_BASE}/rolling-review?call=${call.id}`}>
-            Dates and emails
-          </Link>,
+          ...(scope === null
+            ? [
+                <Link key="r" href={`${CFA_BASE}/rolling-review?call=${call.id}`}>
+                  Dates and emails
+                </Link>,
+              ]
+            : []),
           ...(showEmailLog
             ? [
                 <Link key="l" href={`${ROUTES.emailLog}?group=cfp`}>
@@ -80,7 +85,7 @@ export default async function ReviewPage({
         {REVIEW_HELP.intro}
       </p>
 
-      <CfpSettingsWarning callId={call.id} cfp={call.cfp} />
+      {scope === null && <CfpSettingsWarning callId={call.id} cfp={call.cfp} />}
 
       <StatTiles
         tiles={[
@@ -129,9 +134,12 @@ export default async function ReviewPage({
         )}
       </Panel>
 
-      <Panel>
-        <FinishPass callId={call.id} />
-      </Panel>
+      {/* Ending the pass is for the whole call, so it is the program chair's (T444). */}
+      {scope === null && (
+        <Panel>
+          <FinishPass callId={call.id} />
+        </Panel>
+      )}
     </>
   );
 }

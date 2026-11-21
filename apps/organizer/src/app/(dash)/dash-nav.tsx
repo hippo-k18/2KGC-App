@@ -39,6 +39,12 @@ export interface SlimNode {
   tag?: string;
   tagLabel?: string;
   implemented?: boolean;
+  /**
+   * Where the link goes when this section's own page is closed to the person
+   * but something under it is open: that first open screen (T444). Without it
+   * a track owner's Content tab linked to a page that sent them straight back.
+   */
+  href?: string;
   children?: SlimNode[];
 }
 
@@ -65,7 +71,7 @@ export function TopNav({ nav }: { nav: SlimNode[] }) {
       <ul className="nav-menus">
         {nav.map((n) => (
           <li key={n.slug} className={`menu-item ${n.widthClass ?? 'medium'} ${n.slug === top ? 'active' : ''}`}>
-            <Link href={`/${n.slug}`}>
+            <Link href={n.href ?? `/${n.slug}`}>
               {TAB_ICONS[n.name]}
               <span className="menu-title">{n.title}</span>
             </Link>
@@ -104,7 +110,7 @@ function Second({ nodes, prefix, pathname }: { nodes: SlimNode[]; prefix: string
         return (
           <div key={href}>
             <li className={`treeview-menu-item ${pathname === href ? 'active' : ''}`}>
-              <Link className="secondlevel-name" href={href}>
+              <Link className="secondlevel-name" href={n.href ?? href}>
                 <CircleIcon />
                 <span className="nav-label">{n.title}</span>
                 <Tag node={n} />
@@ -128,7 +134,7 @@ function FirstLevel({ node, prefix, pathname }: { node: SlimNode; prefix: string
     <>
       <li className={`sidebar-menu-item ${pathname === href ? 'active' : ''}`}>
         <div className="firstlevel">
-          <Link className="firstlevel-name" href={href} onClick={() => setOpen(true)}>
+          <Link className="firstlevel-name" href={node.href ?? href} onClick={() => setOpen(true)}>
             <span className="nav-label">{node.title}</span>
             <Tag node={node} />
             {node.children || node.implemented ? null : <span className="menu-tag stub">nav</span>}

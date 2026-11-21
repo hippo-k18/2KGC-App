@@ -28,6 +28,8 @@ export interface TeamMember {
   email: string;
   name: string;
   roles: TeamRole[];
+  /** A track owner's tracks (T444). */
+  trackIds: string[];
   status: TeamMemberDoc['status'];
   sessionEpoch: string;
   invitedBy: string;
@@ -49,6 +51,7 @@ function toMember(id: string, d: TeamMemberDoc): TeamMember {
     email: d.email,
     name: d.name ?? '',
     roles: d.roles ?? [],
+    trackIds: d.roles?.includes('trackOwner') ? (d.trackIds ?? []) : [],
     status: d.status,
     sessionEpoch: d.sessionEpoch,
     invitedBy: d.invitedBy,
@@ -164,6 +167,27 @@ async function dashboardOrigin(): Promise<string> {
 
 const rolesLabel = (roles: TeamRole[]) => roles.map((r) => ROLE_LABELS[r].label).join(', ');
 
+/**
+ * The tracks a track owner is given, checked against `tracks` (T444).
+ *
+ * Without the role the list is dropped, whatever was ticked, so a stray tick
+ * cannot leave a track on somebody who does not own tracks. With it, at least
+ * one track is needed: a track owner with none would sign in to an empty list.
+ */
+async function checkTracks(
+  roles: TeamRole[],
+  trackIds: string[],
+): Promise<{ ok: true; trackIds: string[]; names: string[] } | { ok: false; error: string }> {
+  if (!roles.includes('trackOwner')) return { ok: true, trackIds: [], names: [] };
+  if (trackIds.length === 0) return { ok: false, error: 'Tick at least one track for a track owner.' };
+  const snaps = await db().getAll(...trackIds.map((id) => db().collection(COLLECTIONS.tracks).doc(id)));
+  const missing = snaps.filter((t) => !t.exists || t.get('eventId') !== EVENT_ID);
+  if (missing.length > 0) return { ok: false, error: 'One of those tracks no longer exists. Reload and try again.' };
+  return { ok: true, trackIds, names: snaps.map((t) => String(t.get('name') ?? t.id)) };
+}
+
+const tracksLabel = (names: string[]) => (names.length ? ` (${names.join(', ')})` : '');
+
 /** Tell someone they have been added. There is no link to guard: they sign in with a code. */
 async function sendInvite(
   member: Pick<TeamMember, 'email' | 'name' | 'roles'>,
@@ -192,6 +216,7 @@ export async function inviteMember(input: {
   email: string;
   name: string;
   roles: TeamRole[];
+  trackIds?: string[];
   actor: string;
 }): Promise<TeamResult> {
   const email = input.email.trim().toLowerCase();
@@ -201,6 +226,8 @@ export async function inviteMember(input: {
   if (input.roles.length === 0) return { ok: false, error: 'Pick at least one role.' };
 
   try {
+    const tracks = await checkTracks(input.roles, input.trackIds ?? []);
+    if (!tracks.ok) return tracks;
     const id = memberIdFor(email);
     const ref = members().doc(id);
     // `create`, not `set`: a second invitation to the same address must not
@@ -212,6 +239,7 @@ export async function inviteMember(input: {
         email,
         ...(name ? { name } : {}),
         roles: input.roles,
+        ...(tracks.trackIds.length ? { trackIds: tracks.trackIds } : {}),
         status: 'invited',
         inviteToken,
         sessionEpoch: newNonce(),
@@ -235,7 +263,7 @@ export async function inviteMember(input: {
       targetPath: `${COLLECTIONS.teamMembers}/${id}`,
       targetId: id,
       before: {},
-      after: { email, roles: input.roles, emailed },
+      after: { email, roles: input.roles, trackIds: tracks.trackIds, emailed },
     });
 
     return { ok: true, message: `${email} added. ${inviteMessage(email, emailed, signInUrl)}` };
@@ -248,6 +276,7 @@ export async function inviteMember(input: {
 export async function setMemberRoles(input: {
   memberId: string;
   roles: TeamRole[];
+  trackIds?: string[];
   actor: string;
 }): Promise<TeamResult> {
   if (input.roles.length === 0) {
@@ -258,9 +287,14 @@ export async function setMemberRoles(input: {
     const snap = await ref.get();
     if (!snap.exists) return { ok: false, error: 'They are no longer on the team.' };
     const before = snap.data() as TeamMemberDoc;
+    const tracks = await checkTracks(input.roles, input.trackIds ?? []);
+    if (!tracks.ok) return tracks;
 
     await ref.update({
       roles: input.roles,
+      // Deleted rather than emptied when the role goes (AGENTS.md gotcha 9), so
+      // a missing field always means "owns no track".
+      trackIds: tracks.trackIds.length ? tracks.trackIds : FieldValue.delete(),
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: input.actor,
     });
@@ -269,10 +303,13 @@ export async function setMemberRoles(input: {
       action: 'team.roles',
       targetPath: `${COLLECTIONS.teamMembers}/${input.memberId}`,
       targetId: input.memberId,
-      before: { email: before.email, roles: before.roles },
-      after: { email: before.email, roles: input.roles },
+      before: { email: before.email, roles: before.roles, trackIds: before.trackIds ?? [] },
+      after: { email: before.email, roles: input.roles, trackIds: tracks.trackIds },
     });
-    return { ok: true, message: `${before.email} now has: ${rolesLabel(input.roles)}.` };
+    return {
+      ok: true,
+      message: `${before.email} now has: ${rolesLabel(input.roles)}${tracksLabel(tracks.names)}.`,
+    };
   } catch (err) {
     recordError('team.setMemberRoles', err);
     return { ok: false, error: err instanceof Error ? err.message : 'Could not change their roles.' };

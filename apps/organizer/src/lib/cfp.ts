@@ -93,6 +93,8 @@ import { fromWallClock } from './time';
 export interface CfpSubmission extends CfpRow {
   title: string;
   abstract: string;
+  /** For cutting a list down to a track owner's tracks (T444). */
+  trackId?: string;
   trackName?: string;
   durationMinutes?: number;
   name?: string;
@@ -136,6 +138,7 @@ function toCfp(r: SubmissionRow, s: SubmissionDoc | undefined, tracks: Map<strin
   return {
     id: r.id,
     status: r.status,
+    trackId: r.trackId,
     sessionType: r.sessionType,
     submittedAtMs: r.submittedAtMs,
     title: r.title,

@@ -5,7 +5,7 @@ import { adoptionCounts, countWhereEvent, listSessions } from '@/lib/data';
 import { eventBasics } from '@/lib/event';
 import { ChevronIcon } from '@/lib/icons';
 import { IMPLEMENTED, NAV, allPaths, searchIndex, type NavNode } from '@/lib/nav';
-import { canOpen } from '@/lib/team-core';
+import { canOpen, seesEventStats } from '@/lib/team-core';
 import { newCountLabel } from '@/lib/change-requests-core';
 import { newChangeRequestCount } from '@/lib/change-requests';
 import { AccountMenu, AccountProvider } from './account-menu';
@@ -70,6 +70,15 @@ function slim(nodes: NavNode[], open: (path: string) => boolean, prefix = ''): S
     const path = prefix ? `${prefix}/${n.slug}` : n.slug;
     const children = n.children ? slim(n.children, open, path) : undefined;
     if (!open(path) && !children?.length) return [];
+    const firstOpen = (nodes: SlimNode[] | undefined, at: string): string | undefined => {
+      for (const c of nodes ?? []) {
+        const p = `${at}/${c.slug}`;
+        if (open(p)) return `/${p}`;
+        const deeper = firstOpen(c.children, p);
+        if (deeper) return deeper;
+      }
+      return undefined;
+    };
     return {
       name: n.name,
       title: n.title,
@@ -78,6 +87,7 @@ function slim(nodes: NavNode[], open: (path: string) => boolean, prefix = ''): S
       tag: n.tag,
       tagLabel: n.tagLabel,
       implemented: IMPLEMENTED.has(path),
+      ...(open(path) ? {} : { href: firstOpen(children, path) }),
       children,
     };
   });
@@ -107,6 +117,8 @@ function prettyDay(day: string): string {
 export default async function DashLayout({ children }: { children: React.ReactNode }) {
   const { email: actor, roles } = await requireAccess();
   const open = (path: string) => canOpen(roles, path);
+  // A track owner sees no ticket, attendee or sponsor numbers, not even totals (T444).
+  const stats = seesEventStats(roles);
   const [basics, sessions, adoption, announcements, posts, speakers, sponsors] = await Promise.all([
     eventBasics(),
     listSessions(),
@@ -210,6 +222,8 @@ export default async function DashLayout({ children }: { children: React.ReactNo
             down the page and this file is a server component; the CSS reads it
             with `:has()`. Hidden at 768px and wider.
           */}
+          {stats ? (
+          <>
           <input type="checkbox" id="stats-open" className="stats-toggle-input" />
           <label htmlFor="stats-open" className="stats-toggle">
             <span>Event stats</span>
@@ -244,12 +258,15 @@ export default async function DashLayout({ children }: { children: React.ReactNo
               </div>
             </div>
           </div>
+          </>
+          ) : null}
         </div>
       </div>
 
       <NavProgress />
       <TopNav nav={nav} />
 
+      {stats ? (
       <LiveStats
         viewAll={open('tools/report')}
         stats={[
@@ -262,6 +279,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
           { label: 'Announcements', value: announcements, href: '/engagement/announcements' },
         ].map((stat) => (stat.href && !open(stat.href) ? { ...stat, href: undefined } : stat))}
       />
+      ) : null}
 
       <div className="layout-boxed frame-wrapper">
         <Sidebar

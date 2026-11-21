@@ -9,7 +9,7 @@ import { redirect } from 'next/navigation';
 import { COLLECTIONS, type TeamRole } from '@kgc/shared';
 import { db } from './firestore';
 import { endMemberSessions, findMember, stampSignIn } from './team';
-import { canExport, canOpen, canRunAction, homeFor } from './team-core';
+import { canExport, canMoveTrack, canOpen, canRunAction, cfpScope, homeFor, inCfpScope } from './team-core';
 import {
   SESSION_COOKIE,
   cookieOptions,
@@ -61,6 +61,8 @@ export type { ConsoleSession };
 export interface ConsoleAccess {
   email: string;
   roles: TeamRole[];
+  /** A track owner's tracks (T444). Empty for everyone else. */
+  trackIds: string[];
 }
 
 /**
@@ -350,6 +352,74 @@ export async function requireOwner(): Promise<string> {
   if (!access.roles.includes('owner')) redirect(homeFor(access.roles));
   return access.email;
 }
+
+// ---------------------------------------------------------------------------
+// The call for papers, by track (T444)
+// ---------------------------------------------------------------------------
+
+/**
+ * `requireAccess()`, plus which tracks of the call for papers this person may
+ * see: `null` for every track, otherwise a set. See `cfpScope()`.
+ */
+export async function requireCfpAccess(): Promise<{
+  access: ConsoleAccess;
+  scope: ReadonlySet<string> | null;
+}> {
+  const access = await requireAccess();
+  return { access, scope: cfpScope(access.roles, access.trackIds) };
+}
+
+/**
+ * For a call-for-papers action or screen that works on the whole call, every
+ * track at once: the settings, the form, the reviewers, the mass sends, the
+ * end of a weekly pass. A track owner is sent home. The path rules already
+ * keep them off those screens; this holds even when an action from one of
+ * them is bundled into a screen they can open, which happens (the submission
+ * page imports a component from Dates and emails).
+ */
+export async function requireCfpAdmin(): Promise<string> {
+  const { access, scope } = await requireCfpAccess();
+  if (scope !== null) redirect(homeFor(access.roles));
+  return access.email;
+}
+
+/** Moving a submission between tracks: owners and the program chair. */
+export async function requireTrackMover(): Promise<string> {
+  const access = await requireAccess();
+  if (!canMoveTrack(access.roles)) redirect(homeFor(access.roles));
+  return access.email;
+}
+
+/**
+ * May the signed-in person act on these submissions? Reads each one's track.
+ * A submission that does not exist is out of scope too, so a track owner
+ * cannot tell an id that is missing from one that belongs to another track.
+ */
+export async function submissionsInScope(
+  scope: ReadonlySet<string> | null,
+  ids: readonly string[],
+): Promise<boolean> {
+  if (scope === null) return true;
+  // An id that is not a plain document id (empty, or with a slash that would
+  // address some other document) is refused rather than read.
+  if (ids.some((id) => !/^[A-Za-z0-9_-]{1,128}$/.test(id))) return false;
+  if (ids.length === 0) return true;
+  const refs = [...new Set(ids)].map((id) => db().collection(COLLECTIONS.submissions).doc(id));
+  const snaps = await db().getAll(...refs);
+  return snaps.every((s) => s.exists && inCfpScope(scope, s.get('trackId') as string | undefined));
+}
+
+/**
+ * For an action on one or more submissions: the audit actor, or `null` when any
+ * of them is outside the person's tracks. The caller answers with
+ * `OUT_OF_SCOPE` and changes nothing.
+ */
+export async function requireSubmissionActor(ids: readonly string[]): Promise<string | null> {
+  const { access, scope } = await requireCfpAccess();
+  return (await submissionsInScope(scope, ids)) ? access.email : null;
+}
+
+export const OUT_OF_SCOPE = 'That submission is not in a track you manage. Nothing was changed.';
 
 /**
  * The same guard for `/export/{kind}`, which answers with a status rather than

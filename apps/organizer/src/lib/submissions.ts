@@ -884,3 +884,82 @@ export function submissionLinksAvailable(): boolean {
     return false;
   }
 }
+
+/**
+ * Move a submission to another track of its call (T444, the program chair's
+ * "reassign submissions from one track to the other").
+ *
+ * Only the track changes. Its reviews stay where they are: a reviewer already
+ * holding it keeps it, and assignment by track for the new track does not pick
+ * it up by itself, so the screen says to check the reviewers. An "Other" topic
+ * the author typed is cleared, since the submission now has a real track. When
+ * it was accepted and has a speaker, the speaker's tracks follow. A session
+ * already on the agenda keeps its own track, which is the agenda's to change.
+ */
+export async function moveSubmissionTrack(input: {
+  id: string;
+  trackId: string;
+  actor: string;
+}): Promise<SubmissionResult> {
+  try {
+    const ref = db().collection(COLLECTIONS.submissions).doc(input.id);
+    const trackRef = db().collection(COLLECTIONS.tracks).doc(input.trackId);
+    const outcome = await db().runTransaction(async (tx) => {
+      const [snap, track] = await Promise.all([tx.get(ref), tx.get(trackRef)]);
+      if (!snap.exists) return { ok: false as const, error: 'That submission does not exist.' };
+      const sub = snap.data() as SubmissionDoc;
+      if (!track.exists || track.get('eventId') !== EVENT_ID) {
+        return { ok: false as const, error: 'That track no longer exists. Reload and try again.' };
+      }
+      const call = await getCallDoc(sub.callId);
+      if (call && call.askTrack && !(call.trackIds ?? []).includes(input.trackId)) {
+        return { ok: false as const, error: 'That track is not one of this call’s tracks.' };
+      }
+      if (sub.trackId === input.trackId) {
+        return { ok: false as const, error: 'It is already in that track.' };
+      }
+      // Every read before the first write: Firestore refuses a transaction otherwise.
+      const speakerId = sub.acceptance?.speakerId;
+      const speaker = speakerId ? db().collection(COLLECTIONS.speakers).doc(speakerId) : null;
+      const speakerSnap = speaker ? await tx.get(speaker) : null;
+      tx.update(ref, {
+        trackId: input.trackId,
+        trackOther: FieldValue.delete(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      if (speaker && speakerSnap?.exists) {
+        const held = (speakerSnap.get('trackIds') as string[] | undefined) ?? [];
+        tx.update(speaker, {
+          trackIds: [...new Set([...held.filter((t) => t !== sub.trackId), input.trackId])],
+        });
+      }
+      return {
+        ok: true as const,
+        before: { trackId: sub.trackId ?? null, trackOther: sub.trackOther ?? null },
+        trackName: String(track.get('name') ?? input.trackId),
+        onAgenda: Boolean(sub.sessionId),
+      };
+    });
+    if (!outcome.ok) return outcome;
+
+    await appendAudit({
+      actor: input.actor,
+      action: 'submission.moveTrack',
+      targetPath: `${COLLECTIONS.submissions}/${input.id}`,
+      targetId: input.id,
+      before: outcome.before,
+      after: { trackId: input.trackId },
+    });
+
+    return {
+      ok: true,
+      message:
+        `Moved to ${outcome.trackName}. Its owners can see it now, and the old track's owners no longer can. ` +
+        'Check its reviewers: they were not changed.' +
+        (outcome.onAgenda ? ' Its session on the agenda keeps its own track.' : ''),
+    };
+  } catch (err) {
+    recordError('submissions.moveTrack', err);
+    return { ok: false, error: err instanceof Error ? err.message : 'Could not move it.' };
+  }
+}

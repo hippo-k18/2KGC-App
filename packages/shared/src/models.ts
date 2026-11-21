@@ -4033,7 +4033,7 @@ export interface CertificateDoc extends BaseDoc {
  * name one area, and a member may hold several. The path rules behind each one
  * live in `apps/organizer/src/lib/team-core.ts`.
  */
-export type TeamRole = "owner" | "finance" | "agenda" | "sponsors" | "checkin" | "reviews" | "learn";
+export type TeamRole = "owner" | "finance" | "agenda" | "sponsors" | "checkin" | "reviews" | "learn" | "trackOwner";
 
 /**
  * `teamMembers/{id}` — one person invited to the organizer dashboard.
@@ -4050,6 +4050,12 @@ export interface TeamMemberDoc extends BaseDoc {
   email: string;
   name?: string;
   roles: TeamRole[];
+  /**
+   * With the `trackOwner` role (T444): the `tracks/{id}` whose call for papers
+   * submissions this person sees and manages. Ignored without that role, and
+   * deleted when the role is taken away, so a missing field means no tracks.
+   */
+  trackIds?: string[];
   /**
    * `invited` until they open the link in their invitation or first sign in,
    * whichever comes first. Either way access still needs an emailed code.

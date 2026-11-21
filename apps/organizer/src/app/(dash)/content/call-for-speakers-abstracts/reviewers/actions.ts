@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import type { ReviewerStatus } from '@kgc/shared';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAdmin } from '@/lib/auth';
 import {
   assignByTrack,
   assignReviewer,
@@ -37,7 +37,7 @@ export async function inviteReviewerAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
 
   try {
     const result = await inviteReviewer({
@@ -59,7 +59,7 @@ export async function inviteReviewerAction(
 }
 
 export async function setReviewerStatusAction(formData: FormData): Promise<void> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const id = String(formData.get('id') ?? '');
   const status = String(formData.get('status') ?? '') as ReviewerStatus;
   if (!id || !STATUSES.includes(status)) return;
@@ -81,7 +81,7 @@ export async function assignReviewerAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
 
   const submissionId = String(formData.get('submissionId') ?? '');
   const reviewerId = String(formData.get('reviewerId') ?? '');
@@ -110,7 +110,7 @@ export async function assignByTrackAction(
   _prev: FormState,
   formData: FormData,
 ): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   if (!callId) return { error: 'No call was named.' };
 
@@ -147,7 +147,7 @@ const EVERYONE = '__all';
  * fresh link.
  */
 export async function sendInvitationAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   const reviewerId = String(formData.get('reviewerId') ?? '');
   const note = String(formData.get('note') ?? '') || undefined;
@@ -196,7 +196,7 @@ export async function sendInvitationAction(_prev: FormState, formData: FormData)
 // ---------------------------------------------------------------------------
 
 export async function saveCriterionAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   if (!callId) return { error: 'No call was named.' };
 
@@ -215,7 +215,7 @@ export async function saveCriterionAction(_prev: FormState, formData: FormData):
 }
 
 export async function defaultCriteriaAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   if (!callId) return { error: 'No call was named.' };
 
@@ -226,7 +226,7 @@ export async function defaultCriteriaAction(_prev: FormState, formData: FormData
 }
 
 export async function deleteCriterionAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   const id = String(formData.get('id') ?? '');
   if (!callId || !id) return { error: 'No criterion was named.' };
@@ -238,7 +238,7 @@ export async function deleteCriterionAction(_prev: FormState, formData: FormData
 }
 
 export async function moveCriterionAction(formData: FormData): Promise<void> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   const id = String(formData.get('id') ?? '');
   const direction = String(formData.get('direction') ?? '');

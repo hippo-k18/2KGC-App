@@ -137,15 +137,17 @@ export function judgeSession(
     | { owner: true; epoch: string | undefined }
     | {
         owner: false;
-        member: { email: string; status: string; roles: TeamRole[]; sessionEpoch: string } | null;
+        member: { email: string; status: string; roles: TeamRole[]; sessionEpoch: string; trackIds?: string[] } | null;
       },
-): { email: string; roles: TeamRole[] } | null {
+): { email: string; roles: TeamRole[]; trackIds: string[] } | null {
   if (now.owner) {
     if (!session.epoch || session.epoch !== now.epoch) return null;
-    return { email: session.email, roles: ['owner'] };
+    return { email: session.email, roles: ['owner'], trackIds: [] };
   }
   const member = now.member;
   if (!member || member.status !== 'active' || member.roles.length === 0) return null;
   if (!session.epoch || session.epoch !== member.sessionEpoch) return null;
-  return { email: member.email, roles: member.roles };
+  // Read from the member document on every request, never from the cookie, so
+  // taking a track away from a track owner takes effect on their next click (T444).
+  return { email: member.email, roles: member.roles, trackIds: member.trackIds ?? [] };
 }

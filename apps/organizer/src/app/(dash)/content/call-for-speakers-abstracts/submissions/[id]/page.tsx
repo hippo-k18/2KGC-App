@@ -2,7 +2,9 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { TIME_ZONE } from '@kgc/shared';
 import { fieldsAtVersion, type FormFieldDef } from '@kgc/scripts/src/lib/question-forms';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAccess } from '@/lib/auth';
+import { canMoveTrack, canOpen, inCfpScope } from '@/lib/team-core';
+import { MoveTrackForm } from '../move-track';
 import { getCall } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import {
@@ -54,12 +56,15 @@ export default async function SubmissionDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ undo?: string }>;
 }) {
-  await requireOrganizer();
+  const { access, scope } = await requireCfpAccess();
+  const open = (path: string) => canOpen(access.roles, path);
   const { id } = await params;
   const { undo } = await searchParams;
 
   const submission = await getSubmission(id);
-  if (!submission) notFound();
+  // Another track's submission is not found, the same as one that does not
+  // exist, so its id tells a track owner nothing (T444).
+  if (!submission || !inCfpScope(scope, submission.trackId)) notFound();
 
   const [call, reviews, tracks, committee, cfpCall, cfp, messages] = await Promise.all([
     getCall(submission.callId),
@@ -106,10 +111,14 @@ export default async function SubmissionDetailPage({
           <Link key="l" href={`${CFA_BASE}/submissions?call=${submission.callId}`}>
             All submissions
           </Link>,
-          <Link key="c" href={CFA_BASE}>
-            Call setup
-          </Link>,
-          ...(submission.sessionId
+          ...(open(CFA_BASE.slice(1))
+            ? [
+                <Link key="c" href={CFA_BASE}>
+                  Call setup
+                </Link>,
+              ]
+            : []),
+          ...(submission.sessionId && open(ROUTES.sessionManager)
             ? [
                 <Link key="s" href={`${ROUTES.sessionManager}/${submission.sessionId}`}>
                   Its session
@@ -141,9 +150,13 @@ export default async function SubmissionDetailPage({
           <strong>Accepted, and not on the agenda.</strong> It still needs a day, a time and a room.
           Put it on the
           agenda from{' '}
-          <Link href={`${ROUTES.sessionManager}/from-accepted`}>
-            Session Manager → From accepted submissions
-          </Link>
+          {open(ROUTES.sessionManager) ? (
+            <Link href={`${ROUTES.sessionManager}/from-accepted`}>
+              Session Manager → From accepted submissions
+            </Link>
+          ) : (
+            'Session Manager → From accepted submissions'
+          )}
           .
         </Banner>
       )}
@@ -170,7 +183,20 @@ export default async function SubmissionDetailPage({
           <Row label="Call">{call?.title ?? submission.callId}</Row>
           {/* No Track row when the call does not ask and none was given (T276). */}
           {(trackName || call?.askTrack) && (
-            <Row label="Track">{trackName ?? <span className="muted">none chosen</span>}</Row>
+            <Row label="Track">
+              {trackName ?? <span className="muted">none chosen</span>}
+              {/* The program chair and owners move a submission between tracks (T444). */}
+              {canMoveTrack(access.roles) && call && (
+                <MoveTrackForm
+                  submissionId={submission.id}
+                  current={submission.trackId}
+                  tracks={(call.askTrack && call.trackIds.length ? call.trackIds : tracks.map((t) => t.id)).map((tid) => ({
+                    id: tid,
+                    name: tracks.find((t) => t.id === tid)?.name ?? tid,
+                  }))}
+                />
+              )}
+            </Row>
           )}
           <Row label="Session Type & Format">
             {submission.sessionType ? typeLabel(submission.sessionType) : <span className="muted">none chosen</span>}
@@ -289,8 +315,14 @@ export default async function SubmissionDetailPage({
           <>
             <NotInputted what="reviews" compact />
             <p className="body-2" style={{ marginBottom: 0 }}>
-              Nobody has been assigned this submission. Assign reviewers from{' '}
-              <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link>.
+              Nobody has been assigned this submission.{' '}
+              {open(`${CFA_BASE}/reviewers`) ? (
+                <>
+                  Assign reviewers from <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link>.
+                </>
+              ) : (
+                'The program chair assigns reviewers.'
+              )}
             </p>
           </>
         ) : (

@@ -1,7 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { reauthenticate, requireOrganizer } from '@/lib/auth';
+import { OUT_OF_SCOPE, reauthenticate, requireCfpAdmin, requireSubmissionActor } from '@/lib/auth';
 import {
   saveCfpSettings,
   saveDeclineReason,
@@ -21,7 +21,7 @@ function refresh() {
 }
 
 export async function saveCfpSettingsAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   try {
     const r = await saveCfpSettings(
       s(fd, 'callId'),
@@ -46,7 +46,9 @@ export async function saveCfpSettingsAction(_prev: FormState, fd: FormData): Pro
 }
 
 export async function saveDeclineReasonAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  // One submission's reason, from its own page: allowed in the person's tracks (T444).
+  const actor = await requireSubmissionActor([s(fd, 'submissionId')]);
+  if (!actor) return { error: OUT_OF_SCOPE };
   const r = await saveDeclineReason(s(fd, 'submissionId'), s(fd, 'reason'), actor);
   if (!r.ok) return { error: r.error };
   refresh();
@@ -58,7 +60,7 @@ export async function saveDeclineReasonAction(_prev: FormState, fd: FormData): P
  * authors at once and an email cannot be recalled.
  */
 export async function sendCloseDecisionsAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   if (fd.get('confirm') !== 'on') return { error: 'Tick the box to confirm the send.' };
   // A fresh emailed code, like every other mass send (AGENTS.md, T252).
   if (!(await reauthenticate(String(fd.get('passphrase') ?? '')))) {
@@ -80,7 +82,7 @@ export async function sendCloseDecisionsAction(_prev: FormState, fd: FormData): 
 }
 
 export async function sendStillOpenAction(_prev: FormState, fd: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   if (fd.get('confirm') !== 'on') return { error: 'Tick the box to confirm the send.' };
   if (!(await reauthenticate(String(fd.get('passphrase') ?? '')))) {
     return { error: 'That confirmation code is not right, or it has expired. Nothing has been sent.' };

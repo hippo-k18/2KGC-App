@@ -79,7 +79,8 @@ export const NAV: NavNode[] = [
       { name: "cfp_dates_emails", title: "Dates and emails", slug: "rolling-review" },
       { name: "cfp_submissions", title: "Submissions", slug: "submissions" },
       { name: "cfp_submission_form", title: "Submission form", slug: "form-builder" },
-      { name: "cfp_reviewers", title: "Reviewers", slug: "reviewers" }
+      { name: "cfp_reviewers", title: "Reviewers", slug: "reviewers" },
+      { name: "cfp_speakers", title: "Speakers", slug: "speakers" }
     ] },
     { name: "exhibitor_center", title: "Exhibitor Center", slug: "exhibitor-center", children: [
       { name: "exhibitor_manager", title: "Exhibitor Manager", slug: "exhibitor-manager" },
@@ -425,6 +426,7 @@ export const IMPLEMENTED = new Set<string>([
   'content/call-for-speakers-abstracts/submissions',
   'content/call-for-speakers-abstracts/form-builder',
   'content/call-for-speakers-abstracts/reviewers',
+  'content/call-for-speakers-abstracts/speakers',
   'content/exhibitor-center/message-exhibitors',
   'content/exhibitor-center/outreach-campaigns',
   'content/fair-center/fair-manager',

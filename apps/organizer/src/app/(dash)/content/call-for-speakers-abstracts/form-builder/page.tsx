@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { publicSiteOrigin, type CallFormFieldDef } from '@kgc/shared';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAdmin } from '@/lib/auth';
 import { getCallDoc, listCalls } from '@/lib/calls';
 import { listTracks } from '@/lib/data';
 import { listSubmissions } from '@/lib/submissions';
@@ -68,7 +68,7 @@ export default async function FormBuilderPage({
 }: {
   searchParams: Promise<{ call?: string; edit?: string; new?: string; view?: string }>;
 }) {
-  await requireOrganizer();
+  await requireCfpAdmin();
   const { call: callParam, edit, new: creating, view } = await searchParams;
 
   const calls = await listCalls();

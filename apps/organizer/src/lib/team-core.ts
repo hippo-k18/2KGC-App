@@ -31,6 +31,7 @@ export const TEAM_ROLES: readonly TeamRole[] = [
   'sponsors',
   'checkin',
   'reviews',
+  'trackOwner',
   'learn',
 ];
 
@@ -41,7 +42,17 @@ export const ROLE_LABELS: Record<TeamRole, { label: string; covers: string }> = 
   agenda: { label: 'Agenda', covers: 'Content, except sponsors, exhibitors, the call for speakers and the Learn page' },
   sponsors: { label: 'Sponsors', covers: 'Sponsor and exhibitor screens' },
   checkin: { label: 'Check-in only', covers: 'Check-in & Checkout and nothing else' },
-  reviews: { label: 'Reviewer manager', covers: 'Call For Speakers/Abstracts' },
+  // Was "Reviewer manager". The same role, renamed for the request of 2026-11-20 (T444):
+  // the program chair sees and manages every track, and is the one who moves a
+  // submission from one track to another.
+  reviews: {
+    label: 'Program chair',
+    covers: 'Call For Speakers/Abstracts: every track, moving submissions between tracks, reviewers, dates and emails',
+  },
+  trackOwner: {
+    label: 'Track owner',
+    covers: 'Submissions and speakers in the tracks ticked below, and nothing else',
+  },
   learn: { label: 'Learn page editor', covers: 'The KGC | Learn page editor and nothing else' },
 };
 
@@ -56,6 +67,17 @@ interface RoleRule {
 
 const SPONSOR_BRANCHES = ['content/sponsor-center', 'content/exhibitor-center'];
 const REVIEW_BRANCH = 'content/call-for-speakers-abstracts';
+/**
+ * The three call-for-papers screens a track owner opens (T444). Not the call
+ * setup, the form, the reviewers or Dates and emails: those act on the whole
+ * call, every track at once. What is on these three is cut down to the
+ * person's own tracks by `cfpScope()` below, on the page and in every action.
+ */
+export const TRACK_OWNER_SCREENS = [
+  `${REVIEW_BRANCH}/submissions`,
+  `${REVIEW_BRANCH}/review`,
+  `${REVIEW_BRANCH}/speakers`,
+] as const;
 /** The KGC | Learn page editor. Not Whova's, and not agenda's either (T309). */
 const LEARN_BRANCH = 'content/learn-page';
 /** Tickets › HubSpot holds a key to the whole CRM: owners only, though it sits under Tickets (T333). */
@@ -94,6 +116,10 @@ const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
     allow: [LEARN_BRANCH],
     home: LEARN_BRANCH,
   },
+  trackOwner: {
+    allow: [...TRACK_OWNER_SCREENS],
+    home: `${REVIEW_BRANCH}/submissions`,
+  },
 };
 
 /** Where an owner lands, and where sign-in always went before roles existed. */
@@ -105,7 +131,15 @@ const OWNER_HOME = 'content/basics';
  * desk should land on their main job, and somebody who is only on the desk has
  * no other entry to land on.
  */
-const HOME_ORDER: Exclude<TeamRole, 'owner'>[] = ['finance', 'agenda', 'sponsors', 'reviews', 'learn', 'checkin'];
+const HOME_ORDER: Exclude<TeamRole, 'owner'>[] = [
+  'finance',
+  'agenda',
+  'sponsors',
+  'reviews',
+  'trackOwner',
+  'learn',
+  'checkin',
+];
 
 /** Keeps only real role names, once each, in `TEAM_ROLES` order. */
 export function parseRoles(raw: unknown): TeamRole[] {
@@ -201,6 +235,57 @@ export function canExport(roles: readonly TeamRole[], kind: string): boolean {
   if (roles.includes('owner')) return true;
   const role = EXPORT_ROLE[kind];
   return Boolean(role) && roles.includes(role);
+}
+
+// ---------------------------------------------------------------------------
+// Track owners (T444)
+// ---------------------------------------------------------------------------
+
+/**
+ * Which tracks of the call for papers somebody may see and act on.
+ *
+ * `null` means every track: an owner, or the program chair (`reviews`). A set
+ * means only those tracks, and an empty set means none. Someone who is a track
+ * owner *and* the program chair is the program chair, since that role already
+ * covers every track.
+ *
+ * The path rules decide which screens open; this decides which submissions are
+ * on them. A submission with no track, or an "Other" topic, belongs to no
+ * track, so only the program chair and owners see it.
+ */
+export function cfpScope(
+  roles: readonly TeamRole[],
+  trackIds: readonly string[] | undefined,
+): ReadonlySet<string> | null {
+  if (roles.includes('owner') || roles.includes('reviews')) return null;
+  if (!roles.includes('trackOwner')) return new Set();
+  return new Set(trackIds ?? []);
+}
+
+/** May this scope see a submission on `trackId`? */
+export function inCfpScope(scope: ReadonlySet<string> | null, trackId: string | undefined | null): boolean {
+  if (scope === null) return true;
+  return Boolean(trackId) && scope.has(trackId!);
+}
+
+/** Moving a submission to another track is the program chair's, and the owners' (T444). */
+export function canMoveTrack(roles: readonly TeamRole[]): boolean {
+  return roles.includes('owner') || roles.includes('reviews');
+}
+
+/**
+ * Whether the masthead's ticket and attendee counts are shown. A track owner
+ * has no business with ticketing or attendees, so somebody holding only that
+ * role sees none of it, not even the totals.
+ */
+export function seesEventStats(roles: readonly TeamRole[]): boolean {
+  return roles.some((r) => r !== 'trackOwner');
+}
+
+/** Real-looking track ids, once each. The tracks themselves are checked by the caller. */
+export function parseTrackIds(raw: unknown): string[] {
+  const given = Array.isArray(raw) ? raw.map(String) : [];
+  return [...new Set(given.map((t) => t.trim()).filter((t) => /^[A-Za-z0-9_-]{1,128}$/.test(t)))];
 }
 
 // ---------------------------------------------------------------------------

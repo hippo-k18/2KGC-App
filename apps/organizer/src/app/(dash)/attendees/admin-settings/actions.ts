@@ -6,7 +6,7 @@ import { writeAppAccessProjection } from '@/lib/app-access';
 import { isAllowed, requireOrganizer, requireOwner } from '@/lib/auth';
 import { SETTINGS_KEYS, saveSettings } from '@/lib/settings';
 import { inviteMember, removeMember, resendInvitation, setMemberRoles } from '@/lib/team';
-import { memberIdFor, parseRoles } from '@/lib/team-core';
+import { memberIdFor, parseRoles, parseTrackIds } from '@/lib/team-core';
 import {
   inviteBlogPerson,
   removeBlogPerson,
@@ -94,7 +94,7 @@ export interface TeamState {
    * action has run, so keeping them is not the default; they have to make the
    * round trip.
    */
-  typed?: { email: string; name: string; roles: TeamRole[] };
+  typed?: { email: string; name: string; roles: TeamRole[]; trackIds?: string[] };
   /**
    * Bumped on every submit. It is the form's `key`, so the fields remount and
    * take the values above — including after a success, where `typed` is absent
@@ -113,6 +113,8 @@ const PATH = '/attendees/admin-settings';
  * nobody can remove themselves or take away their own owner role.
  */
 const grantable = (formData: FormData) => parseRoles(formData.getAll('roles'));
+/** The tracks ticked under "Track owner" (T444). Checked against `tracks` in `team.ts`. */
+const ownedTracks = (formData: FormData) => parseTrackIds(formData.getAll('trackIds'));
 
 /** True when the row being changed is the person pressing the button. */
 const isSelf = (actor: string, memberId: string) => memberIdFor(actor) === memberId;
@@ -122,13 +124,14 @@ export async function inviteMemberAction(_prev: TeamState, formData: FormData): 
   const attempt = (_prev.attempt ?? 0) + 1;
   const name = String(formData.get('name') ?? '');
   const roles = grantable(formData);
+  const trackIds = ownedTracks(formData);
   // Echoed back exactly as typed, not folded to lower case like the one below.
-  const typed = { email: String(formData.get('email') ?? ''), name, roles };
+  const typed = { email: String(formData.get('email') ?? ''), name, roles, trackIds };
 
   const email = String(formData.get('email') ?? '').trim().toLowerCase();
   if (isAllowed(email)) return { error: `${email} is already an owner.`, typed, attempt };
 
-  const res = await inviteMember({ email, name, roles, actor });
+  const res = await inviteMember({ email, name, roles, trackIds, actor });
   revalidatePath(PATH);
   return res.ok
     ? { ok: true, message: res.message, attempt }
@@ -142,7 +145,7 @@ export async function setRolesAction(_prev: TeamState, formData: FormData): Prom
   if (isSelf(actor, memberId) && !roles.includes('owner')) {
     return { error: 'You cannot take away your own owner role. Ask another owner.' };
   }
-  const res = await setMemberRoles({ memberId, roles, actor });
+  const res = await setMemberRoles({ memberId, roles, trackIds: ownedTracks(formData), actor });
   revalidatePath(PATH);
   return res.ok ? { ok: true, message: res.message } : { error: res.error };
 }

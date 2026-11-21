@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState } from 'react';
 import type { TeamRole } from '@kgc/shared';
 import { CheckboxField, Field, FieldSet, FormActions, FormBanner, FormGrid, SubmitButton } from '../../form';
 import {
@@ -17,24 +17,69 @@ export interface RoleOption {
   covers: string;
 }
 
-function RoleBoxes({ options, held = [] }: { options: RoleOption[]; held?: TeamRole[] }) {
+/** A track a track owner can be given (T444). */
+export interface TrackChoice {
+  id: string;
+  name: string;
+}
+
+/**
+ * The role boxes, and under "Track owner" the tracks it covers (T444). The
+ * track boxes show only while Track owner is ticked; anything ticked there is
+ * dropped by the server when the role is not held.
+ */
+function RoleBoxes({
+  options,
+  held = [],
+  tracks,
+  heldTracks = [],
+}: {
+  options: RoleOption[];
+  held?: TeamRole[];
+  tracks: TrackChoice[];
+  heldTracks?: string[];
+}) {
+  const [owner, setOwner] = useState(held.includes('trackOwner'));
   return (
     <FieldSet legend="Roles">
       {options.map((o) => (
-        <CheckboxField
-          key={o.role}
-          name="roles"
-          value={o.role}
-          label={o.label}
-          description={o.covers}
-          defaultChecked={held.includes(o.role)}
-        />
+        <div key={o.role}>
+          <CheckboxField
+            name="roles"
+            value={o.role}
+            label={o.label}
+            description={o.covers}
+            defaultChecked={held.includes(o.role)}
+            onChange={o.role === 'trackOwner' ? setOwner : undefined}
+          />
+          {o.role === 'trackOwner' && owner ? (
+            <div data-track-boxes style={{ margin: '6px 0 6px 26px' }}>
+              {tracks.length === 0 ? (
+                <p className="muted" style={{ fontSize: 12, margin: 0 }}>
+                  There are no tracks yet. Add them under Content › Agenda Center first.
+                </p>
+              ) : (
+                <FieldSet legend="Tracks they own">
+                  {tracks.map((t) => (
+                    <CheckboxField
+                      key={t.id}
+                      name="trackIds"
+                      value={t.id}
+                      label={t.name}
+                      defaultChecked={heldTracks.includes(t.id)}
+                    />
+                  ))}
+                </FieldSet>
+              )}
+            </div>
+          ) : null}
+        </div>
       ))}
     </FieldSet>
   );
 }
 
-export function InviteForm({ options }: { options: RoleOption[] }) {
+export function InviteForm({ options, tracks }: { options: RoleOption[]; tracks: TrackChoice[] }) {
   const [state, action] = useActionState<TeamState, FormData>(inviteMemberAction, {});
   return (
     /*
@@ -66,7 +111,12 @@ export function InviteForm({ options }: { options: RoleOption[] }) {
           defaultValue={state.typed?.name ?? ''}
         />
       </FormGrid>
-      <RoleBoxes options={options} held={state.typed?.roles ?? []} />
+      <RoleBoxes
+        options={options}
+        held={state.typed?.roles ?? []}
+        tracks={tracks}
+        heldTracks={state.typed?.trackIds ?? []}
+      />
       <FormActions>
         <SubmitButton pendingLabel="Inviting…">Invite</SubmitButton>
       </FormActions>
@@ -89,12 +139,16 @@ export function MemberActions({
   memberId,
   email,
   held,
+  heldTracks,
   options,
+  tracks,
 }: {
   memberId: string;
   email: string;
   held: TeamRole[];
+  heldTracks: string[];
   options: RoleOption[];
+  tracks: TrackChoice[];
 }) {
   const [roles, rolesAction] = useActionState<TeamState, FormData>(setRolesAction, {});
   const [resent, resendAction] = useActionState<TeamState, FormData>(resendInviteAction, {});
@@ -109,7 +163,7 @@ export function MemberActions({
         <form action={rolesAction} style={panel}>
           <input type="hidden" name="memberId" value={memberId} />
           <FormBanner state={roles} style={{ marginBottom: 12 }} />
-          <RoleBoxes options={options} held={held} />
+          <RoleBoxes options={options} held={held} tracks={tracks} heldTracks={heldTracks} />
           <SubmitButton small>Save roles</SubmitButton>
         </form>
       </details>
