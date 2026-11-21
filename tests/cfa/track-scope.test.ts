@@ -22,7 +22,7 @@ import { db } from '@/lib/firestore';
 import { listCfpSubmissions, listContactMessages } from '@/lib/cfp';
 import { submissionsInScope } from '@/lib/cfp-scope';
 import { moveSubmissionType } from '@/lib/submissions';
-import { assignReviewer, unassignReviewer } from '@/lib/reviewers';
+import { assignReviewer, excludeReviewer, unassignReviewer } from '@/lib/reviewers';
 import {
   LIST_CHANGED,
   NOT_YOUR_TRACK,
@@ -239,6 +239,17 @@ describe('reviewer assignment from the submission page', () => {
       .doc('rev_on')
       .update({ scores: { novelty: 3 } });
     expect((await unassignReviewer({ submissionId: 'h3', reviewerId: 'rev_on', actor: CHAIR })).ok).toBe(false);
+  });
+
+  it('excludes a reviewer who holds no assignment, with no reason given (T448)', async () => {
+    const r = await excludeReviewer({ submissionId: 'h3', reviewerId: 'rev_invited', actor: 'ta@kgc.test' });
+    expect(r.ok).toBe(true);
+    const doc = await db().collection(COLLECTIONS.submissions).doc('h3').collection(SUBCOLLECTIONS.reviews).doc('rev_invited').get();
+    expect(doc.get('conflict')).toBe(true);
+    expect(doc.get('excludedBy')).toBe('ta@kgc.test');
+    expect(doc.get('conflictNote')).toBeUndefined();
+    // And it is an exclusion, not an assignment: unassign refuses it.
+    expect((await unassignReviewer({ submissionId: 'h3', reviewerId: 'rev_invited', actor: 'ta@kgc.test' })).ok).toBe(false);
   });
 
   it('is gated on the submission being in scope, which an HCLS owner fails for a talk', async () => {

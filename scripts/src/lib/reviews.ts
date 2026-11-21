@@ -501,7 +501,14 @@ export async function withdrawReviewer(
       updatedAt: now,
     };
     if (ownSnap) tx.update(ownSnap.ref, fields);
-    else tx.set(reviewsRef.doc(input.reviewerId), { ...next, ...fields });
+    else {
+      // A delete sentinel is only valid in an update: a new document simply
+      // leaves the note out when there is none (T448; excluding a reviewer
+      // before any assignment, with no reason, failed the whole write).
+      const { conflictNote: _unset, ...created } = fields;
+      void _unset;
+      tx.set(reviewsRef.doc(input.reviewerId), { ...next, ...created, ...(note ? { conflictNote: note } : {}) });
+    }
 
     const after = [
       ...reviewsSnap.docs.filter((d) => d.id !== input.reviewerId).map((d) => d.data() as ReviewDoc),
