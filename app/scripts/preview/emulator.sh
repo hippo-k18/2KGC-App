@@ -43,6 +43,13 @@ echo "==> seeding the demo event"
 npm run seed > "$OUT_DIR/seed.log" 2>&1 || { tail -20 "$OUT_DIR/seed.log"; exit 1; }
 tail -3 "$OUT_DIR/seed.log"
 echo "==> attendee account $PREVIEW_EMAIL"
-npx tsx scripts/ops/create-demo-account.ts --email "$PREVIEW_EMAIL" --password "$PREVIEW_PASSWORD" \
-  --name "$PREVIEW_NAME" > "$OUT_DIR/account.log" 2>&1 || { cat "$OUT_DIR/account.log"; exit 1; }
+# The script takes the password from DEMO_ACCOUNT_PASSWORD and has no flag for
+# it, so it stays out of argv and shell history.
+DEMO_ACCOUNT_PASSWORD="$PREVIEW_PASSWORD" npx tsx scripts/ops/create-demo-account.ts \
+  --email "$PREVIEW_EMAIL" --name "$PREVIEW_NAME" > "$OUT_DIR/account.log" 2>&1 \
+  || { cat "$OUT_DIR/account.log"; exit 1; }
 tail -4 "$OUT_DIR/account.log"
+echo "==> preview attendee data"
+PREVIEW_IDS_FILE="$OUT_DIR/preview-ids.sh" npx tsx scripts/src/preview-extra.ts > "$OUT_DIR/preview-extra.log" 2>&1 \
+  || { cat "$OUT_DIR/preview-extra.log"; exit 1; }
+tail -1 "$OUT_DIR/preview-extra.log"

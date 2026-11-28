@@ -12,12 +12,25 @@ PREVIEW_AUTH_PORT=9208
 
 # The attendee the shots and the Maestro flow sign in as. Emulator-only.
 PREVIEW_EMAIL="preview@kgc.test"
-PREVIEW_PASSWORD="preview-2027"
 PREVIEW_NAME="Ada Preview"
 
 APP_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 REPO_DIR="$(cd "$APP_DIR/.." && pwd)"
 OUT_DIR="${OUT_DIR:-$APP_DIR/preview-out}"
+
+# Its password is made up on first use and kept in the git-ignored preview-out
+# folder, so it is never in the repo or on a command line. Scripts hand it on
+# through the environment only: DEMO_ACCOUNT_PASSWORD for create-demo-account.ts
+# and MAESTRO_PASSWORD, which Maestro reads into flows as ${MAESTRO_PASSWORD}.
+# Set PREVIEW_PASSWORD (12+ characters) to choose one instead.
+if [[ -z "${PREVIEW_PASSWORD:-}" ]]; then
+  mkdir -p "$OUT_DIR"
+  if [[ ! -s "$OUT_DIR/.preview-password" ]]; then
+    ( umask 077; openssl rand -base64 48 | LC_ALL=C tr -dc 'A-Za-z0-9' | cut -c1-24 > "$OUT_DIR/.preview-password" )
+  fi
+  PREVIEW_PASSWORD="$(cat "$OUT_DIR/.preview-password")"
+fi
+export MAESTRO_PASSWORD="$PREVIEW_PASSWORD"
 BUNDLE_ID="tech.knowledgegraph.kgc"
 
 # cmux injects a --require for a preload file that is not always there; npm and

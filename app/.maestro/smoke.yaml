@@ -1,5 +1,5 @@
 # Smoke test on the real native UI: sign in, then open each tab.
-# Run: maestro test -e EMAIL=preview@kgc.test -e PASSWORD=preview-2027 app/.maestro/smoke.yaml
+# Run: maestro test -e EMAIL=preview@kgc.test app/.maestro/smoke.yaml
 # (app/scripts/ios-shots.sh runs it with the right values against the preview emulator.)
 appId: tech.knowledgegraph.kgc
 ---

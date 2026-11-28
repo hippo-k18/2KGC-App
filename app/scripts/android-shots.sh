@@ -52,7 +52,7 @@ adb -s "$serial" exec-out screencap -p > "$dir/00-login.png"
 
 echo "    signing in with Maestro"
 maestro --device "$serial" test --test-output-dir "$dir/maestro-sign-in" -e EMAIL="$PREVIEW_EMAIL" \
-  -e PASSWORD="$PREVIEW_PASSWORD" "$APP_DIR/.maestro/sign-in.yaml" > "$dir/maestro-sign-in.log" 2>&1 \
+  "$APP_DIR/.maestro/sign-in.yaml" > "$dir/maestro-sign-in.log" 2>&1 \
   || { echo "    sign-in flow failed; see $dir/maestro-sign-in.log"; }
 
 source "$APP_DIR/scripts/preview/routes.sh"
@@ -65,7 +65,7 @@ find "$dir/maestro-out" -path '*takeScreenshot*' -name '*.png' -exec mv {} "$dir
 
 if [[ "${SMOKE:-0}" == 1 ]]; then
   maestro --device "$serial" test --test-output-dir "$dir/maestro-smoke" -e EMAIL="$PREVIEW_EMAIL" \
-    -e PASSWORD="$PREVIEW_PASSWORD" "$APP_DIR/.maestro/smoke.yaml" > "$dir/maestro-smoke.log" 2>&1 \
+    "$APP_DIR/.maestro/smoke.yaml" > "$dir/maestro-smoke.log" 2>&1 \
     && echo "    smoke passed" || echo "    smoke FAILED; see $dir/maestro-smoke.log"
   mkdir -p "$dir/smoke"; find "$dir/maestro-smoke" -path '*takeScreenshot*' -name '*.png' -exec mv {} "$dir/smoke/" \;
 fi

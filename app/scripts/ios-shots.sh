@@ -63,7 +63,7 @@ print(next((t['identifier'] for t in json.load(sys.stdin)['devicetypes'] if t['n
 
   echo "    signing in with Maestro"
   maestro --device "$udid" test --test-output-dir "$dir/maestro-sign-in" -e EMAIL="$PREVIEW_EMAIL" \
-    -e PASSWORD="$PREVIEW_PASSWORD" "$APP_DIR/.maestro/sign-in.yaml" > "$dir/maestro-sign-in.log" 2>&1 \
+    "$APP_DIR/.maestro/sign-in.yaml" > "$dir/maestro-sign-in.log" 2>&1 \
     || { echo "    sign-in flow failed; see $dir/maestro-sign-in.log"; tail -5 "$dir/maestro-sign-in.log"; }
 
   # Deep links go through Maestro; see write_route_flow in preview/routes.sh.
@@ -78,7 +78,7 @@ print(next((t['identifier'] for t in json.load(sys.stdin)['devicetypes'] if t['n
   if [[ "${SMOKE:-0}" == 1 ]]; then
     echo "    running .maestro/smoke.yaml"
     maestro --device "$udid" test --test-output-dir "$dir/maestro-smoke" -e EMAIL="$PREVIEW_EMAIL" \
-      -e PASSWORD="$PREVIEW_PASSWORD" "$APP_DIR/.maestro/smoke.yaml" > "$dir/maestro-smoke.log" 2>&1 \
+      "$APP_DIR/.maestro/smoke.yaml" > "$dir/maestro-smoke.log" 2>&1 \
       && echo "    smoke passed" || echo "    smoke FAILED; see $dir/maestro-smoke.log"
     mkdir -p "$dir/smoke"
     find "$dir/maestro-smoke" -path '*takeScreenshot*' -name '*.png' -exec mv {} "$dir/smoke/" \;

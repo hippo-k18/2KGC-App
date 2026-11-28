@@ -1,5 +1,6 @@
 # Sign in with email and password, from a fresh install.
-# Run: maestro test -e EMAIL=preview@kgc.test -e PASSWORD=preview-2027 app/.maestro/sign-in.yaml
+# Run (MAESTRO_PASSWORD exported first; see scripts/preview/config.sh):
+#   maestro test -e EMAIL=preview@kgc.test app/.maestro/sign-in.yaml
 appId: tech.knowledgegraph.kgc
 ---
 - launchApp:
@@ -24,7 +25,7 @@ appId: tech.knowledgegraph.kgc
 - waitForAnimationToEnd
 - tapOn: "Password"
 - waitForAnimationToEnd
-- inputText: ${PASSWORD}
+- inputText: ${MAESTRO_PASSWORD}
 # The keyboard covers the button; its Go key runs the same submit.
 - pressKey: Enter
 - extendedWaitUntil:
