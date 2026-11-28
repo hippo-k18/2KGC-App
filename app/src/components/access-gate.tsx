@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 
 import { COLLECTIONS, joinCodeMatches } from '@kgc/shared';
 
+import { Button } from '@/components/button';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { logout } from '@/lib/auth/auth-provider';
 import { useJoinCode } from '@/lib/data/app-access';
@@ -39,8 +40,10 @@ export function EventClosedScreen() {
 
   return (
     <Screen grouped contentStyle={{ flexGrow: 1, justifyContent: 'center', gap: Spacing.lg }}>
-      <View style={{ gap: 8 }}>
-        <Text variant="title3">{event.name} has ended</Text>
+      <View style={{ gap: 8, paddingHorizontal: 4 }}>
+        <Text variant="title" accessibilityRole="header">
+          {event.name} has ended
+        </Text>
         <Text variant="body" tone="secondary">
           The app is closed now. Thank you for coming.
         </Text>
@@ -55,19 +58,12 @@ export function EventClosedScreen() {
         </Text>
       </View>
 
-      <Pressable
+      <Button
+        variant="text"
+        label="Sign out"
         onPress={() => void logout()}
-        accessibilityRole="button"
-        accessibilityLabel="Sign out"
-        style={({ pressed }) => ({
-          alignSelf: 'flex-start',
-          opacity: pressed ? 0.4 : 1,
-          paddingVertical: Spacing.sm,
-        })}>
-        <Text variant="subhead" tone="tint" style={{ fontWeight: '600' }}>
-          Sign out
-        </Text>
-      </Pressable>
+        style={{ alignSelf: 'flex-start' }}
+      />
     </Screen>
   );
 }
@@ -154,10 +150,13 @@ export function JoinCodeScreen({ uid }: { uid: string }) {
 
   const field = {
     backgroundColor: colors.surface,
-    borderRadius: Radius.md,
+    borderWidth: HAIRLINE,
+    borderColor: colors.border,
+    borderRadius: Radius.button,
     paddingHorizontal: 14,
-    height: 46,
-    fontSize: 17,
+    paddingVertical: 12,
+    minHeight: 48,
+    fontSize: 16,
     color: colors.text,
   };
 
@@ -166,9 +165,11 @@ export function JoinCodeScreen({ uid }: { uid: string }) {
       style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen grouped contentStyle={{ flexGrow: 1, justifyContent: 'center', gap: Spacing.lg }}>
-        <View style={{ gap: 6 }}>
-          <Text variant="title3">Welcome to {event.shortName}</Text>
-          <Text variant="subhead" tone="secondary">
+        <View style={{ gap: 8, paddingHorizontal: 4 }}>
+          <Text variant="title" accessibilityRole="header">
+            Welcome to {event.shortName}
+          </Text>
+          <Text variant="callout" tone="secondary">
             Enter the event code to join. The organizers give it out at the event.
           </Text>
         </View>
@@ -197,27 +198,13 @@ export function JoinCodeScreen({ uid }: { uid: string }) {
           </Text>
         ) : null}
 
-        <Pressable
-          onPress={submit}
-          disabled={busy || typed.trim().length === 0}
-          accessibilityRole="button"
+        <Button
+          label="Join"
           accessibilityLabel="Join the event"
-          style={({ pressed }) => ({
-            backgroundColor: colors.accent,
-            opacity: busy || typed.trim().length === 0 ? 0.5 : pressed ? 0.85 : 1,
-            borderRadius: Radius.md,
-            alignItems: 'center',
-            height: 50,
-            justifyContent: 'center',
-          })}>
-          {busy ? (
-            <ActivityIndicator color={colors.onAccent} />
-          ) : (
-            <Text variant="heading" tone="onAccent">
-              Join
-            </Text>
-          )}
-        </Pressable>
+          onPress={submit}
+          disabled={typed.trim().length === 0}
+          busy={busy}
+        />
       </Screen>
     </KeyboardAvoidingView>
   );

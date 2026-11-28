@@ -6,6 +6,7 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HIT_TARGET, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 /**
  * Top inset the web tab bar needs from every header. It is zero.
@@ -38,7 +39,7 @@ export const HEADER_WEB_INSET: { headerStatusBarHeight?: number } =
  * Stack `screenOptions` for a navigator whose pushed screens show a header.
  *
  * Every nested stack in the app hides the header by default — the tab roots
- * draw their own `WhovaHeader` — and each pushed screen turns it back on with
+ * draw their own `TabHeader`, and each pushed screen turns it back on with
  * `PushedHeader`. The web inset lives here rather than only in `PushedHeader`
  * so that a screen which sets `headerShown` some other way still gets it.
  */
@@ -74,6 +75,8 @@ interface PushedHeaderProps {
   popsToBackTitle?: boolean;
   /** Trailing action, drawn in the header's right slot. */
   headerRight?: () => ReactNode;
+  /** A custom title view: a thread's avatar and name. Otherwise the bar has no title. */
+  headerTitle?: () => ReactNode;
 }
 
 /**
@@ -113,10 +116,12 @@ export function PushedHeader({
   backHref,
   popsToBackTitle = false,
   headerRight,
+  headerTitle,
 }: PushedHeaderProps) {
   // The same two conditions React Navigation uses to decide whether to draw a
   // back button at all (`NativeStackView`, `headerBack`): something below us in
   // this stack, or a back target handed down by the stack above.
+  const colors = useTheme();
   const stackIndex = useNavigationState((state) => state.index);
   const parentBack = useContext(HeaderBackContext);
   const canPopHere = stackIndex > 0;
@@ -127,6 +132,14 @@ export function PushedHeader({
       options={{
         headerShown: true,
         title,
+        // The redesign's pushed bar: back chevron and the previous screen's
+        // name in the accent, actions on the right, no title. The content's
+        // own title carries the screen name, and VoiceOver still reads
+        // `title` as the screen's name.
+        headerTitle: headerTitle ?? '',
+        headerStyle: { backgroundColor: colors.background },
+        headerShadowVisible: false,
+        headerTintColor: colors.tint,
         headerBackTitle: backTitle,
         ...HEADER_WEB_INSET,
         headerLeft:

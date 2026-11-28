@@ -2,8 +2,8 @@ import { Image, View } from 'react-native';
 
 import { announced, DECORATIVE } from '@/components/a11y';
 import { Text } from '@/components/text';
-import { AVATAR_SIZE, AvatarPalette } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { AVATAR_SIZE, AvatarTints } from '@/constants/theme';
+import { useScheme, useTheme } from '@/hooks/use-theme';
 
 /**
  * Photo when there is one, initials when there is not.
@@ -13,10 +13,9 @@ import { useTheme } from '@/hooks/use-theme';
  * come from an import that may be incomplete. It is the common case.
  *
  * The tint is derived from the name so the same person is always the same
- * colour, which makes a list of initials scannable instead of uniform. The
- * swatches live in `theme.ts` (`AvatarPalette`) rather than here, both because
- * nothing outside that file may spell a hex value and because four of the seven
- * original swatches failed AA against the white initials sitting on them.
+ * colour, which makes a list of initials scannable instead of uniform. The four
+ * pairs (navy, teal, amber, slate, each a pale fill under darker initials) live
+ * in `theme.ts` as `AvatarTints`, one set per colour scheme.
  *
  * ## Accessibility
  *
@@ -38,14 +37,18 @@ export function Avatar({
   photoURL,
   size = AVATAR_SIZE,
   label,
+  self,
 }: {
   name: string;
   photoURL?: string;
   size?: number;
   /** Announce the avatar with this label instead of hiding it. */
   label?: string;
+  /** The signed-in person: always the navy tint, as on Home and Me. */
+  self?: boolean;
 }) {
   const colors = useTheme();
+  const scheme = useScheme();
 
   const a11y = label ? announced(label) : DECORATIVE;
 
@@ -75,7 +78,10 @@ export function Avatar({
 
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  const background = AvatarPalette[Math.abs(hash) % AvatarPalette.length];
+  const tints = AvatarTints[scheme];
+  const tint = self
+    ? { bg: colors.accentSoft, fg: scheme === 'dark' ? tints[0].fg : colors.accent }
+    : tints[Math.abs(hash) % tints.length];
 
   return (
     <View
@@ -83,7 +89,7 @@ export function Avatar({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: background,
+        backgroundColor: tint.bg,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
@@ -91,14 +97,13 @@ export function Avatar({
       {...a11y}>
       <Text
         variant="heading"
-        tone="onAccent"
         // The circle is a fixed geometric size that cannot grow with Dynamic
         // Type without breaking every row it sits in, so the initials must not
         // grow either — at the largest accessibility sizes they would render at
         // ~57pt inside a 44pt circle. Nothing is lost: the initials are a
         // redundant restatement of the name label beside them, which does scale.
         allowFontScaling={false}
-        style={{ fontSize: size * 0.36, lineHeight: size * 0.44 }}>
+        style={{ fontSize: size * 0.34, lineHeight: size * 0.44, color: tint.fg }}>
         {initials}
       </Text>
     </View>

@@ -10,10 +10,11 @@ import { Avatar } from '@/components/avatar';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
+import { groupEdge } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
-import { AVATAR_SIZE, HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { AVATAR_SIZE, HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
@@ -102,7 +103,7 @@ export default function MessagesScreen() {
   const origin = TABS[from as keyof typeof TABS] ?? TABS.people;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <PushedHeader
         // Whova puts the unread count in the title. Dropped when it is zero,
         // because "Messages (0)" is noise.
@@ -130,7 +131,7 @@ export default function MessagesScreen() {
                 // viewport and gives the whole screen a sideways scroll.
                 ...webSlop({}, { top: 11, bottom: 11, left: 22, right: 0 }),
               })}>
-              <Icon name="square.and.pencil" size={22} color={colors.onHeader} />
+              <Icon name="square.and.pencil" size={22} color={colors.tint} />
             </Pressable>
           ) : null
         }
@@ -141,7 +142,13 @@ export default function MessagesScreen() {
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={
-          <>
+          <View style={{ gap: 12, paddingBottom: 12 }}>
+            <Text
+              variant="title"
+              accessibilityRole="header"
+              style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6 }}>
+              Messages
+            </Text>
             {/* Names on these rows come from the directory, not from the thread,
                 so a refused directory read titles every conversation "Attendee"
                 — an inbox of identical strangers, with no hint that a lookup
@@ -158,7 +165,7 @@ export default function MessagesScreen() {
             ) : noticeDismissed ? null : (
               <DeliveryNotice onDismiss={() => setNoticeDismissed(true)} />
             )}
-          </>
+          </View>
         }
         renderItem={({ item, index }) => {
           const other = otherParticipant(item, user?.uid ?? '');
@@ -169,6 +176,7 @@ export default function MessagesScreen() {
               preview={item.lastMessage}
               unread={item.unread?.[user?.uid ?? ''] ?? 0}
               at={item.lastMessageAt}
+              first={index === 0}
               last={index === (threads?.length ?? 0) - 1}
               onPress={() =>
                 router.push({
@@ -220,6 +228,8 @@ function DeliveryNotice({ onDismiss }: { onDismiss: () => void }) {
         alignItems: 'flex-start',
         gap: Spacing.sm,
         padding: Spacing.md,
+        marginHorizontal: Layout.cardGutter,
+        borderRadius: Radius.lg,
         backgroundColor: colors.banner,
       }}>
       <Icon
@@ -275,6 +285,8 @@ function MessagingOffNotice() {
         alignItems: 'flex-start',
         gap: Spacing.sm,
         padding: Spacing.md,
+        marginHorizontal: Layout.cardGutter,
+        borderRadius: Radius.lg,
         backgroundColor: colors.banner,
       }}>
       <Icon name="envelope" size={20} color={colors.onBanner} style={{ marginTop: 2 }} />
@@ -297,6 +309,7 @@ function ThreadRow({
   unread,
   at,
   onPress,
+  first,
   last,
 }: {
   name: string;
@@ -305,6 +318,7 @@ function ThreadRow({
   unread: number;
   at?: Timestamp;
   onPress: () => void;
+  first?: boolean;
   last?: boolean;
 }) {
   const colors = useTheme();
@@ -320,9 +334,13 @@ function ThreadRow({
         `${name}${unread ? `, ${unread} unread` : ''}, via ${event.name}` +
         `, ${body}${when ? `, ${when}` : ''}`
       }
-      style={({ pressed }) => ({
-        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-      })}>
+      style={({ pressed }) => [
+        {
+          marginHorizontal: Layout.cardGutter,
+          backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+        },
+        groupEdge(colors.hairline, first, last),
+      ]}>
       <View
         style={{
           flexDirection: 'row',
@@ -397,9 +415,8 @@ function ThreadRow({
         <View
           style={{
             height: HAIRLINE,
-            backgroundColor: colors.separator,
+            backgroundColor: colors.hairline,
             marginLeft: Spacing.md + INBOX_AVATAR + GUTTER,
-            marginRight: Spacing.md,
           }}
           {...DECORATIVE}
         />

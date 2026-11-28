@@ -23,10 +23,10 @@ const navThemes = {
     colors: {
       ...DefaultTheme.colors,
       primary: Colors.light.tint,
-      background: Colors.light.groupedBackground,
-      card: Colors.light.surface,
+      background: Colors.light.background,
+      card: Colors.light.background,
       text: Colors.light.text,
-      border: Colors.light.border,
+      border: Colors.light.hairline,
     },
   },
   dark: {
@@ -35,9 +35,9 @@ const navThemes = {
       ...DarkTheme.colors,
       primary: Colors.dark.tint,
       background: Colors.dark.background,
-      card: Colors.dark.surface,
+      card: Colors.dark.background,
       text: Colors.dark.text,
-      border: Colors.dark.border,
+      border: Colors.dark.hairline,
     },
   },
 };

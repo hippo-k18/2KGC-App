@@ -2,7 +2,7 @@ import { Pressable, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
-import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { BUTTON_HEIGHT, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { logout } from '@/lib/auth/auth-provider';
 import { failureCode, failureKind, isRetryable } from '@/lib/data/errors';
@@ -214,10 +214,11 @@ export function DataError({ error, subject, onRetry }: DataErrorProps) {
           accessibilityLabel={copy.retryLabel}
           style={({ pressed }) => ({
             marginTop: Spacing.sm,
-            minHeight: HIT_TARGET,
+            minHeight: BUTTON_HEIGHT,
             justifyContent: 'center',
             paddingHorizontal: Spacing.lg,
-            borderRadius: Radius.md,
+            paddingVertical: Spacing.sm,
+            borderRadius: Radius.button,
             backgroundColor: colors.accent,
             opacity: pressed ? 0.85 : 1,
           })}>

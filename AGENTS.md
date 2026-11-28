@@ -259,8 +259,9 @@ app/
                              community has [id]; me has schedule.tsx and
                              badge.tsx — the check-in QR
       messages/              inbox + [threadId] — deliberately NOT a tab
-    components/              text, screen, screen-header, list-row, session-card,
-                             filter-chip, avatar, empty-state, messages-button
+    components/              text, screen, tab-header, list-row, session-card,
+                             filter-chip, avatar, empty-state, messages-button,
+                             button, segmented-control, search-field, round-button
     config/event.ts          re-exports EVENT from @kgc/shared
     lib/data/                one hook module per domain; use-collection.ts is the
                              error-safe listener every one of them should use.
@@ -269,7 +270,8 @@ app/
     lib/qr/encode.ts         a dependency-free QR encoder. Hand-rolled because
                              every npm QR component needs react-native-svg, and
                              Expo Go ships a fixed set of native modules.
-    constants/theme.ts       brand palette, spacing, radii
+    constants/theme.ts       every colour (light and dark), spacing, radii: the
+                             T458 redesign's tokens; screens read them via useTheme()
     hooks/use-theme.ts
     lib/
       auth/                  auth-provider.tsx — real Firebase auth

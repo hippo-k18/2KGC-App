@@ -32,7 +32,7 @@ import { useTheme } from '@/hooks/use-theme';
  * The spans below are react-native's plain `Text`, not this app's, and an
  * unstyled run is the string itself rather than a wrapper. The app's `Text`
  * defaults to the body variant, so a run nested inside a heading reset it from
- * 20pt semibold back to 17pt regular — which set every heading on an organizer
+ * the heading's semibold back to 16pt regular — which set every heading on an organizer
  * page exactly like the paragraphs around it and left the FAQ with nothing to
  * scan. A span says bold, italic, code or link, and inherits the rest from its
  * block.
@@ -105,10 +105,10 @@ function Block({ block }: { block: RichBlock }) {
       <View style={{ gap: Spacing.xs }}>
         {block.items.map((item, i) => (
           <View key={i} style={{ flexDirection: 'row', gap: Spacing.sm }}>
-            <Text tone="secondary" style={{ minWidth: 18 }}>
+            <Text variant="paragraph" tone="secondary" style={{ minWidth: 18 }}>
               {block.ordered ? `${i + 1}.` : '•'}
             </Text>
-            <Text style={{ flex: 1 }}>
+            <Text variant="paragraph" tone="body" style={{ flex: 1 }}>
               <Spans spans={item} />
             </Text>
           </View>
@@ -118,7 +118,7 @@ function Block({ block }: { block: RichBlock }) {
   }
 
   return (
-    <Text>
+    <Text variant="paragraph" tone="body">
       <Spans spans={block.spans} />
     </Text>
   );
@@ -126,7 +126,7 @@ function Block({ block }: { block: RichBlock }) {
 
 export function RichText({ body }: { body: string }) {
   return (
-    <View style={{ gap: Spacing.sm }}>
+    <View style={{ gap: 12 }}>
       {parseRichText(body).map((b, i) => (
         <Block key={i} block={b} />
       ))}

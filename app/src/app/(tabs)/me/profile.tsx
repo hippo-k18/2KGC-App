@@ -1,16 +1,17 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
+import { Button } from '@/components/button';
 import { DataErrorBanner } from '@/components/data-error';
 import { FilterChip } from '@/components/filter-chip';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useTracks } from '@/lib/data/tracks';
@@ -130,11 +131,13 @@ export default function EditProfileScreen() {
 
   const field = {
     backgroundColor: colors.surface,
-    borderRadius: Radius.md,
+    borderWidth: HAIRLINE,
+    borderColor: colors.border,
+    borderRadius: Radius.button,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    minHeight: 46,
-    fontSize: 17,
+    minHeight: 48,
+    fontSize: 16,
     color: colors.text,
   };
 
@@ -146,14 +149,20 @@ export default function EditProfileScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={90}>
         <ScrollView contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl }}>
+          <Text
+            variant="title"
+            accessibilityRole="header"
+            style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+            Edit profile
+          </Text>
           <View style={{ alignItems: 'center', gap: Spacing.sm }}>
-            <Avatar name={name || 'You'} photoURL={profile?.photoURL} size={88} />
+            <Avatar name={name || 'You'} photoURL={profile?.photoURL} size={88} self />
             <Text variant="caption" tone="tertiary">
               Photo upload is not available yet.
             </Text>
           </View>
 
-          <Labelled label="NAME">
+          <Labelled label="Name">
             <TextInput
               value={name}
               onChangeText={setName}
@@ -165,7 +174,7 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label="JOB TITLE">
+          <Labelled label="Job title">
             <TextInput
               value={title}
               onChangeText={setTitle}
@@ -180,7 +189,7 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label="COMPANY">
+          <Labelled label="Company">
             <TextInput
               value={company}
               onChangeText={setCompany}
@@ -192,7 +201,7 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label="ABOUT">
+          <Labelled label="About">
             <TextInput
               value={bio}
               onChangeText={setBio}
@@ -205,7 +214,7 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label={`INTERESTS  ·  ${interests.length}/20`}>
+          <Labelled label={`Interests, ${interests.length}/20`}>
             {/* The chips *are* the tracks, so a refused read leaves this section
                 empty and the attendee concludes the event has no topics to pick
                 from — and saves a profile with no interests, which is what the
@@ -236,27 +245,7 @@ export default function EditProfileScreen() {
             </Text>
           ) : null}
 
-          <Pressable
-            onPress={save}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Save profile"
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: busy ? 0.5 : pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              height: 50,
-              alignItems: 'center',
-              justifyContent: 'center',
-            })}>
-            {busy ? (
-              <ActivityIndicator color={colors.onAccent} />
-            ) : (
-              <Text variant="heading" tone="onAccent">
-                Save
-              </Text>
-            )}
-          </Pressable>
+          <Button label="Save" accessibilityLabel="Save profile" onPress={save} busy={busy} />
 
           <Text variant="caption" tone="tertiary">
             {profile?.visibleInDirectory
@@ -272,7 +261,10 @@ export default function EditProfileScreen() {
 function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <View style={{ gap: Spacing.sm }}>
-      <Text variant="label" tone="secondary">
+      <Text
+        variant="subhead"
+        tone="secondary"
+        style={{ fontWeight: '600', paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
         {label}
       </Text>
       {children}

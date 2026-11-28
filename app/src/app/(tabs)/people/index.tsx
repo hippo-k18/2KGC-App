@@ -12,8 +12,10 @@ import { FilterChip } from '@/components/filter-chip';
 import { Chevron, Icon } from '@/components/icon';
 import { SponsorLogo } from '@/components/sponsor-logo';
 import { Text } from '@/components/text';
-import { WhovaHeader } from '@/components/whova-header';
-import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { groupEdge } from '@/components/list-row';
+import { MessagesButton } from '@/components/messages-button';
+import { TabHeader } from '@/components/tab-header';
+import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
   searchAttendees,
@@ -49,6 +51,14 @@ const SEGMENTS = ['Attendees', 'Speakers', 'Sponsors', 'Exhibitors'] as const;
  * two places instead of one line and a ternary that silently keeps working while
  * pointing at the wrong tab.
  */
+/** Search placeholder per directory. */
+const PLACEHOLDERS = [
+  'Name, company or interest',
+  'Search speakers',
+  'Search sponsors',
+  'Search exhibitors',
+] as const;
+
 const SEGMENT_FOR_PARAM: Record<string, number> = {
   attendees: 0,
   speakers: 1,
@@ -99,9 +109,8 @@ const ROW_AVATAR = 44;
  * "Say Hi" is 20, and any gap smaller than that has one target lying on the
  * other.
  */
-const STAR_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
-const SAY_HI_SLOP = { top: Spacing.sm, bottom: Spacing.sm, left: 0, right: Spacing.sm };
-const ROW_ACTION_GAP = STAR_SLOP.bottom + SAY_HI_SLOP.top;
+/** The Say hi pill. `hitSlop` takes it to HIT_TARGET. */
+const SAY_HI_HEIGHT = 32;
 /**
  * Drawn width of the A–Z rail.
  *
@@ -213,7 +222,7 @@ export default function PeopleScreen() {
     () => (allPeople ? allPeople.filter((p) => !blocked.has(p.uid)) : allPeople),
     [allPeople, blocked],
   );
-  const { isSaved, toggle: toggleBookmark } = useSavedContacts();
+  const { isSaved } = useSavedContacts();
   // Whova's "Bookmarked" chip. Real, because the bookmark itself is real.
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const { speakers, error: speakersError, retry: retrySpeakers } = useSpeakers();
@@ -319,10 +328,8 @@ export default function PeopleScreen() {
 
   const count = rows.filter((r) => r.kind !== 'index').length;
 
-  const heading =
-    segment === 0
-      ? `${interest ?? 'All'} Attendees (${count})`
-      : `${SEGMENTS[segment]} (${count})`;
+  const noun = SEGMENTS[segment].toLowerCase();
+  const heading = `${count} ${count === 1 ? noun.replace(/s$/, '') : noun}${interest ? ` in ${interest}` : ''}`;
 
   const railVisible = segment === 0 && letterIndex.size > 1;
 
@@ -341,124 +348,73 @@ export default function PeopleScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <WhovaHeader
+      <TabHeader
         title="People"
-        userName={profile?.name ?? 'You'}
-        userPhotoURL={profile?.photoURL}
-        onProfilePress={() => router.push('/me')}
-        actions={
-          messagingEnabled
-            ? [
-                {
-                  icon: 'envelope.fill',
-                  label: 'Messages',
-                  // `from` names the tab to come back to — see `messages/index.tsx`.
-                  onPress: () => router.push({ pathname: '/messages', params: { from: 'people' } }),
-                },
-              ]
-            : []
-        }
-        search={{
-          value: search,
-          onChangeText: (next) => {
-            setSearch(next);
-            toTop();
-          },
-          placeholder: `Search ${SEGMENTS[segment].toLowerCase()}`,
-        }}
+        trailing={messagingEnabled ? <MessagesButton from="people" /> : null}
         segments={{
           options: SEGMENTS,
           value: segment,
+          label: 'Directory',
           onChange: (next) => {
             setSegment(next);
             setInterest(null);
             toTop();
           },
         }}
-      />
-
-      {/*
-        Air under the blue chrome. Whova leaves 20pt here and we left none, which
-        is what made three headings and a chip row read as 129pt of one crowded
-        band with no way in.
-      */}
-      <View style={{ height: Spacing.md }} {...DECORATIVE} />
-
-      <View style={{ backgroundColor: colors.surface }}>
+        search={{
+          value: search,
+          onChangeText: (next) => {
+            setSearch(next);
+            toTop();
+          },
+          placeholder: PLACEHOLDERS[segment],
+        }}>
         {segment === 0 && interests.length ? (
-          <>
-            <Text
-              variant="heading"
-              accessibilityRole="header"
-              style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm + Spacing.xs }}>
-              Browse attendees by
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={{
-                paddingHorizontal: Spacing.md,
-                paddingVertical: Spacing.sm + Spacing.xs,
-                gap: Spacing.sm,
-              }}>
-              <FilterChip
-                label="All"
-                role="tab"
-                selected={interest === null && !bookmarkedOnly}
-                onPress={() => {
-                  setInterest(null);
-                  setBookmarkedOnly(false);
-                  toTop();
-                }}
-              />
-              <FilterChip
-                label="Bookmarked"
-                role="tab"
-                selected={bookmarkedOnly}
-                onPress={() => {
-                  setBookmarkedOnly((on) => !on);
-                  setInterest(null);
-                  toTop();
-                }}
-              />
-              {interests.map((i) => (
-                <FilterChip
-                  key={i}
-                  label={i}
-                  role="tab"
-                  selected={interest === i}
-                  onPress={() => {
-                    setInterest(interest === i ? null : i);
-                    toTop();
-                  }}
-                />
-              ))}
-            </ScrollView>
-
-            {/* Whova rules off the chip row before the count heading. Without
-                it the chips and "All Attendees (n)" are one undifferentiated
-                stack, and the chips are a control while the heading is a label. */}
-            <View
-              style={{ height: HAIRLINE, backgroundColor: colors.separator }}
-              {...DECORATIVE}
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            accessibilityLabel="Browse attendees by"
+            style={{ flexGrow: 0 }}
+            contentContainerStyle={{
+              paddingHorizontal: Layout.cardGutter,
+              paddingTop: 12,
+              gap: Spacing.sm,
+            }}>
+            <FilterChip
+              label="Everyone"
+              role="tab"
+              selected={interest === null && !bookmarkedOnly}
+              onPress={() => {
+                setInterest(null);
+                setBookmarkedOnly(false);
+                toTop();
+              }}
             />
-          </>
+            <FilterChip
+              label="Bookmarked"
+              role="tab"
+              selected={bookmarkedOnly}
+              onPress={() => {
+                setBookmarkedOnly((on) => !on);
+                setInterest(null);
+                toTop();
+              }}
+            />
+            {interests.map((i) => (
+              <FilterChip
+                key={i}
+                label={i}
+                role="tab"
+                selected={interest === i}
+                onPress={() => {
+                  setInterest(interest === i ? null : i);
+                  toTop();
+                }}
+              />
+            ))}
+          </ScrollView>
         ) : null}
-
-        <Text
-          variant="title3"
-          accessibilityRole="header"
-          style={{
-            paddingHorizontal: Spacing.md,
-            // A full gutter above the count, always. It used to be 0 whenever
-            // the chip row was showing, which put a 20pt heading 12pt under a
-            // row of pills with no rule between them.
-            paddingTop: Spacing.md,
-            paddingBottom: Spacing.sm + Spacing.xs,
-          }}>
-          {heading}
-        </Text>
-      </View>
+      </TabHeader>
 
       <View style={{ flex: 1 }}>
         <FlatList
@@ -488,8 +444,8 @@ export default function PeopleScreen() {
           renderItem={({ item, index }) => {
             if (item.kind === 'index') return <IndexHeader letter={item.letter} />;
 
-            // Last of its band, so the hairline does not hang below the group
-            // into the grey with nothing after it.
+            // First and last of its band: each letter or tier is one card.
+            const first = index === 0 || rows[index - 1]?.kind === 'index';
             const last = index === rows.length - 1 || rows[index + 1]?.kind === 'index';
 
             if (item.kind === 'speaker') {
@@ -498,7 +454,7 @@ export default function PeopleScreen() {
                 <DirectoryRow
                   name={s.name}
                   photoURL={s.photoURL}
-                  lines={[s.title, s.company]}
+                  lines={[[s.title, s.company].filter(Boolean).join(', ')]}
                   tags={
                     s.sessionIds?.length
                       ? [`${s.sessionIds.length} session${s.sessionIds.length > 1 ? 's' : ''}`]
@@ -516,6 +472,7 @@ export default function PeopleScreen() {
                       ? () => router.push({ pathname: '/people/[uid]', params: { uid: s.userId! } })
                       : () => router.push({ pathname: '/people/speaker/[id]', params: { id: s.id } })
                   }
+                  first={first}
                   last={last}
                 />
               );
@@ -539,6 +496,7 @@ export default function PeopleScreen() {
                   onPress={() =>
                     router.push({ pathname: '/people/exhibitor/[id]', params: { id: e.id } })
                   }
+                  first={first}
                   last={last}
                 />
               );
@@ -558,6 +516,7 @@ export default function PeopleScreen() {
                   onPress={() =>
                     router.push({ pathname: '/people/sponsor/[id]', params: { id: s.id } })
                   }
+                  first={first}
                   last={last}
                 />
               );
@@ -569,7 +528,7 @@ export default function PeopleScreen() {
               <DirectoryRow
                 name={isMe ? `${p.name} (you)` : p.name}
                 photoURL={p.photoURL}
-                lines={[p.title, p.company]}
+                lines={[[p.title, p.company].filter(Boolean).join(', ')]}
                 tags={p.interests ?? []}
                 onPress={() => router.push({ pathname: '/people/[uid]', params: { uid: p.uid } })}
                 onSayHi={
@@ -590,8 +549,7 @@ export default function PeopleScreen() {
                     : undefined
                 }
                 sayHiName={p.name}
-                bookmarked={isSaved(p.uid)}
-                onBookmark={user && p.uid !== user.uid ? () => toggleBookmark(p.uid) : undefined}
+                first={first}
                 last={last}
               />
             );
@@ -634,28 +592,14 @@ export default function PeopleScreen() {
 }
 
 /**
- * One directory row, in Whova's shape: photo, name, two grey affiliation lines,
- * category tags, a chevron at the top right and "Say Hi" at the bottom right.
+ * One person, sponsor or exhibitor as a row in a grouped card: a 44pt avatar
+ * or logo, the name, one line of role and company, up to two interest tags
+ * on `tagFill`, and a "Say hi" pill on the right for an attendee you can
+ * message. Rows draw their share of the card through `first`/`last`.
  *
- * The tags are the attendee's `interests`, which is what this app has where
- * Whova has "Organizers / Exhibitors / Speakers". They are capped at two with a
- * "+N more" tail, because a data scientist with nine interests would otherwise
- * push the next attendee off the screen.
- *
- * "Say Hi" and the star are `Pressable`s *beside* the row's own `Pressable`,
- * not inside it. Inside, they were a button within a button, which the browser
- * rejects; beside, the two areas do not overlap and neither control takes
- * `hitSlop` on its left edge, where the name is.
- *
- * ## The row does not make room for the A–Z rail
- *
- * It used to: `paddingRight` was `Spacing.md + RAIL_WIDTH`, 40pt, which left the
- * text column 197pt on a 393pt screen and pushed a second interest chip onto its
- * own line — 32pt per row, on every row, to keep clear of a 24pt strip that only
- * one of the three segments even draws. `AlphabetRail` is `position: 'absolute'`
- * and `pointerEvents="box-none"`, so it costs the layout nothing; the row takes
- * an ordinary `Spacing.md` gutter and the rail floats over its last 24pt, which
- * is what Whova does too.
+ * The body and the pill are siblings, not nested, so neither platform has to
+ * guess which of two overlapping targets a tap belongs to; the pressed fill is
+ * lifted to the row they share. Every text box grows with Dynamic Type.
  */
 function DirectoryRow({
   name,
@@ -666,36 +610,27 @@ function DirectoryRow({
   onPress,
   onSayHi,
   sayHiName,
-  onBookmark,
-  bookmarked,
+  first,
   last,
 }: {
   name: string;
   photoURL?: string;
-  /**
-   * A sponsor's logo, which is not a photo and must not be drawn as one — see
-   * `SponsorLogo`. Mutually exclusive with `photoURL` in practice: attendees and
-   * speakers have faces, sponsors have wordmarks.
-   */
   logoURL?: string;
   lines: (string | undefined)[];
   tags: string[];
   onPress?: () => void;
   onSayHi?: () => void;
   sayHiName?: string;
-  onBookmark?: () => void;
-  bookmarked?: boolean;
-  /** Last row of its band: no rule, so none hangs under the group. */
+  first?: boolean;
   last?: boolean;
 }) {
   const colors = useTheme();
   const shown = tags.slice(0, 2);
   const extra = tags.length - shown.length;
   const detail = lines.filter(Boolean) as string[];
-
   const [pressed, setPressed] = useState(false);
+  const slop = (HIT_TARGET - SAY_HI_HEIGHT) / 2;
 
-  /** The part the row's own tap covers: the face, the name and the detail. */
   const main = (
     <>
       {logoURL === undefined ? (
@@ -703,9 +638,8 @@ function DirectoryRow({
       ) : (
         <SponsorLogo name={name} logoURL={logoURL} size={ROW_AVATAR} />
       )}
-
-      <View style={{ flex: 1, gap: Spacing.xs }}>
-        <Text variant="heading" numberOfLines={2}>
+      <View style={{ flex: 1, gap: 4 }}>
+        <Text variant="heading" numberOfLines={2} style={{ fontSize: 15, lineHeight: 20 }}>
           {name}
         </Text>
         {detail.map((line) => (
@@ -713,45 +647,26 @@ function DirectoryRow({
             {line}
           </Text>
         ))}
-
-        {/*
-          Wraps, and each tag also shrinks. Whova's tags are single words
-          ("Exhibitors", "Speakers") and always fit on one line; KGC's interests
-          are phrases ("Natural Language Processing"), so forcing one line
-          truncated *both* of them to "Health C… | Data Architec…", which is
-          worse than a second line. Wrapping keeps short pairs inline and gives a
-          long label a line of its own; `flexShrink` plus `numberOfLines` is the
-          backstop for a single tag wider than the whole column. The row's
-          `accessibilityLabel` below carries every tag in full either way.
-        */}
         {shown.length ? (
-          <View
-            style={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              alignItems: 'center',
-              gap: Spacing.xs + 2,
-              paddingTop: Spacing.xs,
-            }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
             {shown.map((tag) => (
               <View
                 key={tag}
                 style={{
                   flexShrink: 1,
-                  borderWidth: HAIRLINE,
-                  borderColor: colors.border,
-                  borderRadius: Radius.sm,
-                  paddingHorizontal: Spacing.sm,
-                  paddingVertical: Spacing.xs,
+                  backgroundColor: colors.tagFill,
+                  borderRadius: 6,
+                  paddingHorizontal: 7,
+                  paddingVertical: 2,
                 }}>
-                <Text variant="caption" tone="secondary" numberOfLines={1}>
+                <Text variant="caption" tone="secondary" numberOfLines={1} style={{ fontWeight: '400' }}>
                   {tag}
                 </Text>
               </View>
             ))}
             {extra > 0 ? (
-              <Text variant="caption" tone="tertiary" numberOfLines={1}>
-                + {extra} more
+              <Text variant="caption" tone="tertiary" numberOfLines={1} style={{ fontWeight: '400' }}>
+                +{extra}
               </Text>
             ) : null}
           </View>
@@ -760,122 +675,25 @@ function DirectoryRow({
     </>
   );
 
-  /** The chevron, the star and "Say Hi", stacked at the right-hand end. */
-  const actions = (
-    <View
-      style={{
-        alignItems: 'flex-end',
-        justifyContent: 'space-between',
-        gap: ROW_ACTION_GAP,
-        paddingLeft: Spacing.sm + Spacing.xs,
-        paddingRight: Spacing.md,
-        paddingVertical: Spacing.md - Spacing.xs,
-      }}>
-      {onPress ? (
-        <View {...DECORATIVE}>
-          <Chevron />
-        </View>
-      ) : (
-        <View style={{ width: 16 }} {...DECORATIVE} />
-      )}
-
-      {onBookmark ? (
-        <Pressable
-          onPress={onBookmark}
-          accessibilityRole="button"
-          accessibilityState={{ selected: bookmarked }}
-          accessibilityLabel={
-            bookmarked
-              ? `Remove ${sayHiName ?? 'this attendee'} from your bookmarks`
-              : `Bookmark ${sayHiName ?? 'this attendee'}`
-          }
-          // A 20pt glyph repeated down the whole list, and the smallest
-          // control in the app. 12 each side takes it to 44, and `webSlop`
-          // is what makes that true in a phone browser as well.
-          hitSlop={STAR_SLOP}
-          style={({ pressed }) => ({
-            opacity: pressed ? 0.4 : 1,
-            ...webSlop({}, STAR_SLOP),
-          })}>
-          <Icon
-            name={bookmarked ? 'star.fill' : 'star'}
-            size={20}
-            color={bookmarked ? colors.tint : colors.textTertiary}
-          />
-        </Pressable>
-      ) : null}
-
-      {onSayHi ? (
-        <Pressable
-          onPress={onSayHi}
-          accessibilityRole="button"
-          accessibilityLabel={sayHiName ? `Say hi to ${sayHiName}` : 'Say hi'}
-          accessibilityHint="Opens a message thread"
-          hitSlop={SAY_HI_SLOP}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: Spacing.xs + 2,
-            paddingVertical: Spacing.xs,
-            minHeight: HIT_TARGET - Spacing.md,
-            opacity: pressed ? 0.4 : 1,
-            // 64x28 in a phone browser without this, because
-            // react-native-web drops `hitSlop`. See `webSlop`.
-            ...webSlop({ top: Spacing.xs, bottom: Spacing.xs }, SAY_HI_SLOP),
-          })}>
-          <Icon name="bubble.left" size={16} color={colors.tint} />
-          <Text variant="subhead" tone="tint" numberOfLines={1}>
-            Say Hi
-          </Text>
-        </Pressable>
-      ) : null}
-    </View>
-  );
-
-  /*
-    Inset left to the text column, `Spacing.md` clear of the right edge — the
-    one separator rule. A `borderBottomWidth` on the row itself cannot be inset,
-    which is why this is a drawn hairline rather than a border.
-  */
-  const rule = last ? null : (
-    <View
-      style={{
-        height: HAIRLINE,
-        backgroundColor: colors.separator,
-        marginLeft: Spacing.md + ROW_AVATAR + Spacing.sm + Spacing.xs,
-        marginRight: Spacing.md,
-      }}
-      {...DECORATIVE}
-    />
-  );
-
-  /*
-    Avatar, name and detail. 12 above and below with a 44pt avatar gives a 68pt
-    row; it was 16 with 52, which is 84 — half again as tall as the directory
-    row Whova draws.
-  */
   const mainStyle = {
     flex: 1,
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.sm + Spacing.xs,
-    paddingLeft: Spacing.md,
-    paddingVertical: Spacing.md - Spacing.xs,
+    alignItems: 'center',
+    gap: 12,
+    paddingLeft: 16,
+    paddingVertical: 12,
   } as const;
 
-  /*
-    The row and its two controls are siblings, not one inside the other.
-
-    "Say Hi" and the bookmark star used to sit inside the row's own `Pressable`.
-    In the browser that is a real button inside a real button, which is invalid
-    and which React reports as a hydration error on every screen the directory
-    stays mounted behind — nine of the ten. Side by side, each control owns its
-    own strip and the row owns the rest, and the press tint is held here so that
-    pressing the row still lights the whole row rather than two thirds of it.
-  */
   return (
-    <View style={{ backgroundColor: pressed ? colors.surfacePressed : colors.surface }}>
-      <View style={{ flexDirection: 'row', alignItems: 'flex-start' }}>
+    <View
+      style={[
+        {
+          marginHorizontal: Layout.cardGutter,
+          backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+        },
+        groupEdge(colors.hairline, first, last),
+      ]}>
+      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
         {onPress ? (
           <Pressable
             onPress={onPress}
@@ -889,24 +707,59 @@ function DirectoryRow({
         ) : (
           <View style={mainStyle}>{main}</View>
         )}
-        {actions}
+        <View style={{ paddingLeft: 12, paddingRight: 14 }}>
+          {onSayHi ? (
+            <Pressable
+              onPress={onSayHi}
+              accessibilityRole="button"
+              accessibilityLabel={sayHiName ? `Say hi to ${sayHiName}` : 'Say hi'}
+              accessibilityHint="Opens a message thread"
+              hitSlop={{ top: slop, bottom: slop, left: 4, right: 4 }}
+              style={({ pressed: down }) => ({
+                minHeight: SAY_HI_HEIGHT,
+                paddingHorizontal: 13,
+                justifyContent: 'center',
+                borderRadius: SAY_HI_HEIGHT / 2,
+                backgroundColor: colors.accentSoft,
+                opacity: down ? 0.7 : 1,
+                ...webSlop({}, { top: slop, bottom: slop }),
+              })}>
+              <Text variant="subhead" tone="tint" numberOfLines={1} style={{ fontWeight: '600' }}>
+                Say hi
+              </Text>
+            </Pressable>
+          ) : onPress ? (
+            <View {...DECORATIVE}>
+              <Chevron />
+            </View>
+          ) : null}
+        </View>
       </View>
-      {rule}
+      {last ? null : (
+        <View
+          style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: 16 + ROW_AVATAR + 12 }}
+          {...DECORATIVE}
+        />
+      )}
     </View>
   );
 }
 
-/** The grey "A" band between sections. A real header, so the rotor can reach it. */
+/**
+ * A letter (attendees) or tier (sponsors) above its card: 13pt semibold,
+ * secondary, on the page background.
+ */
 function IndexHeader({ letter }: { letter: string }) {
   const colors = useTheme();
   return (
     <View
       style={{
-        paddingHorizontal: Spacing.md,
-        paddingVertical: Spacing.xs + 2,
-        backgroundColor: colors.groupedBackground,
+        paddingHorizontal: Layout.titleGutter,
+        paddingTop: 14,
+        paddingBottom: 8,
+        backgroundColor: colors.background,
       }}>
-      <Text variant="label" tone="secondary" accessibilityRole="header">
+      <Text variant="subhead" tone="secondary" accessibilityRole="header" style={{ fontWeight: '600' }}>
         {letter}
       </Text>
     </View>

@@ -81,7 +81,13 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
 
   return (
     <View style={{ gap: Spacing.sm }}>
-      <Text variant="heading">Questions</Text>
+      <Text
+        variant="subhead"
+        tone="secondary"
+        accessibilityRole="header"
+        style={{ fontWeight: '600', paddingHorizontal: 4 }}>
+        Questions
+      </Text>
 
       <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
         <TextInput
@@ -95,11 +101,13 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
           style={{
             flex: 1,
             backgroundColor: colors.surface,
-            borderRadius: Radius.md,
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            minHeight: 44,
-            fontSize: 17,
+            borderWidth: HAIRLINE,
+            borderColor: colors.border,
+            borderRadius: Radius.button,
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            minHeight: HIT_TARGET,
+            fontSize: 16,
             color: colors.text,
           }}
         />
@@ -135,11 +143,17 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
       {error ? (
         <DataErrorBanner error={error} subject="the questions for this session" onRetry={retry} />
       ) : loading ? null : !questions?.length ? (
-        <Text variant="subhead" tone="tertiary">
+        <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: 4 }}>
           No questions yet. Be the first.
         </Text>
       ) : (
-        <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+        <View
+          style={{
+            borderRadius: Radius.lg,
+            borderWidth: HAIRLINE,
+            borderColor: colors.hairline,
+            overflow: 'hidden',
+          }}>
           {ranked.map((q, i) => {
             const mine = upvoted.has(q.id);
             // `undefined` until the count lands. Rendered as a dash, because a
@@ -156,7 +170,7 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
                     padding: Spacing.md,
                   }}>
                   <View style={{ flex: 1, gap: 4 }}>
-                    <Text>{q.body}</Text>
+                    <Text variant="callout">{q.body}</Text>
                     {q.answered ? (
                       <Text variant="caption" tone="tint">
                         Answered
@@ -197,9 +211,8 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
                   <View
                     style={{
                       height: HAIRLINE,
-                      backgroundColor: colors.separator,
+                      backgroundColor: colors.hairline,
                       marginLeft: Spacing.md,
-                      marginRight: Spacing.md,
                     }}
                   />
                 ) : null}

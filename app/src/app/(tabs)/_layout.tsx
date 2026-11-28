@@ -2,8 +2,8 @@ import { Redirect } from 'expo-router';
 import { Platform } from 'react-native';
 import { NativeTabs } from 'expo-router/unstable-native-tabs';
 
-import { Colors } from '@/constants/theme';
-import { useScheme } from '@/hooks/use-theme';
+import type { ThemeColors } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 
 /**
@@ -114,7 +114,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
         padding: 0 2px;
         background: none;
         border-radius: 0;
-        color: #8e8e93;
+        color: #6b7686;
       }
 
       /* The glyph the web build never renders. */
@@ -143,7 +143,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
       }
 
       [role='tablist'][aria-label='Main'] > button[aria-selected='true'] {
-        color: #1d5fbf;
+        color: #1f3a6e;
       }
 
       /* The pill highlight the web build draws behind the active tab. */
@@ -179,31 +179,37 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
 /**
  * Tab-bar appearance, iOS and Android only.
  *
- * On iOS 26 `NativeTabs` renders the new floating capsule, which is why a
- * side-by-side against Whova reads as "the nav bar is not the same and too big":
- * Whova draws a classic full-width UITabBar with a hairline above it, and ours
- * draws a translucent pill with a large rounded highlight behind the selected
- * tab. The pill's *shape* belongs to the OS and cannot be turned off from here.
- * What can be set is everything that makes it look heavier than it needs to:
- * `blurEffect: 'none'` and `disableTransparentOnScrollEdge` stop content showing
- * through it, `minimizeBehavior: 'never'` keeps it from resizing as the page
- * scrolls, and a 10pt label matches Whova's caption-sized ones.
+ * The redesign's bar: accent for the selected tab, `textTertiary` for the
+ * rest, a translucent system material over the page and a hairline on top.
+ * `minimizeBehavior: 'never'` keeps it one fixed object as the page scrolls,
+ * and the labels are 10pt. On iOS 26+ the bar's capsule shape belongs to the
+ * OS and cannot be changed from here.
  *
  * **Spread empty on web, and that is not a tidiness point.** The web build
  * renders a Radix tab list from `NativeTabsView.web`, which reads `labelStyle`
- * and ignores the rest — and passing them anyway took the whole preview down to
- * a blank root div that never recovered. These describe a UITabBar; there is no
- * UITabBar on web.
+ * and ignores the rest, and passing them anyway took the whole preview down to
+ * a blank root div. These describe a UITabBar; there is no UITabBar on web.
  */
-const TAB_BAR_APPEARANCE =
-  Platform.OS === 'web'
-    ? {}
-    : ({
-        blurEffect: 'none',
-        minimizeBehavior: 'never',
-        disableTransparentOnScrollEdge: true,
-        labelStyle: { fontSize: 10 },
-      } as const);
+function tabBarAppearance(colors: ThemeColors) {
+  if (Platform.OS === 'web') return {};
+  return {
+    tintColor: colors.tint,
+    iconColor: { default: colors.textTertiary, selected: colors.tint },
+    labelStyle: {
+      default: { fontSize: 10, fontWeight: '500' as const, color: colors.textTertiary },
+      selected: { fontSize: 10, fontWeight: '500' as const, color: colors.tint },
+    },
+    shadowColor: colors.hairline,
+    minimizeBehavior: 'never' as const,
+    ...(Platform.OS === 'ios'
+      ? { blurEffect: 'systemChromeMaterial' as const }
+      : {
+          backgroundColor: colors.surface,
+          indicatorColor: colors.accentSoft,
+          rippleColor: colors.surfacePressed,
+        }),
+  };
+}
 
 /**
  * Native tab bar: Home, Agenda, People, Community, Me.
@@ -224,7 +230,7 @@ const TAB_BAR_APPEARANCE =
  * Supplying only `sf` leaves Android with labels and no icons at all.
  */
 export default function TabLayout() {
-  const colors = Colors[useScheme()];
+  const colors = useTheme();
   const { user, loading } = useAuth();
 
   /*
@@ -241,26 +247,7 @@ export default function TabLayout() {
   if (!user) return <Redirect href="/login" />;
 
   return (
-    /*
-     * Pinned, opaque and small-labelled — as close to Whova's flat bar as the
-     * native control allows.
-     *
-     * On iOS 26 `NativeTabs` renders the new floating capsule, which is why a
-     * side-by-side against Whova reads as "the nav bar is not the same and too
-     * big": Whova draws a classic full-width UITabBar with a hairline above it,
-     * and ours draws a translucent pill with a large rounded highlight behind
-     * the selected tab. The pill's *shape* is the OS's and cannot be turned off
-     * from here. What can be set is everything that makes it look bulkier than
-     * it needs to:
-     *
-     * - `blurEffect="none"` plus `disableTransparentOnScrollEdge` stops content
-     *   showing through it, which is most of the visual weight.
-     * - `minimizeBehavior="never"` keeps it from resizing as the page scrolls,
-     *   so it is one fixed object rather than two.
-     * - `labelStyle` at 10pt matches Whova's caption-sized labels; the default
-     *   is the system body size, which is what makes five labels feel crowded.
-     */
-    <NativeTabs tintColor={colors.tint} backgroundColor={colors.surface} {...TAB_BAR_APPEARANCE}>
+    <NativeTabs {...tabBarAppearance(colors)}>
       <NativeTabs.Trigger name="home">
         <NativeTabs.Trigger.Icon
           sf={{ default: 'house', selected: 'house.fill' }}

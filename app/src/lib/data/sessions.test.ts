@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
-import { filterSessions, formatDayTab, formatTime, isSearching, type Session } from '@/lib/data/sessions';
+import {
+  filterSessions,
+  formatClock,
+  formatDayLong,
+  formatDayTab,
+  formatDuration,
+  formatTime,
+  formatTimeRange,
+  isSearching,
+  type Session,
+} from '@/lib/data/sessions';
 
 /**
  * `filterSessions` is the whole agenda filter bar, and it is pure, so it is the
@@ -226,5 +236,36 @@ describe('the formatters the day headers use', () => {
 
   it('formats a wall clock', () => {
     expect(formatTime('2027-05-05T15:15')).toBe('3:15 PM');
+  });
+});
+
+describe('the formatters the redesigned session rows use', () => {
+  it('prints the clock without a suffix', () => {
+    expect(formatClock('2027-05-05T09:30')).toBe('9:30');
+    expect(formatClock('2027-05-05T12:05')).toBe('12:05');
+    expect(formatClock('2027-05-05T00:00')).toBe('12:00');
+    expect(formatClock('2027-05-05')).toBe('');
+  });
+
+  it('prints a duration in minutes and hours', () => {
+    expect(formatDuration('2027-05-05T09:30', '2027-05-05T10:15')).toBe('45 min');
+    expect(formatDuration('2027-05-05T09:00', '2027-05-05T10:00')).toBe('1 hr');
+    expect(formatDuration('2027-05-05T09:00', '2027-05-05T10:30')).toBe('1 hr 30 min');
+    expect(formatDuration('2027-05-05T10:00', '2027-05-05T09:00')).toBe('');
+    expect(formatDuration('2027-05-05', '2027-05-05T09:00')).toBe('');
+  });
+
+  it('shares the suffix when both ends fall on the same side of noon', () => {
+    expect(formatTimeRange('2027-05-05T08:30', '2027-05-05T09:15')).toBe('8:30 to 9:15 AM');
+    expect(formatTimeRange('2027-05-05T11:30', '2027-05-05T12:15')).toBe('11:30 AM to 12:15 PM');
+    expect(formatTimeRange('2027-05-05T14:00', '')).toBe('2:00 PM');
+    expect(formatTimeRange('', '2027-05-05T14:00')).toBe('');
+  });
+});
+
+describe('formatDayLong', () => {
+  it('spells out the weekday and month', () => {
+    expect(formatDayLong('2027-05-05')).toBe('Wednesday 5 May');
+    expect(formatDayLong('nonsense')).toBe('');
   });
 });

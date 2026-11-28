@@ -3,13 +3,12 @@ import { useRouter } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { Chevron } from '@/components/icon';
-import { ListRow } from '@/components/list-row';
+import { ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Radius, Spacing } from '@/constants/theme';
 import { useSessions } from '@/lib/data/sessions';
 import { useWatchLists, type WatchCandidateSession } from '@/lib/data/watch';
 import type { WatchEntry } from '@/lib/data/watch-core';
@@ -80,8 +79,8 @@ export default function WatchScreen() {
   return (
     <>
       {header}
-      <Screen grouped>
-        <View style={{ gap: Spacing.xs }}>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
           <Text variant="title" accessibilityRole="header">
             Watch
           </Text>
@@ -103,19 +102,19 @@ export default function WatchScreen() {
         )}
 
         <WatchSection
-          heading="LIVE NOW"
+          heading="Live now"
           rows={live}
           empty={anything ? 'Nothing is streaming at the moment.' : ''}
           onOpen={open}
         />
         <WatchSection
-          heading="COMING UP"
+          heading="Coming up"
           rows={upcoming}
           empty={anything ? 'Nothing else is scheduled to stream.' : ''}
           onOpen={open}
         />
         <WatchSection
-          heading="RECORDINGS"
+          heading="Recordings"
           rows={recordings}
           empty={anything ? 'No recordings have been posted yet.' : ''}
           onOpen={open}
@@ -148,26 +147,27 @@ function WatchSection({
   if (rows.length === 0 && !empty) return null;
 
   return (
-    <View style={{ gap: Spacing.sm }}>
-      <Text variant="label" tone="secondary">
-        {heading}
-      </Text>
+    <View>
+      <SectionHeader>{heading}</SectionHeader>
 
       {rows.length === 0 ? (
-        <Text variant="subhead" tone="tertiary">
+        <Text
+          variant="subhead"
+          tone="tertiary"
+          style={{ paddingHorizontal: Layout.titleGutter }}>
           {empty}
         </Text>
       ) : (
-        <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+        <View style={{ paddingHorizontal: Layout.cardGutter }}>
           {rows.map((row, i, arr) => (
             <ListRow
               key={row.item.session.id}
               title={row.item.session.title}
-              subtitle={[row.item.when, row.item.session.roomName].filter(Boolean).join(' · ')}
+              subtitle={[row.item.when, row.item.session.roomName].filter(Boolean).join(', ')}
               // Everything the reader has to know before tapping, on one line:
               // whether their ticket covers it, and when it closes.
-              meta={[row.tag, row.note].filter(Boolean).join(' · ')}
-              trailing={<Chevron />}
+              meta={[row.tag, row.note].filter(Boolean).join(', ')}
+              chevron
               first={i === 0}
               last={i === arr.length - 1}
               onPress={() => onOpen(row.item.session.id)}

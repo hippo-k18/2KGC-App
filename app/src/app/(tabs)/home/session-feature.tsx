@@ -4,12 +4,11 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { ListRow } from '@/components/list-row';
-import { Chevron } from '@/components/icon';
+import { ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Spacing } from '@/constants/theme';
 import { formatDayTab, formatTime, useSessions } from '@/lib/data/sessions';
 
 type Feature = 'qa' | 'polls';
@@ -81,8 +80,8 @@ export default function SessionFeatureScreen() {
     <>
       <PushedHeader backTitle="Home" backHref="/home" />
 
-      <Screen grouped>
-        <View style={{ gap: Spacing.xs }}>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
           <Text variant="title" accessibilityRole="header">
             {copy.title}
           </Text>
@@ -93,11 +92,9 @@ export default function SessionFeatureScreen() {
 
         {matches.length ? (
           days.map((group) => (
-            <View key={group.day} style={{ gap: Spacing.sm }}>
-              <Text variant="label" tone="secondary" accessibilityRole="header">
-                {formatDayTab(group.day).toUpperCase()}
-              </Text>
-              <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+            <View key={group.day}>
+              <SectionHeader>{formatDayTab(group.day)}</SectionHeader>
+              <View style={{ paddingHorizontal: Layout.cardGutter }}>
                 {group.sessions.map((s, i, arr) => (
                   <ListRow
                     key={s.id}
@@ -106,7 +103,7 @@ export default function SessionFeatureScreen() {
                     // and the room, which is what tells one row from the next.
                     subtitle={formatTime(s.startsAtLocal)}
                     meta={s.roomName}
-                    trailing={<Chevron />}
+                    chevron
                     first={i === 0}
                     last={i === arr.length - 1}
                     onPress={() => router.push({ pathname: '/agenda/[id]', params: { id: s.id } })}
@@ -119,7 +116,9 @@ export default function SessionFeatureScreen() {
           // Otherwise a refused agenda read says "no session in the programme has
           // Q&A switched on yet" — a claim about the programme, made without
           // having read it.
-          <DataError error={error} subject="the programme" onRetry={retry} />
+          <View style={{ padding: Spacing.md }}>
+            <DataError error={error} subject="the programme" onRetry={retry} />
+          </View>
         ) : loading ? null : (
           <EmptyState
             icon="questionmark.circle"

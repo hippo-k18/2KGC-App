@@ -3,7 +3,7 @@ import { Pressable, View, type ViewStyle } from 'react-native';
 
 import { webSlop } from '@/components/a11y';
 import { Text } from '@/components/text';
-import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** Drawn height of the "See more" link at 1×: a 20pt subhead plus 4pt each side. */
@@ -32,32 +32,17 @@ interface SectionCardProps {
 }
 
 /**
- * One of Whova's grouped white sections: "Admin Tools · View as attendee",
- * "Browse attendees by · See more", "Additional Resources".
+ * A section of a page: a title2 heading on the background ("Up next",
+ * "Announcements") with an optional link on the right ("Full agenda"), over a
+ * white card with a 1pt hairline, radius 16 and no shadow.
  *
- * A plain white block on the grey grouped background, with no border and no
- * shadow. `Card` is the other shape in this app and is a *standalone* raised
- * block with a hairline outline; this one is a *section of the page*, which on
- * both platforms is drawn as a fill change and nothing else. Two cards with two
- * different treatments on one screen would read as two different kinds of thing,
- * which is exactly what they are.
+ * The link is a lone accent word at the end of the heading row, standing apart
+ * from any running text, which is what identifies it as a control (the design
+ * draws it without an underline). It is drawn at 28pt and reaches 44 with
+ * `hitSlop`, so it does not drag the heading's baseline down.
  *
- * ## The action is a link, and it looks like one
- *
- * "See more" keeps its underline. Underlining is unfashionable and it is also
- * the only part of a text link that survives being read by someone who cannot
- * separate the tint blue from the near-black beside it — colour alone is a
- * WCAG 1.4.1 failure, and this is a text-only control with no icon to help.
- * Whova underlines it too, so here the accessible choice and the reference are
- * the same choice.
- *
- * The link is drawn at 28pt and reaches 44 with `hitSlop`, the same trick the
- * filter chips and the follow button use: growing it would drag the section
- * heading's baseline down with it.
- *
- * The title is `accessibilityRole="header"`, which is what puts it in the rotor
- * and lets someone using VoiceOver jump between sections instead of swiping
- * through every row of every one of them.
+ * The title is `accessibilityRole="header"`, so VoiceOver users can jump
+ * between sections with the rotor.
  */
 export function SectionCard({
   title,
@@ -70,36 +55,25 @@ export function SectionCard({
   const colors = useTheme();
 
   return (
-    <View
-      style={[
-        {
-          backgroundColor: colors.surface,
-          borderRadius: Radius.lg,
-          // One value for both variants. The un-inset variant used `Spacing.sm`,
-          // which put a full-bleed card's title 8pt off its own top edge and 16
-          // off an inset one — the same component reading as two.
-          paddingVertical: Spacing.md,
-          gap: Spacing.sm,
-        },
-        style,
-      ]}>
+    <View style={[{ marginHorizontal: Layout.cardGutter }, style]}>
       {title || actionLabel ? (
         <View
           style={{
             flexDirection: 'row',
-            alignItems: 'flex-start',
+            alignItems: 'baseline',
             justifyContent: 'space-between',
             gap: Spacing.sm,
-            paddingHorizontal: Spacing.md,
+            paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+            paddingTop: 18,
+            paddingBottom: Layout.sectionBottom,
           }}>
           {title ? (
-            <Text variant="title3" accessibilityRole="header" style={{ flex: 1 }}>
+            <Text variant="title2" accessibilityRole="header" style={{ flex: 1 }}>
               {title}
             </Text>
           ) : (
             <View style={{ flex: 1 }} />
           )}
-
           {actionLabel && onActionPress ? (
             <Pressable
               onPress={onActionPress}
@@ -113,19 +87,22 @@ export function SectionCard({
                 opacity: pressed ? 0.4 : 1,
                 ...webSlop({ top: Spacing.xs, bottom: Spacing.xs }, ACTION_SLOP),
               })}>
-              <Text
-                variant="subhead"
-                tone="tint"
-                numberOfLines={1}
-                style={{ fontWeight: '600', textDecorationLine: 'underline' }}>
+              <Text variant="callout" tone="tint" numberOfLines={1} style={{ fontWeight: '500' }}>
                 {actionLabel}
               </Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
-
-      <View style={inset ? { paddingHorizontal: Spacing.md, gap: Spacing.sm } : undefined}>
+      <View
+        style={{
+          backgroundColor: colors.surface,
+          borderRadius: Radius.lg,
+          borderWidth: HAIRLINE,
+          borderColor: colors.hairline,
+          overflow: 'hidden',
+          ...(inset ? { padding: Spacing.md, gap: Spacing.sm } : null),
+        }}>
         {children}
       </View>
     </View>

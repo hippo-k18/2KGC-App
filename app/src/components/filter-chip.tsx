@@ -6,17 +6,17 @@ import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /** Visual height of the pill at 1× Dynamic Type. Deliberately under 44pt. */
-const CHIP_HEIGHT = 34;
+const CHIP_HEIGHT = 32;
 /** 7 + the 20pt subhead line box + 7 = CHIP_HEIGHT, so nothing moves at 1×. */
-const PADDING_Y = 7;
+const PADDING_Y = 6;
 /** Optical inset for a pill. A full 16pt gutter makes short labels look lost. */
-const PADDING_X = 14;
+const PADDING_X = 13;
 /** Vertical slop that brings the tappable box up to HIT_TARGET. */
 const SLOP_Y = (HIT_TARGET - CHIP_HEIGHT) / 2;
 /** The invisible part of the target. `webSlop` repeats it for the browser. */
 const SLOP = { top: SLOP_Y, bottom: SLOP_Y, left: 2, right: 2 };
 /** Track-colour swatch. A real circle, not a `●` glyph. */
-const DOT = 8;
+const DOT = 7;
 /** Gap between the swatch and the label. */
 const DOT_GAP = 6;
 
@@ -86,23 +86,26 @@ export function FilterChip({
             minHeight: CHIP_HEIGHT,
             borderRadius: Radius.pill,
             backgroundColor: selected
-              ? colors.accent
+              ? colors.chipSelected
               : pressed
                 ? colors.surfacePressed
                 : colors.surface,
-            borderWidth: selected ? 0 : HAIRLINE,
-            borderColor: colors.border,
+            borderWidth: HAIRLINE,
+            borderColor: selected ? colors.chipSelected : colors.border,
           }}>
-          {!selected && dotColor ? (
+          {dotColor ? (
             <View
               style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: dotColor }}
               {...DECORATIVE}
             />
           ) : null}
           <Text
-            variant="subhead"
-            tone={selected ? 'onAccent' : 'primary'}
-            style={{ fontWeight: selected ? '600' : '400' }}>
+            variant="callout"
+            style={{
+              fontSize: 14,
+              fontWeight: '500',
+              color: selected ? colors.onChipSelected : colors.text,
+            }}>
             {label}
           </Text>
         </View>

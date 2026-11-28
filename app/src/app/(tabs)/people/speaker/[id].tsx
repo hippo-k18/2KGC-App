@@ -12,14 +12,14 @@ import { Screen } from '@/components/screen';
 import { SessionCard } from '@/components/session-card';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Radius, Spacing } from '@/constants/theme';
 import { useDocument } from '@/lib/data/use-document';
 import { useSessions } from '@/lib/data/sessions';
 import { getDb } from '@/lib/firebase/client';
 
 type Entry = WithId<SpeakerDoc>;
 
-const AVATAR = 88;
+const AVATAR = 96;
 
 /**
  * A speaker's card, and the sessions they are on.
@@ -109,36 +109,46 @@ export default function SpeakerScreen() {
   return (
     <>
       {header}
-      <Screen grouped>
-        <View style={{ alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.sm }}>
-          <Avatar name={speaker.name} photoURL={speaker.photoURL} size={AVATAR} />
-          <Text variant="title3">{speaker.name}</Text>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingTop: 8 }}>
+          <View style={{ marginBottom: 8 }}>
+            <Avatar name={speaker.name} photoURL={speaker.photoURL} size={AVATAR} />
+          </View>
+          <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
+            {speaker.name}
+          </Text>
           {speaker.title || speaker.company ? (
-            <Text tone="secondary" style={{ textAlign: 'center' }}>
-              {[speaker.title, speaker.company].filter(Boolean).join(' · ')}
+            <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
+              {[speaker.title, speaker.company].filter(Boolean).join(', ')}
             </Text>
           ) : null}
         </View>
 
         {speaker.bio ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              ABOUT
+          <View style={{ gap: 8, paddingHorizontal: Layout.titleGutter, paddingTop: 24 }}>
+            <Text variant="title3" accessibilityRole="header">
+              About
             </Text>
-            <Text>{speaker.bio}</Text>
+            <Text variant="paragraph" tone="body">
+              {speaker.bio}
+            </Text>
           </View>
         ) : null}
 
         {mine.length > 0 ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              {mine.length === 1 ? 'SESSION' : `SESSIONS (${mine.length})`}
+          <View>
+            <Text
+              variant="title3"
+              accessibilityRole="header"
+              style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 24, paddingBottom: 8 }}>
+              {mine.length === 1 ? 'Session' : 'Sessions'}
             </Text>
-            <View>
+            <View style={{ paddingHorizontal: Layout.cardGutter }}>
               {mine.map((s, i) => (
                 <SessionCard
                   key={s.id}
                   session={s}
+                  showDay
                   first={i === 0}
                   last={i === mine.length - 1}
                   onPress={() => router.push({ pathname: '/agenda/[id]', params: { id: s.id } })}

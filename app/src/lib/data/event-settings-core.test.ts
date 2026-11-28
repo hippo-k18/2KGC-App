@@ -5,13 +5,11 @@ import { SETTINGS_DEFAULTS, brandPalette } from '@kgc/shared';
 import { mergeSettings, themeWithBrand } from './event-settings-core';
 
 const colors = {
-  header: '#2069BC',
-  onHeader: '#FFFFFF',
-  headerDeep: '#0C4884',
-  tint: '#2069BC',
-  accent: '#2069BC',
+  tint: '#1F3A6E',
+  accent: '#1F3A6E',
   onAccent: '#FFFFFF',
-  tintSoft: '#E1ECF8',
+  accentSoft: '#E6ECF5',
+  heroCard: '#1F3A6E',
   text: '#000000',
   danger: '#D70015',
 } as unknown as Parameters<typeof themeWithBrand>[0];
@@ -52,18 +50,18 @@ describe('themeWithBrand', () => {
 
   it('moves the brand keys and nothing else', () => {
     const out = themeWithBrand(colors, brandPalette('#0A7F5A'));
-    expect(out.header).toBe('#0A7F5A');
     expect(out.accent).toBe('#0A7F5A');
-    expect(out.onHeader).toBe('#FFFFFF');
-    expect(out.headerDeep).not.toBe(colors.headerDeep);
+    expect(out.heroCard).toBe('#0A7F5A');
+    expect(out.onAccent).toBe('#FFFFFF');
+    expect(out.accentSoft).not.toBe(colors.accentSoft);
     expect(out.text).toBe(colors.text);
     expect(out.danger).toBe(colors.danger);
   });
 
   it('keeps links readable when the brand colour is pale', () => {
     const out = themeWithBrand(colors, brandPalette('#FFD400'));
-    expect(out.header).toBe('#FFD400');
-    expect(out.onHeader).toBe('#111111');
+    expect(out.accent).toBe('#FFD400');
+    expect(out.onAccent).toBe('#111111');
     expect(out.tint).not.toBe('#FFD400');
   });
 });

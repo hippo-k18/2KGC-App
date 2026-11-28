@@ -160,6 +160,67 @@ export function formatDayTab(day: string): string {
   return `${weekday} ${d} ${month}`;
 }
 
+/** `2027-05-05` → `Wednesday 5 May`, or `''` when malformed. */
+export function formatDayLong(day: string): string {
+  const [y, m, d] = (day ?? '').split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return '';
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(date.getTime())) return '';
+  const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][
+    date.getUTCDay()
+  ];
+  const month = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ][m - 1];
+  if (!weekday || !month) return '';
+  return `${weekday} ${d} ${month}`;
+}
+
+/** Minutes past midnight of a `YYYY-MM-DDTHH:mm` wall clock, or null. */
+function minutesOf(local: string): number | null {
+  const time = (local ?? '').split('T')[1];
+  if (!time) return null;
+  const [h, min] = time.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(min)) return null;
+  return h * 60 + min;
+}
+
+/** `2027-05-04T14:30` → `2:30`, the time column on a session row. */
+export function formatClock(local: string): string {
+  const m = minutesOf(local);
+  if (m === null) return '';
+  const h = Math.floor(m / 60);
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${hour}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** `45 min`, `1 hr`, `1 hr 30 min`; `''` when either end is missing or the range is not positive. */
+export function formatDuration(startLocal: string, endLocal: string): string {
+  const a = minutesOf(startLocal);
+  const b = minutesOf(endLocal);
+  if (a === null || b === null || b <= a) return '';
+  const total = b - a;
+  const h = Math.floor(total / 60);
+  const min = total % 60;
+  if (!h) return `${min} min`;
+  return min ? `${h} hr ${min} min` : `${h} hr`;
+}
+
+/**
+ * `8:30 to 9:15 AM`, or `11:30 AM to 12:15 PM` across noon. Falls back to the
+ * start alone when the end is missing.
+ */
+export function formatTimeRange(startLocal: string, endLocal: string): string {
+  const start = formatTime(startLocal);
+  const end = formatTime(endLocal);
+  if (!start) return '';
+  if (!end) return start;
+  const [startClock, startSuffix] = start.split(' ');
+  const [, endSuffix] = end.split(' ');
+  return startSuffix === endSuffix ? `${startClock} to ${end}` : `${start} to ${end}`;
+}
+
 /** `2027-05-04T14:30` → `2:30 PM`, or `''` when the wall clock is missing. */
 export function formatTime(local: string): string {
   const time = (local ?? '').split('T')[1];

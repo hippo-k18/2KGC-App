@@ -2,15 +2,16 @@ import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Platform,
-  Pressable,
   ScrollView,
   useWindowDimensions,
   View,
 } from 'react-native';
 
+import { Button } from '@/components/button';
+import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { QrCode } from '@/components/qr-code';
-import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useAuth } from '@/lib/auth/auth-provider';
@@ -36,8 +37,8 @@ import { type Badge, badgeIsScannable, badgePayload, useBadge, useCheckInStatus 
  *
  *   · **The plate is white and always white**, in dark mode too. A QR is a
  *     machine-readable target, not a UI element: readers expect dark-on-light and
- *     a theme-inverted symbol does not scan. This is the one place in the app that
- *     ignores `useTheme()` for the artwork, deliberately.
+ *     a theme-inverted symbol does not scan. The plate is `logoPlate`, the one
+ *     colour that is white in both schemes, and the symbol is drawn black on it.
  *   · **The symbol fills the width.** A version 3 symbol is 29 modules across, so
  *     a 320pt plate gives ~8.6pt per module — comfortably above the ~4pt where
  *     phone-screen QRs start failing at arm's length under hall lighting.
@@ -62,51 +63,72 @@ export default function BadgeScreen() {
   const brightness = useMaxBrightness(badges.length > 0);
   useKeepScreenAwake(badges.length > 0);
 
-  // The plate spans the screen less the gutters, capped so it does not become
-  // absurd on a tablet or in a desktop browser window.
-  const plate = Math.min(width - Spacing.md * 2, 380);
+  // The symbol spans the screen less the screen gutters, the card's padding
+  // and the plate's own, so the plate sits inside the card rather than past
+  // its edges. Capped so it does not become absurd on a tablet or in a desktop
+  // browser window.
+  const plate = Math.min(width - Layout.cardGutter * 2 - Spacing.md * 2 - Spacing.sm * 2, 380);
 
   return (
-    <ScrollView
-      style={{ flex: 1, backgroundColor: colors.background }}
-      contentContainerStyle={{
-        padding: Spacing.md,
-        paddingBottom: Spacing.xxl,
-        gap: Spacing.md,
-      }}>
-      {loading ? (
-        <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center', gap: Spacing.md }}>
-          <ActivityIndicator />
-          <Text tone="secondary">Finding your ticket…</Text>
-        </View>
-      ) : badges.length === 0 ? (
-        error ? (
-          <BadgeUnavailable onRetry={retry} />
+    <>
+      {/* The Me stack hides headers unless a screen asks for one, so without
+          this the badge had no back button: swipe-back was the only way off. */}
+      <PushedHeader title="My badge" backTitle="Me" backHref="/me" />
+      <ScrollView
+        style={{ flex: 1, backgroundColor: colors.background }}
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{
+          paddingHorizontal: Layout.cardGutter,
+          paddingTop: Spacing.sm,
+          paddingBottom: Spacing.xxl,
+          gap: Spacing.md,
+        }}>
+        <Text
+          variant="title"
+          accessibilityRole="header"
+          style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+          My badge
+        </Text>
+        {loading ? (
+          <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center', gap: Spacing.md }}>
+            <ActivityIndicator />
+            <Text tone="secondary">Finding your ticket…</Text>
+          </View>
+        ) : badges.length === 0 ? (
+          error ? (
+            <BadgeUnavailable onRetry={retry} />
+          ) : (
+            <NoTicket email={user?.email ?? null} />
+          )
         ) : (
-          <NoTicket email={user?.email ?? null} />
-        )
-      ) : (
-        <>
-          {badges.length > 1 ? (
-            <Text tone="secondary" style={{ paddingHorizontal: Spacing.xs }}>
-              This address holds {badges.length} tickets. Each one has its own code.
+          <>
+            {badges.length > 1 ? (
+              <Text
+                variant="callout"
+                tone="secondary"
+                style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+                This address holds {badges.length} tickets. Each one has its own code.
+              </Text>
+            ) : null}
+
+            {badges.map((badge) => (
+              <BadgeCard key={badge.registrationId} badge={badge} plate={plate} />
+            ))}
+
+            <Text
+              variant="subhead"
+              tone="secondary"
+              style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+              Works offline. Do not share a photo of this code.
+              {'\n\n'}
+              If the desk says you are already checked in and you are not, someone else used your
+              code. Tell the desk and they can issue a new one.
+              {brightness === 'unavailable' ? '\n\nTurn your screen brightness up before you scan.' : ''}
             </Text>
-          ) : null}
-
-          {badges.map((badge) => (
-            <BadgeCard key={badge.registrationId} badge={badge} plate={plate} />
-          ))}
-
-          <Text variant="caption" tone="tertiary" style={{ paddingHorizontal: Spacing.xs }}>
-            Works offline. Do not share a photo of this code.
-            {'\n\n'}
-            If the desk says you are already checked in and you are not, someone else used your
-            code. Tell the desk and they can issue a new one.
-            {brightness === 'unavailable' ? '\n\nTurn your screen brightness up before you scan.' : ''}
-          </Text>
-        </>
-      )}
-    </ScrollView>
+          </>
+        )}
+      </ScrollView>
+    </>
   );
 }
 
@@ -122,21 +144,23 @@ function BadgeCard({ badge, plate }: { badge: Badge; plate: number }) {
         style={{
           backgroundColor: colors.surface,
           borderRadius: Radius.lg,
+          borderWidth: HAIRLINE,
+          borderColor: colors.hairline,
           padding: Spacing.md,
           alignItems: 'center',
-          gap: Spacing.md,
+          gap: Spacing.sm,
         }}>
-        <Text variant="title3" style={{ textAlign: 'center' }}>
-          {badge.name}
-        </Text>
-        <Text tone="secondary" style={{ textAlign: 'center' }}>
-          {badge.ticketType ?? 'Ticket'} · {event.name}
-        </Text>
         {badge.category ? (
-          <Text variant="caption" tone="tint" style={{ textAlign: 'center' }}>
-            {badge.category.toUpperCase()}
+          <Text variant="label" tone="teal" style={{ textAlign: 'center' }}>
+            {sentenceCase(badge.category)}
           </Text>
         ) : null}
+        <Text variant="title2" style={{ textAlign: 'center' }}>
+          {badge.name}
+        </Text>
+        <Text variant="callout" tone="secondary" style={{ textAlign: 'center', marginBottom: Spacing.sm }}>
+          {badge.ticketType ?? 'Ticket'}, {event.name}
+        </Text>
 
         {badgeIsScannable(badge) ? (
           <View
@@ -144,7 +168,7 @@ function BadgeCard({ badge, plate }: { badge: Badge; plate: number }) {
             // the quiet zone's backing, and a QR abutting a coloured card is a
             // QR many readers will not lock onto.
             style={{
-              backgroundColor: '#FFFFFF',
+              backgroundColor: colors.logoPlate,
               borderRadius: Radius.md,
               padding: Spacing.sm,
             }}>
@@ -190,9 +214,11 @@ function CheckInBanner({
 }) {
   const colors = useTheme();
 
-  const { fill, ink, label, detail } = !known
+  // Always a surface card. The checked-in state used to be white text on
+  // `success`, which in dark mode is a light green that white text fails on;
+  // the state now shows in the label's colour instead.
+  const { ink, label, detail } = !known
     ? {
-        fill: colors.surface,
         ink: colors.textSecondary,
         label: loading ? 'Checking…' : 'Check-in status unavailable',
         detail: loading
@@ -201,14 +227,12 @@ function CheckInBanner({
       }
     : checkedInAt
       ? {
-          fill: colors.success,
-          ink: '#FFFFFF',
+          ink: colors.success,
           label: 'Checked in',
           detail: `At ${checkedInAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} on ${checkedInAt.toLocaleDateString([], { weekday: 'long' })}.`,
         }
       : {
-          fill: colors.surface,
-          ink: colors.textSecondary,
+          ink: colors.text,
           label: 'Not checked in yet',
           detail: 'Show the QR above at the registration desk.',
         };
@@ -217,15 +241,17 @@ function CheckInBanner({
     <View
       accessibilityLiveRegion="polite"
       style={{
-        backgroundColor: fill,
+        backgroundColor: colors.surface,
         borderRadius: Radius.lg,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
         padding: Spacing.md,
         gap: Spacing.xs,
       }}>
       <Text variant="heading" style={{ color: ink }}>
         {label}
       </Text>
-      <Text variant="subhead" style={{ color: ink }}>
+      <Text variant="subhead" tone="secondary">
         {detail}
       </Text>
     </View>
@@ -237,13 +263,13 @@ function CancelledTicket({ status }: { status: string }) {
   return (
     <View
       style={{
-        backgroundColor: colors.tintSoft,
+        backgroundColor: colors.accentSoft,
         borderRadius: Radius.md,
         padding: Spacing.md,
         gap: Spacing.xs,
       }}>
       <Text variant="heading">No badge for this ticket</Text>
-      <Text tone="secondary">
+      <Text variant="callout" tone="secondary">
         This registration is {status}, so there is no badge to scan. Ask at the registration desk.
       </Text>
     </View>
@@ -271,29 +297,22 @@ function BadgeUnavailable({ onRetry }: { onRetry: () => void }) {
       style={{
         backgroundColor: colors.surface,
         borderRadius: Radius.lg,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
         padding: Spacing.md,
         gap: Spacing.sm,
       }}>
       <Text variant="heading">Could not load your badge</Text>
-      <Text tone="secondary">
+      <Text variant="callout" tone="secondary">
         This device could not read your ticket. At the door, the registration desk can find you by
         name or email address.
       </Text>
-      <Pressable
-        onPress={onRetry}
-        accessibilityRole="button"
+      <Button
+        variant="secondary"
+        label="Try again"
         accessibilityLabel="Try loading your badge again"
-        style={({ pressed }) => ({
-          backgroundColor: pressed ? colors.surfacePressed : colors.tintSoft,
-          borderRadius: Radius.md,
-          minHeight: HIT_TARGET,
-          alignItems: 'center',
-          justifyContent: 'center',
-        })}>
-        <Text tone="tint" variant="heading">
-          Try again
-        </Text>
-      </Pressable>
+        onPress={onRetry}
+      />
     </View>
   );
 }
@@ -312,20 +331,35 @@ function NoTicket({ email }: { email: string | null }) {
       style={{
         backgroundColor: colors.surface,
         borderRadius: Radius.lg,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
         padding: Spacing.md,
         gap: Spacing.sm,
       }}>
       <Text variant="heading">No ticket on this account</Text>
-      <Text tone="secondary">
+      <Text variant="callout" tone="secondary">
         We could not find a registration for {email ?? 'this account'}. Tickets are matched by
         email address. If you registered with a different one, sign in with that instead.
       </Text>
-      <Text variant="caption" tone="tertiary">
+      <Text variant="subhead" tone="tertiary">
         The registration desk can attach your ticket to this account using the email address you
         bought it with.
       </Text>
     </View>
   );
+}
+
+/**
+ * The category as the organizer typed it, with a capital first letter. Only a
+ * name typed entirely in capitals ("SPEAKER") is lowered, and a short one is
+ * taken to be an acronym ("VIP") and left alone; anything in mixed case may
+ * carry a proper noun and is not touched.
+ */
+function sentenceCase(text: string): string {
+  const t = text.trim();
+  const shouting = t === t.toUpperCase() && t !== t.toLowerCase();
+  if (shouting && t.length > 4) return t.charAt(0) + t.slice(1).toLowerCase();
+  return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
 type BrightnessState = 'idle' | 'raised' | 'unavailable';

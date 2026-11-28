@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
+import { Button } from '@/components/button';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { logout, useAuth } from '@/lib/auth/auth-provider';
 import { deleteMyAccount } from '@/lib/auth/delete-account';
@@ -50,30 +51,51 @@ export default function DeleteAccountScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={90}>
         <ScrollView contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl }}>
-          <Text variant="heading">This deletes your app account</Text>
-
-          <View style={{ gap: Spacing.xs }}>
-            <Text variant="label" tone="secondary">
-              DELETED
+          <View style={{ gap: Spacing.xs, paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+            <Text variant="title" accessibilityRole="header">
+              Delete account
             </Text>
-            <Text>Your account and sign-in, your profile and directory entry, your saved sessions and contacts, your notifications, and your reactions and upvotes.</Text>
+            <Text variant="heading">This deletes your app account</Text>
           </View>
 
-          <View style={{ gap: Spacing.xs }}>
-            <Text variant="label" tone="secondary">
-              KEPT
+          <View style={{ gap: Spacing.xs, paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+            <Text
+              variant="subhead"
+              tone="secondary"
+              accessibilityRole="header"
+              style={{ fontWeight: '600' }}>
+              Deleted
             </Text>
-            <Text>
+            <Text variant="paragraph" tone="body">Your account and sign-in, your profile and directory entry, your saved sessions and contacts, your notifications, and your reactions and upvotes.</Text>
+          </View>
+
+          <View style={{ gap: Spacing.xs, paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+            <Text
+              variant="subhead"
+              tone="secondary"
+              accessibilityRole="header"
+              style={{ fontWeight: '600' }}>
+              Kept
+            </Text>
+            <Text variant="paragraph" tone="body">
               Your posts, replies, questions and messages stay so other people&apos;s conversations still make sense. They show as written by &ldquo;Deleted user&rdquo;.
             </Text>
-            <Text>Your ticket and payment record are kept. Your ticket still works at the door.</Text>
+            <Text variant="paragraph" tone="body">Your ticket and payment record are kept. Your ticket still works at the door.</Text>
           </View>
 
-          <Text tone="secondary">You cannot undo this. If you buy a ticket again later with the same email, you get a new, empty account.</Text>
+          <Text
+            variant="paragraph"
+            tone="secondary"
+            style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+            You cannot undo this. If you buy a ticket again later with the same email, you get a new, empty account.
+          </Text>
 
           <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              TYPE {CONFIRM_WORD} TO CONFIRM
+            <Text
+              variant="subhead"
+              tone="secondary"
+              style={{ fontWeight: '600', paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+              Type {CONFIRM_WORD} to confirm
             </Text>
             <TextInput
               value={typed}
@@ -85,11 +107,13 @@ export default function DeleteAccountScreen() {
               accessibilityLabel={`Type ${CONFIRM_WORD} to confirm`}
               style={{
                 backgroundColor: colors.surface,
-                borderRadius: Radius.md,
+                borderWidth: HAIRLINE,
+                borderColor: colors.border,
+                borderRadius: Radius.button,
                 paddingHorizontal: 14,
                 paddingVertical: 12,
-                minHeight: 46,
-                fontSize: 17,
+                minHeight: 48,
+                fontSize: 16,
                 color: colors.text,
               }}
             />
@@ -101,28 +125,13 @@ export default function DeleteAccountScreen() {
             </Text>
           ) : null}
 
-          <Pressable
+          <Button
+            variant="destructive"
+            label="Delete my account"
             onPress={confirm}
             disabled={!ready}
-            accessibilityRole="button"
-            accessibilityLabel="Delete my account"
-            accessibilityState={{ disabled: !ready }}
-            style={({ pressed }) => ({
-              backgroundColor: colors.dangerFill,
-              opacity: !ready ? 0.4 : pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              height: 50,
-              alignItems: 'center',
-              justifyContent: 'center',
-            })}>
-            {busy ? (
-              <ActivityIndicator color={colors.onAccent} />
-            ) : (
-              <Text variant="heading" tone="onAccent">
-                Delete my account
-              </Text>
-            )}
-          </Pressable>
+            busy={busy}
+          />
         </ScrollView>
       </KeyboardAvoidingView>
     </>

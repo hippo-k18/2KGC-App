@@ -2,6 +2,7 @@ import { Platform, View } from 'react-native';
 
 import { publicSiteOrigin } from '@kgc/shared';
 
+import { DECORATIVE } from '@/components/a11y';
 import { Text } from '@/components/text';
 import { VideoEmbed, WatchElsewhereButton } from '@/components/video-embed';
 import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
@@ -32,7 +33,7 @@ export function SessionWatch({ session }: { session: Session }) {
 
   return (
     <View style={{ gap: Spacing.sm }}>
-      <Text variant="heading" accessibilityRole="header">
+      <Text variant="title3" accessibilityRole="header">
         Watch
       </Text>
       {stream ? <WatchBlock panel={stream} title={session.title} /> : null}
@@ -60,11 +61,11 @@ export function WatchBlock({ panel, title }: { panel: WatchPanel; title: string 
     <View
       style={{
         backgroundColor: colors.surface,
-        borderRadius: Radius.md,
+        borderRadius: Radius.lg,
         borderWidth: HAIRLINE,
-        borderColor: colors.border,
+        borderColor: colors.hairline,
         padding: Spacing.md,
-        gap: Spacing.sm,
+        gap: 10,
       }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
         {panel.live ? (
@@ -73,14 +74,18 @@ export function WatchBlock({ panel, title }: { panel: WatchPanel; title: string 
               width: 8,
               height: 8,
               borderRadius: 4,
-              backgroundColor: colors.danger,
+              backgroundColor: colors.liveDot,
             }}
+            {...DECORATIVE}
           />
         ) : null}
         {/* The dot is decoration; the word "Live now" is what carries it, so a
             screen reader and a colour-blind reader get the same answer. */}
-        <Text variant="label" tone="secondary">
-          {panel.title.toUpperCase()}
+        <Text
+          variant="subhead"
+          tone="secondary"
+          style={[{ fontWeight: '600' }, panel.live ? { color: colors.liveText } : null]}>
+          {panel.title}
         </Text>
       </View>
 
@@ -88,7 +93,9 @@ export function WatchBlock({ panel, title }: { panel: WatchPanel; title: string 
         <VideoEmbed embedUrl={panel.embedUrl} title={title} />
       ) : null}
 
-      <Text tone={panel.barred ? 'secondary' : 'primary'}>{panel.message}</Text>
+      <Text variant="callout" tone={panel.barred ? 'secondary' : 'body'}>
+        {panel.message}
+      </Text>
 
       {panel.openUrl && panel.openLabel ? (
         <WatchElsewhereButton url={panel.openUrl} label={panel.openLabel} />

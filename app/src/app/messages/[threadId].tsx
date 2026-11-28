@@ -8,8 +8,11 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/avatar';
 import { DataError } from '@/components/data-error';
+import { Icon } from '@/components/icon';
 import { EmptyState } from '@/components/empty-state';
 import { PushedHeader } from '@/components/pushed-header';
 import { SafetyMenu } from '@/components/safety-sheet';
@@ -54,6 +57,7 @@ function otherFromThreadId(threadId?: string, uid?: string): string {
 export default function ThreadScreen() {
   const { threadId, to } = useLocalSearchParams<{ threadId: string; to?: string }>();
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { people, error: peopleError } = useDirectory();
   const { threads } = useThreads(user?.uid);
@@ -75,6 +79,8 @@ export default function ThreadScreen() {
   const otherDeleted = Boolean(
     threads?.find((t) => t.id === threadId)?.participantIds?.includes(DELETED_USER_ID),
   );
+  const person = people?.find((p) => p.uid === other);
+  const role = otherDeleted ? '' : [person?.title, person?.company].filter(Boolean).join(', ');
   const name = otherDeleted
     ? DELETED_USER_NAME
     : people
@@ -148,6 +154,7 @@ export default function ThreadScreen() {
         title={name}
         backTitle="Messages"
         backHref="/messages"
+        headerTitle={() => <ThreadTitle name={name} role={role} photoURL={person?.photoURL} />}
         headerRight={() =>
           threadId && other ? (
             <SafetyMenu
@@ -171,7 +178,7 @@ export default function ThreadScreen() {
           ref={listRef}
           data={messages}
           keyExtractor={(m) => m.id}
-          contentContainerStyle={{ padding: Spacing.md, gap: Spacing.sm }}
+          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: Spacing.md, paddingVertical: 12, gap: 6 }}
           renderItem={({ item }) => {
             const mine = item.senderId === user?.uid;
             return (
@@ -179,10 +186,14 @@ export default function ThreadScreen() {
                 style={{
                   alignSelf: mine ? 'flex-end' : 'flex-start',
                   backgroundColor: mine ? colors.accent : colors.surface,
-                  borderRadius: 18,
+                  borderWidth: mine ? 0 : HAIRLINE,
+                  borderColor: colors.hairline,
+                  borderRadius: BUBBLE_RADIUS,
+                  borderBottomLeftRadius: mine ? BUBBLE_RADIUS : BUBBLE_TAIL,
+                  borderBottomRightRadius: mine ? BUBBLE_TAIL : BUBBLE_RADIUS,
                   paddingHorizontal: 14,
-                  paddingVertical: 9,
-                  maxWidth: '78%',
+                  paddingVertical: 10,
+                  maxWidth: BUBBLE_MAX,
                 }}>
                 <Text tone={mine ? 'onAccent' : 'primary'}>{item.body}</Text>
               </View>
@@ -221,56 +232,66 @@ export default function ThreadScreen() {
           </Text>
         ) : null}
         {canSend && !otherDeleted ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            gap: Spacing.sm,
-            padding: Spacing.md,
-            borderTopWidth: HAIRLINE,
-            borderTopColor: colors.border,
-          }}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Message"
-            placeholderTextColor={colors.textTertiary}
-            accessibilityLabel="Write a message"
-            multiline
+          <View
             style={{
-              flex: 1,
-              backgroundColor: colors.surface,
-              borderRadius: Radius.xl,
-              paddingHorizontal: 14,
-              paddingTop: 10,
-              paddingBottom: 10,
-              maxHeight: 120,
-              fontSize: 17,
-              color: colors.text,
-            }}
-          />
-          <Pressable
-            disabled={!draft.trim()}
-            onPress={send}
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            // 39pt of text. A target is 44 across as well as down.
-            style={{
-              justifyContent: 'center',
-              alignItems: 'center',
-              minWidth: HIT_TARGET,
-              opacity: draft.trim() ? 1 : 0.4,
+              flexDirection: 'row',
+              alignItems: 'flex-end',
+              gap: Spacing.sm,
+              paddingHorizontal: 12,
+              paddingTop: 8,
+              paddingBottom: 8 + insets.bottom,
+              borderTopWidth: HAIRLINE,
+              borderTopColor: colors.hairline,
+              backgroundColor: colors.background,
             }}>
-            <Text variant="heading" tone="tint">
-              Send
-            </Text>
-          </Pressable>
-        </View>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Message"
+              placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="Write a message"
+              multiline
+              style={{
+                flex: 1,
+                minHeight: COMPOSER_HEIGHT,
+                maxHeight: 120,
+                backgroundColor: colors.surface,
+                borderWidth: HAIRLINE,
+                borderColor: colors.border,
+                borderRadius: COMPOSER_HEIGHT / 2,
+                paddingHorizontal: 16,
+                paddingTop: 9,
+                paddingBottom: 9,
+                fontSize: 16,
+                color: colors.text,
+              }}
+            />
+            <Pressable
+              disabled={!draft.trim()}
+              onPress={send}
+              accessibilityRole="button"
+              accessibilityLabel="Send"
+              accessibilityState={{ disabled: !draft.trim() }}
+              hitSlop={(HIT_TARGET - COMPOSER_HEIGHT) / 2}
+              style={{
+                width: COMPOSER_HEIGHT,
+                height: COMPOSER_HEIGHT,
+                borderRadius: COMPOSER_HEIGHT / 2,
+                justifyContent: 'center',
+                alignItems: 'center',
+                backgroundColor: colors.accent,
+                opacity: draft.trim() ? 1 : 0.4,
+              }}>
+              <Icon name="arrow.up" size={20} weight="semibold" color={colors.onAccent} />
+            </Pressable>
+          </View>
         ) : (
           <View
             style={{
               padding: Spacing.md,
+              paddingBottom: Spacing.md + insets.bottom,
               borderTopWidth: HAIRLINE,
-              borderTopColor: colors.border,
+              borderTopColor: colors.hairline,
             }}>
             <Text variant="subhead" tone="secondary">
               {otherDeleted
@@ -285,5 +306,36 @@ export default function ThreadScreen() {
         )}
       </KeyboardAvoidingView>
     </>
+  );
+}
+
+/** Bubble corner radius, and the tighter corner on the sender's side. */
+const BUBBLE_RADIUS = 20;
+const BUBBLE_TAIL = 6;
+/** Widest a bubble may grow, from the design. */
+const BUBBLE_MAX = 272;
+/** The round message field and send button. */
+const COMPOSER_HEIGHT = 40;
+
+/** The thread's title: the other person's avatar, name and role. */
+function ThreadTitle({ name, role, photoURL }: { name: string; role: string; photoURL?: string }) {
+  return (
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={role ? `${name}, ${role}` : name}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 260 }}>
+      <Avatar name={name || ' '} photoURL={photoURL} size={36} />
+      <View style={{ flexShrink: 1 }}>
+        <Text variant="heading" numberOfLines={1}>
+          {name}
+        </Text>
+        {role ? (
+          <Text variant="caption" tone="secondary" numberOfLines={1} style={{ fontWeight: '400' }}>
+            {role}
+          </Text>
+        ) : null}
+      </View>
+    </View>
   );
 }

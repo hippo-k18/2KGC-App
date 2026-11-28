@@ -25,26 +25,28 @@ export function mergeSettings<T extends object>(defaults: T, doc: unknown): T {
 /**
  * The palette with the organizer's brand colour laid over it.
  *
- * Only the brand-bearing keys move: the header band and its darker capsules,
- * the tint used for links and selected tabs, and the filled accent behind
- * primary buttons. Surfaces, text and status colours are left alone, because a
- * brand colour says nothing about what a danger state should look like.
+ * Only the brand-bearing keys move: the filled accent behind primary buttons
+ * and selections, the tint used for links and the active tab, the soft accent
+ * fill, and the Home hero card. Surfaces, text and status colours are left
+ * alone, because a brand colour says nothing about what a danger state should
+ * look like.
  *
  * `tint` takes `brandText`, which is the brand colour darkened only as far as
  * it takes to stay readable on a white surface, so a pale brand colour cannot
  * produce links nobody can read. With no colour saved the input comes back
- * unchanged, which is the built-in look.
+ * unchanged, which is the built-in look. `useTheme` applies this in light mode
+ * only: a saved brand colour is chosen against white.
  */
 export function themeWithBrand(colors: ThemeColors, brand: BrandPalette | null): ThemeColors {
   if (!brand) return colors;
   return {
     ...colors,
-    header: brand.brand,
-    onHeader: brand.onBrand,
-    headerDeep: brand.brandDark,
-    tint: brand.brandText,
     accent: brand.brand,
     onAccent: brand.onBrand,
-    tintSoft: brand.brandSoft,
+    tint: brand.brandText,
+    accentSoft: brand.brandSoft,
+    heroCard: brand.brand,
+    heroBorder: brand.brand,
+    onHeroButton: brand.brandText,
   };
 }

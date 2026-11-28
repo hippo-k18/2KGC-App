@@ -3,7 +3,7 @@ import { Linking, Platform, Pressable, View } from 'react-native';
 
 import { Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
-import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { BUTTON_HEIGHT, HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
 /**
@@ -79,7 +79,7 @@ export function VideoEmbed({
         aspectRatio: ASPECT,
         borderRadius: Radius.md,
         overflow: 'hidden',
-        backgroundColor: colors.surfacePressed,
+        backgroundColor: colors.fill,
       }}>
       {createElement('iframe', {
         src: embedUrl,
@@ -127,21 +127,23 @@ export function WatchElsewhereButton({
       }}
       accessibilityRole="link"
       accessibilityLabel={label}
+      // Drawn as the secondary `Button`, but kept as its own control because it
+      // is a link out of the app and says so to a screen reader.
       style={({ pressed }) => ({
         backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-        borderWidth: 1,
+        borderWidth: HAIRLINE,
         borderColor: colors.border,
-        borderRadius: Radius.md,
-        paddingVertical: Spacing.md,
+        borderRadius: Radius.button,
+        paddingVertical: Spacing.sm,
         paddingHorizontal: Spacing.md,
-        minHeight: HIT_TARGET,
+        minHeight: BUTTON_HEIGHT,
         alignItems: 'center',
         justifyContent: 'center',
         flexDirection: 'row',
         gap: Spacing.sm,
       })}>
-      <Icon name={icon} size={20} color={colors.tint} />
-      <Text variant="heading" tone="tint" style={{ flexShrink: 1 }}>
+      <Icon name={icon} size={18} color={colors.tint} />
+      <Text variant="heading" tone="tint" style={{ flexShrink: 1, textAlign: 'center' }}>
         {label}
       </Text>
     </Pressable>

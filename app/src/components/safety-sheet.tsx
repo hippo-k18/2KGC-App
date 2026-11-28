@@ -10,7 +10,7 @@ import {
 
 import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
-import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useEventSettings } from '@/lib/data/event-settings';
@@ -146,17 +146,36 @@ function SafetySheet({
     setStep('done');
   }
 
-  const row = (label: string, onPress: () => void, tone: 'primary' | 'danger' = 'primary') => (
+  // The menu's rows, separated by inset hairlines like any grouped list.
+  const row = (
+    label: string,
+    onPress: () => void,
+    tone: 'primary' | 'danger' | 'tint' = 'primary',
+    last = false,
+  ) => (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
       style={({ pressed }) => ({
-        minHeight: HIT_TARGET,
+        minHeight: 52,
         justifyContent: 'center',
-        paddingHorizontal: Spacing.md,
         backgroundColor: pressed ? colors.surfacePressed : 'transparent',
       })}>
-      <Text tone={tone}>{label}</Text>
+      <Text tone={tone} style={{ paddingHorizontal: 20, paddingVertical: 12 }}>
+        {label}
+      </Text>
+      {!last ? (
+        <View
+          style={{
+            position: 'absolute',
+            left: 20,
+            right: 0,
+            bottom: 0,
+            height: HAIRLINE,
+            backgroundColor: colors.hairline,
+          }}
+        />
+      ) : null}
     </Pressable>
   );
 
@@ -176,9 +195,9 @@ function SafetySheet({
           onAccessibilityEscape={onClose}
           style={{
             backgroundColor: colors.surface,
-            borderTopLeftRadius: Radius.lg,
-            borderTopRightRadius: Radius.lg,
-            paddingTop: Spacing.md,
+            borderTopLeftRadius: Radius.xl,
+            borderTopRightRadius: Radius.xl,
+            paddingTop: Spacing.sm,
             paddingBottom: Spacing.xl,
             gap: Spacing.sm,
           }}>
@@ -186,16 +205,16 @@ function SafetySheet({
             <>
               {row(`Report ${subject}`, () => setStep('report'), 'danger')}
               {canBlock ? row(isBlocked ? `Unblock ${who}` : `Block ${who}`, () => setStep('block'), 'danger') : null}
-              {row('Cancel', onClose)}
+              {row('Cancel', onClose, 'tint', true)}
             </>
           ) : null}
 
           {step === 'report' ? (
-            <View style={{ paddingHorizontal: Spacing.md, gap: Spacing.sm }}>
-              <Text variant="heading" accessibilityRole="header">
+            <View style={{ paddingHorizontal: 20, paddingTop: Spacing.sm, gap: Spacing.sm }}>
+              <Text variant="title3" accessibilityRole="header">
                 Report {subject}
               </Text>
-              <Text variant="subhead" tone="secondary">
+              <Text variant="callout" tone="secondary">
                 {authorName
                   ? `Only the organizers see reports. ${authorName} isn't told who sent it.`
                   : 'Only the organizers see reports.'}
@@ -220,7 +239,7 @@ function SafetySheet({
                           backgroundColor: on ? colors.tint : 'transparent',
                         }}
                       />
-                      <Text>{r.label}</Text>
+                      <Text style={{ flex: 1 }}>{r.label}</Text>
                     </Pressable>
                   );
                 })}
@@ -234,11 +253,14 @@ function SafetySheet({
                 multiline
                 accessibilityLabel="Note for the organizers"
                 style={{
-                  backgroundColor: colors.background,
-                  borderRadius: Radius.md,
-                  padding: Spacing.sm,
+                  backgroundColor: colors.surface,
+                  borderWidth: HAIRLINE,
+                  borderColor: colors.border,
+                  borderRadius: Radius.button,
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
                   minHeight: 72,
-                  fontSize: 17,
+                  fontSize: 16,
                   color: colors.text,
                   textAlignVertical: 'top',
                 }}
@@ -262,11 +284,11 @@ function SafetySheet({
           ) : null}
 
           {step === 'block' ? (
-            <View style={{ paddingHorizontal: Spacing.md, gap: Spacing.sm }}>
-              <Text variant="heading" accessibilityRole="header">
+            <View style={{ paddingHorizontal: 20, paddingTop: Spacing.sm, gap: Spacing.sm }}>
+              <Text variant="title3" accessibilityRole="header">
                 {isBlocked ? `Unblock ${who}?` : `Block ${who}?`}
               </Text>
-              <Text variant="subhead" tone="secondary">
+              <Text variant="callout" tone="secondary">
                 {isBlocked
                   ? 'Their posts, replies and messages will show again, and you can message each other.'
                   : "Their posts, replies and messages will be hidden from you, and neither of you can message the other. They aren't told."}
@@ -289,11 +311,11 @@ function SafetySheet({
           ) : null}
 
           {step === 'done' && outcome ? (
-            <View style={{ paddingHorizontal: Spacing.md, gap: Spacing.sm }}>
-              <Text variant="heading" accessibilityRole="header">
+            <View style={{ paddingHorizontal: 20, paddingTop: Spacing.sm, gap: Spacing.sm }}>
+              <Text variant="title3" accessibilityRole="header">
                 {outcome.title}
               </Text>
-              <Text variant="subhead" tone="secondary">
+              <Text variant="callout" tone="secondary">
                 {outcome.body}
               </Text>
               <Pressable

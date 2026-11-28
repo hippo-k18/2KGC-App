@@ -3,13 +3,12 @@ import { useRouter } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { Chevron } from '@/components/icon';
-import { ListRow } from '@/components/list-row';
+import { ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Radius, Spacing } from '@/constants/theme';
 import { kindLabel, linkHost, openable, useDocuments } from '@/lib/data/documents';
 import { readable, usePages } from '@/lib/data/pages';
 
@@ -88,8 +87,8 @@ export default function DocumentsScreen() {
     <>
       <PushedHeader backTitle="Home" backHref="/home" />
 
-      <Screen grouped>
-        <View style={{ gap: Spacing.xs }}>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
           <Text variant="title" accessibilityRole="header">
             Documents
           </Text>
@@ -111,17 +110,15 @@ export default function DocumentsScreen() {
           there as an empty heading.
         */}
         {pageRows.length ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              EVENT INFORMATION
-            </Text>
-            <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+          <View>
+            <SectionHeader>Event information</SectionHeader>
+            <View style={{ paddingHorizontal: Layout.cardGutter }}>
               {pageRows.map((p, i, arr) => (
                 <ListRow
                   key={p.id}
                   title={p.title}
                   subtitle={p.summary}
-                  trailing={<Chevron />}
+                  chevron
                   first={i === 0}
                   last={i === arr.length - 1}
                   onPress={() =>
@@ -134,13 +131,17 @@ export default function DocumentsScreen() {
         ) : null}
 
         {pageRows.length && rows.length ? (
-          <Text variant="label" tone="secondary">
-            HANDOUTS
-          </Text>
+          <SectionHeader>Handouts</SectionHeader>
         ) : null}
 
         {rows.length ? (
-          <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+          <View
+            style={{
+              paddingHorizontal: Layout.cardGutter,
+              // Under a "Handouts" heading the heading carries the space; on
+              // its own the card sits a little below the title block.
+              paddingTop: pageRows.length ? 0 : 18,
+            }}>
             {rows.map((d, i, arr) => (
               <ListRow
                 key={d.id}
@@ -152,8 +153,8 @@ export default function DocumentsScreen() {
                 // a screen reader user learns where the row is about to send
                 // them. The kind joins it when it says something: "PDF" is
                 // worth 40pt of row, "Link" is not.
-                meta={[kindLabel(d.kind), linkHost(d.url)].filter(Boolean).join(' · ')}
-                trailing={<Chevron />}
+                meta={[kindLabel(d.kind), linkHost(d.url)].filter(Boolean).join(', ')}
+                chevron
                 first={i === 0}
                 last={i === arr.length - 1}
                 // `openURL` rejects on an address the platform cannot handle.

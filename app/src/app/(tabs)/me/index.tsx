@@ -1,18 +1,18 @@
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
 
+import { DECORATIVE } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
-import { ListRow, SectionHeader } from '@/components/list-row';
-import { Chevron, Icon } from '@/components/icon';
-import { ScreenHeader } from '@/components/screen-header';
+import { ICON_TILE, IconTile, ListRow, SectionHeader } from '@/components/list-row';
+import { Icon } from '@/components/icon';
+import { TabHeader } from '@/components/tab-header';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Brand, HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useBadge } from '@/lib/data/badge';
 import { useEventSettings } from '@/lib/data/event-settings';
@@ -34,7 +34,6 @@ import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
  */
 export default function MeScreen() {
   const colors = useTheme();
-  const insets = useSafeAreaInsets();
   const { event, branding } = useEventSettings();
   const router = useRouter();
   const { user, profile, profileError, retryProfile } = useAuth();
@@ -126,40 +125,28 @@ export default function MeScreen() {
     }
   }
 
+  const switchColors = {
+    trackColor: { true: colors.accent, false: colors.fill },
+    ios_backgroundColor: colors.fill,
+  };
+
   return (
-    // The status bar's height comes off the top of the screen, not the top of
-    // the scroll content: this tab draws its own title with no header behind
-    // it, so without the inset "Me" sat under the clock (T442), and with the
-    // inset on the content instead, everything scrolled up under the clock.
-    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
-      {/* `automatic` lets iOS add the tab bar's height at the bottom. Without
-          it the last row (Terms) ended under the floating tab bar. */}
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <TabHeader title="Me" />
+      {/*
+        Automatic insets: without them Terms, the last row, sat under the iOS
+        tab bar (T456).
+      */}
       <ScrollView
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: Spacing.xxl }}>
-        <ScreenHeader title="Me" />
-
-        {/*
-          Everything below this line is a claim about the account, and with no
-          profile every one of them is a default pretending to be a setting: the
-          card reads "Your profile" with no name, "My schedule" reads "0
-          sessions", and both privacy switches read off — so the app tells an
-          attendee they are hidden from the directory when it was simply never
-          allowed to look.
-
-          `users/{uid}` is readable by its owner whether or not they are
-          registered (`firestore.rules`), so on a stale token the *read* succeeds
-          and returns nothing while the first-sign-in *create* is denied. Both
-          arrive here as `profileError` — see `AuthProvider` — because from this
-          screen they are the same failure.
-        */}
         {failure ? (
-          <View style={{ paddingTop: Spacing.md }}>
+          <View style={{ paddingTop: Spacing.sm }}>
             <DataErrorBanner {...failure} />
           </View>
         ) : null}
 
-        <View style={{ paddingHorizontal: Spacing.md }}>
+        <View style={{ paddingHorizontal: Layout.cardGutter }}>
           {savedNotice ? (
             <View
               accessibilityLiveRegion="polite"
@@ -167,148 +154,115 @@ export default function MeScreen() {
                 flexDirection: 'row',
                 alignItems: 'center',
                 gap: Spacing.sm,
-                backgroundColor: colors.tintSoft,
+                backgroundColor: colors.accentSoft,
                 borderRadius: Radius.lg,
                 paddingHorizontal: Spacing.md,
                 paddingVertical: Spacing.sm,
-                marginTop: Spacing.md,
+                marginTop: Spacing.sm,
               }}>
               <Icon name="checkmark.circle.fill" size={18} color={colors.tint} />
-              {/* `flex: 1` and a shrinkable text column, so the sentence wraps
-                  inside the banner rather than widening the card past the
-                  gutter at 320pt or at accessibility text sizes. */}
-              <Text variant="subhead" tone="tint" style={{ flex: 1 }}>
+              <Text variant="callout" tone="tint" style={{ flex: 1 }}>
                 Profile saved
               </Text>
             </View>
           ) : null}
 
-          <Pressable
-            onPress={() => router.push('/me/profile')}
-            accessibilityRole="button"
-            accessibilityLabel="Edit your profile"
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: Spacing.md,
-              backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-              borderRadius: Radius.lg,
-              padding: Spacing.md,
-              marginTop: Spacing.md,
-            })}>
-            <Avatar name={profile?.name ?? 'You'} photoURL={profile?.photoURL} size={64} />
-            <View style={{ flex: 1, gap: Spacing.xs }}>
-              <Text variant="title3">{profile?.name ?? 'Your profile'}</Text>
-              {profile?.title || profile?.company ? (
-                <Text tone="secondary" numberOfLines={2}>
-                  {[profile?.title, profile?.company].filter(Boolean).join(' · ')}
-                </Text>
-              ) : null}
-              {profile?.roles?.includes('organizer') ? (
-                <Text variant="caption" tone="tint">
-                  ORGANIZER
-                </Text>
-              ) : null}
-              {badge?.category ? (
-                <Text variant="caption" tone="tint">
-                  {badge.category.toUpperCase()}
-                </Text>
-              ) : null}
-            </View>
-            <Chevron />
-          </Pressable>
+          <ProfileCard
+            name={profile?.name ?? 'Your profile'}
+            photoURL={profile?.photoURL}
+            role={[profile?.title, profile?.company].filter(Boolean).join(', ')}
+            tags={[
+              profile?.roles?.includes('organizer') ? 'Organizer' : null,
+              badge?.category ?? null,
+            ]}
+            onEdit={() => router.push('/me/profile')}
+            onBadge={() => router.push('/me/badge')}
+          />
+        </View>
 
-          <SectionHeader>My conference</SectionHeader>
-          <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
-            {/*
-              First row in the section, above the schedule, because it is the one
-              thing on this tab an attendee opens while standing in a queue with
-              somebody waiting. Everything else here can be found at leisure.
-            */}
+        <SectionHeader>My conference</SectionHeader>
+        <View style={{ paddingHorizontal: Layout.cardGutter }}>
+          <ListRow
+            leading={<IconTile icon="calendar" />}
+            leadingSize={ICON_TILE}
+            title="My schedule"
+            value={`${saved.size} ${saved.size === 1 ? 'session' : 'sessions'}`}
+            onPress={() => router.push('/me/schedule')}
+            chevron
+            first
+          />
+          {messagingEnabled ? (
             <ListRow
-              title="My badge"
-              subtitle="Your check-in QR code"
-              onPress={() => router.push('/me/badge')}
-              trailing={<Chevron />}
-              first
+              leading={<IconTile icon="bubble.left" />}
+              leadingSize={ICON_TILE}
+              title="Messages"
+              value={unread ? `${unread} unread` : undefined}
+              onPress={() => router.push({ pathname: '/messages', params: { from: 'me' } })}
+              chevron
             />
-            <ListRow
-              title="My schedule"
-              meta={`${saved.size} ${saved.size === 1 ? 'session' : 'sessions'}`}
-              onPress={() => router.push('/me/schedule')}
-              trailing={<Chevron />}
-            />
-            {messagingEnabled ? (
-              <ListRow
-                title="Messages"
-                meta={unread ? `${unread} unread` : undefined}
-                onPress={() => router.push({ pathname: '/messages', params: { from: 'me' } })}
-                trailing={<Chevron />}
+          ) : null}
+          <ListRow
+            leading={<IconTile icon="mappin" />}
+            leadingSize={ICON_TILE}
+            title="Venue"
+            value={event.venue}
+            last
+          />
+        </View>
+
+        <SectionHeader>Privacy</SectionHeader>
+        <View style={{ paddingHorizontal: Layout.cardGutter }}>
+          <ListRow
+            title="Show me in the directory"
+            subtitle="Other attendees can find your profile"
+            first
+            last={!messagingEnabled}
+            trailing={
+              <Switch
+                value={profile?.visibleInDirectory ?? false}
+                disabled={saving}
+                onValueChange={(v) => setFlag('visibleInDirectory', v)}
+                accessibilityLabel="Show me in the attendee directory"
+                {...switchColors}
               />
-            ) : null}
-            <ListRow title="Venue" subtitle={event.venue} last />
-          </View>
-
-          <SectionHeader>Privacy</SectionHeader>
-          <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+            }
+          />
+          {/*
+            Hidden, not disabled, while the organizers have messaging off for
+            the whole event: a personal switch over something nobody can do is
+            a control with no effect either way.
+          */}
+          {messagingEnabled ? (
             <ListRow
-              title="Show me in the directory"
-              subtitle="Other attendees can find your profile"
-              first
-              // The only row in the group when the messaging switch below is
-              // hidden, and a group whose last row still draws a separator
-              // reads as one with something missing.
-              last={!messagingEnabled}
+              title="Allow direct messages"
+              // True on its own: turning it off records the preference and
+              // stops the dashboard's broadcasts; nothing stops another
+              // attendee writing to you, because there is no rule on `threads`
+              // that would.
+              subtitle="Does not block other attendees yet"
+              last
               trailing={
                 <Switch
-                  value={profile?.visibleInDirectory ?? false}
+                  value={profile?.messagingEnabled ?? false}
                   disabled={saving}
-                  onValueChange={(v) => setFlag('visibleInDirectory', v)}
-                  accessibilityLabel="Show me in the attendee directory"
+                  onValueChange={(v) => setFlag('messagingEnabled', v)}
+                  accessibilityLabel="Allow direct messages"
+                  {...switchColors}
                 />
               }
             />
-            {/*
-              Hidden, not disabled, while the organizers have messaging off for
-              the whole event: a personal switch over something nobody can do is
-              a control with no effect either way, and a greyed one still reads
-              as a setting somebody has chosen.
-            */}
-            {messagingEnabled ? (
-              <ListRow
-                title="Allow direct messages"
-                // Says what the switch does, not where to read about it. Turning
-                // it off records the preference on the profile and stops the
-                // dashboard's broadcasts reaching you; nothing stops another
-                // attendee writing to you, because that would take a rule on
-                // `threads` and there is none. The paragraph under the section
-                // says the same thing at length — this line has to be true on its
-                // own, because a subtitle reading "see note below" is a pointer
-                // rather than an answer and the switch is thrown from here.
-                subtitle="Does not block other attendees yet"
-                last
-                trailing={
-                  <Switch
-                    value={profile?.messagingEnabled ?? false}
-                    disabled={saving}
-                    onValueChange={(v) => setFlag('messagingEnabled', v)}
-                    accessibilityLabel="Allow direct messages"
-                  />
-                }
-              />
-            ) : null}
-          </View>
+          ) : null}
           {error ? (
             <Text
               tone="danger"
-              variant="caption"
+              variant="subhead"
               accessibilityLiveRegion="polite"
               style={{ paddingHorizontal: Spacing.xs, paddingTop: Spacing.sm }}>
               {error}
             </Text>
           ) : null}
           <Text
-            variant="caption"
+            variant="subhead"
             tone="tertiary"
             style={{ paddingHorizontal: Spacing.xs, paddingTop: Spacing.sm }}>
             Turning off directory visibility removes your profile from the attendee list.
@@ -321,39 +275,138 @@ export default function MeScreen() {
               <>{'\n\n'}The organizers have turned messaging off for this event.</>
             )}
           </Text>
+        </View>
 
-          <SectionHeader>Account</SectionHeader>
-          <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
-            <ListRow title={user?.email ?? 'Signed in'} first />
-            <ListRow title="Sign out" onPress={() => logout()} />
-            <ListRow title="Delete account" destructive last onPress={() => router.push('/me/delete-account')} />
-          </View>
+        <SectionHeader>Account</SectionHeader>
+        <View style={{ paddingHorizontal: Layout.cardGutter }}>
+          <ListRow title="Email" value={user?.email ?? 'Signed in'} first />
+          <ListRow title="Sign out" accent onPress={() => logout()} />
+          <ListRow
+            title="Delete account"
+            destructive
+            last
+            onPress={() => router.push('/me/delete-account')}
+          />
+        </View>
 
-          {/* The privacy policy and terms on the website, and who to write to (T212). */}
-          <SectionHeader>Help</SectionHeader>
-          <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
-            <ListRow
-              title="Contact us"
-              subtitle={contactAddress(branding.supportEmail)}
-              first
-              onPress={() => void Linking.openURL(`mailto:${contactAddress(branding.supportEmail)}`)}
-              trailing={<Chevron />}
-            />
-            <ListRow
-              title="Privacy policy"
-              onPress={() => void Linking.openURL(PRIVACY_URL)}
-              trailing={<Chevron />}
-            />
-            <ListRow
-              title="Terms"
-              last
-              onPress={() => void Linking.openURL(TERMS_URL)}
-              trailing={<Chevron />}
-            />
-          </View>
+        {/* Required by both stores: a way to reach the organizers, and the policies. */}
+        <SectionHeader>Help</SectionHeader>
+        <View style={{ paddingHorizontal: Layout.cardGutter }}>
+          <ListRow
+            title="Contact us"
+            subtitle={contactAddress(branding.supportEmail)}
+            first
+            onPress={() => void Linking.openURL(`mailto:${contactAddress(branding.supportEmail)}`)}
+            chevron
+          />
+          <ListRow
+            title="Privacy policy"
+            onPress={() => void Linking.openURL(PRIVACY_URL)}
+            chevron
+          />
+          <ListRow title="Terms" last onPress={() => void Linking.openURL(TERMS_URL)} chevron />
         </View>
       </ScrollView>
     </View>
   );
 }
 
+/**
+ * The profile card at the top of Me: avatar, name, role, any badge label, an
+ * Edit link, then the full-width navy "Show my badge" row with a white QR tile.
+ */
+function ProfileCard({
+  name,
+  photoURL,
+  role,
+  tags,
+  onEdit,
+  onBadge,
+}: {
+  name: string;
+  photoURL?: string;
+  role: string;
+  tags: (string | null)[];
+  onEdit: () => void;
+  onBadge: () => void;
+}) {
+  const colors = useTheme();
+  const labels = tags.filter(Boolean) as string[];
+  return (
+    <View
+      style={{
+        marginTop: Spacing.sm,
+        padding: Spacing.md,
+        gap: Spacing.md,
+        borderRadius: Radius.xl,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
+        backgroundColor: colors.surface,
+      }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
+        <Avatar name={name} photoURL={photoURL} size={60} self />
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text variant="title3" style={{ fontSize: 19 }}>
+            {name}
+          </Text>
+          {role ? (
+            <Text variant="callout" tone="secondary" style={{ fontSize: 14 }}>
+              {role}
+            </Text>
+          ) : null}
+          {labels.length ? (
+            <Text variant="label" tone="tint">
+              {labels.join(', ')}
+            </Text>
+          ) : null}
+        </View>
+        <Pressable
+          onPress={onEdit}
+          accessibilityRole="button"
+          accessibilityLabel="Edit your profile"
+          hitSlop={12}
+          style={({ pressed }) => ({ opacity: pressed ? 0.5 : 1, paddingVertical: 4 })}>
+          <Text variant="callout" tone="tint" style={{ fontWeight: '500' }}>
+            Edit
+          </Text>
+        </Pressable>
+      </View>
+      <Pressable
+        onPress={onBadge}
+        accessibilityRole="button"
+        accessibilityLabel="Show my badge"
+        accessibilityHint="Opens your check-in QR code"
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 14,
+          padding: 12,
+          borderRadius: Radius.button,
+          backgroundColor: colors.heroCard,
+          opacity: pressed ? 0.85 : 1,
+        })}>
+        <View
+          style={{
+            width: 44,
+            height: 44,
+            borderRadius: 10,
+            backgroundColor: colors.logoPlate,
+            alignItems: 'center',
+            justifyContent: 'center',
+          }}
+          {...DECORATIVE}>
+          <Icon name="qrcode" size={30} weight="regular" color={Brand.navy} />
+        </View>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="heading" style={{ color: colors.onHero }}>
+            Show my badge
+          </Text>
+          <Text variant="subhead" style={{ color: colors.heroMuted }}>
+            Scan at the registration desk to check in
+          </Text>
+        </View>
+        <Icon name="chevron.right" size={14} color={colors.heroMuted} />
+      </Pressable>
+    </View>
+  );
+}

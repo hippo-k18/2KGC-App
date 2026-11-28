@@ -16,11 +16,13 @@ import {
 import { webSlop } from '@/components/a11y';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
+import { Icon } from '@/components/icon';
+import { groupEdge } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { SafetyMenu } from '@/components/safety-sheet';
 import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
@@ -50,6 +52,9 @@ type Post = WithId<CommunityPostDoc>;
  * on its own, and 22 + 8 + 8 is 38.
  */
 const REACTION_SLOP = { top: 11, bottom: 11, left: 11, right: 11 };
+
+/** The round reply field and send button, as on a message thread. */
+const COMPOSER_HEIGHT = 40;
 
 /** A thread: the post, its replies, and a composer pinned to the keyboard. */
 export default function PostScreen() {
@@ -116,7 +121,7 @@ export default function PostScreen() {
         : authorId === DELETED_USER_ID
           ? DELETED_USER_NAME
           : (names.get(authorId ?? '') ?? 'Attendee');
-    return `${who} · ${relative(at)}`;
+    return `${who}, ${relative(at)}`;
   };
   const reacted = useMyReactions(user?.uid, id ? [id] : []);
   // `post.reactionCount` is trigger-owned and nothing has ever incremented it,
@@ -158,6 +163,8 @@ export default function PostScreen() {
               style={{
                 backgroundColor: colors.surface,
                 borderRadius: Radius.lg,
+                borderWidth: HAIRLINE,
+                borderColor: colors.hairline,
                 padding: Spacing.md,
                 gap: Spacing.sm,
               }}>
@@ -166,7 +173,7 @@ export default function PostScreen() {
               <SkeletonText lines={3} />
             </View>
             <SkeletonBlock width="25%" height={12} />
-            <SkeletonBlock height={64} radius={Radius.md} />
+            <SkeletonBlock height={64} radius={Radius.lg} />
           </SkeletonScreen>
         </View>
       </>
@@ -198,16 +205,22 @@ export default function PostScreen() {
         keyboardVerticalOffset={90}>
         <ScrollView
           contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md }}>
+          contentContainerStyle={{
+            paddingHorizontal: Layout.cardGutter,
+            paddingTop: Spacing.sm,
+            paddingBottom: Spacing.lg,
+          }}>
           <View
             style={{
               backgroundColor: colors.surface,
               borderRadius: Radius.lg,
+              borderWidth: HAIRLINE,
+              borderColor: colors.hairline,
               padding: Spacing.md,
               gap: Spacing.sm,
             }}>
-            <Text variant="label" tone="tint">
-              {categoryLabel(post.category).toUpperCase()}
+            <Text variant="label" tone="teal">
+              {categoryLabel(post.category)}
             </Text>
 
             {editing ? (
@@ -215,18 +228,40 @@ export default function PostScreen() {
                 <TextInput
                   value={editTitle}
                   onChangeText={setEditTitle}
-                  style={{ fontSize: 20, fontWeight: '600', color: colors.text }}
+                  style={{
+                    fontSize: 20,
+                    fontWeight: '600',
+                    color: colors.text,
+                    borderWidth: HAIRLINE,
+                    borderColor: colors.border,
+                    borderRadius: Radius.button,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                  }}
                   accessibilityLabel="Edit title"
                 />
                 <TextInput
                   value={editBody}
                   onChangeText={setEditBody}
                   multiline
-                  style={{ fontSize: 17, color: colors.text, minHeight: 90, textAlignVertical: 'top' }}
+                  style={{
+                    fontSize: 16,
+                    color: colors.text,
+                    minHeight: 90,
+                    textAlignVertical: 'top',
+                    borderWidth: HAIRLINE,
+                    borderColor: colors.border,
+                    borderRadius: Radius.button,
+                    paddingHorizontal: 12,
+                    paddingVertical: 10,
+                  }}
                   accessibilityLabel="Edit body"
                 />
                 <View style={{ flexDirection: 'row', gap: Spacing.md }}>
-                  <Pressable onPress={() => setEditing(false)} accessibilityRole="button">
+                  <Pressable
+                    onPress={() => setEditing(false)}
+                    accessibilityRole="button"
+                    style={{ minHeight: HIT_TARGET, justifyContent: 'center' }}>
                     <Text tone="secondary">Cancel</Text>
                   </Pressable>
                   <Pressable
@@ -239,18 +274,23 @@ export default function PostScreen() {
                       await editPost(post.id, { title: editTitle.trim(), body: editBody.trim() });
                       setEditing(false);
                     }}
-                    accessibilityRole="button">
+                    accessibilityRole="button"
+                    style={{ minHeight: HIT_TARGET, justifyContent: 'center' }}>
                     <Text tone="tint">Save</Text>
                   </Pressable>
                 </View>
               </>
             ) : (
               <>
-                <Text variant="title3">{post.title}</Text>
-                <Text variant="caption" tone="tertiary">
+                <Text variant="title2" accessibilityRole="header">
+                  {post.title}
+                </Text>
+                <Text variant="subhead" tone="tertiary">
                   {byline(post.authorId, post.createdAt)}
                 </Text>
-                <Text>{post.body}</Text>
+                <Text variant="paragraph" tone="body">
+                  {post.body}
+                </Text>
                 {post.editedAt ? (
                   <Text variant="caption" tone="tertiary">
                     Edited
@@ -311,53 +351,73 @@ export default function PostScreen() {
           </View>
 
           {/* The count below is drawn from the loaded page, so a refused read
-              renders a confident "0 REPLIES" over a discussion. */}
+              renders a confident "0 replies" over a discussion. */}
           {repliesError ? (
-            <DataErrorBanner
-              error={repliesError}
-              subject="the replies to this topic"
-              onRetry={retryReplies}
-            />
+            <View style={{ paddingTop: Spacing.md }}>
+              <DataErrorBanner
+                error={repliesError}
+                subject="the replies to this topic"
+                onRetry={retryReplies}
+              />
+            </View>
           ) : (
-            <Text variant="label" tone="secondary">
-              {replies.length} {replies.length === 1 ? 'REPLY' : 'REPLIES'}
+            <Text
+              variant="subhead"
+              tone="secondary"
+              accessibilityRole="header"
+              style={{
+                fontWeight: '600',
+                paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+                paddingTop: 22,
+                paddingBottom: 8,
+              }}>
+              {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
             </Text>
           )}
 
           {/*
-            A heading with nothing under it. "0 REPLIES" over 500pt of empty
+            A heading with nothing under it. "0 replies" over 500pt of empty
             grey said only that the screen had finished loading; it did not say
             that the thread is open and that a reply is the next thing to do.
             Suppressed when the read failed, because the banner above already
             holds the floor.
           */}
           {!repliesError && replies.length === 0 ? (
-            <Text tone="secondary">
+            <Text
+              variant="callout"
+              tone="secondary"
+              style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
               {writesOpen ? 'No replies yet. Be the first.' : 'No replies.'}
             </Text>
           ) : null}
 
-          {replies.map((r) => (
+          {/* Replies share one grouped card, separated by inset hairlines. */}
+          {replies.map((r, i) => (
             <View
               key={r.id}
-              style={{
-                backgroundColor: colors.surface,
-                borderRadius: Radius.md,
-                padding: Spacing.md,
-                gap: 4,
-              }}>
-              <Text>{r.body}</Text>
-              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                <Text variant="caption" tone="tertiary" style={{ flex: 1 }}>
-                  {byline(r.authorId, r.createdAt)}
-                </Text>
-                <SafetyMenu
-                  target={{ type: 'reply', postId: post.id, replyId: r.id }}
-                  authorId={blockable(r.authorId)}
-                  authorName={names.get(r.authorId)}
-                  subject="this reply"
-                />
+              style={[
+                { backgroundColor: colors.surface },
+                groupEdge(colors.hairline, i === 0, i === replies.length - 1),
+              ]}>
+              <View style={{ paddingHorizontal: Spacing.md, paddingTop: 12, paddingBottom: 4, gap: 4 }}>
+                <Text variant="callout">{r.body}</Text>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Text variant="subhead" tone="tertiary" style={{ flex: 1 }}>
+                    {byline(r.authorId, r.createdAt)}
+                  </Text>
+                  <SafetyMenu
+                    target={{ type: 'reply', postId: post.id, replyId: r.id }}
+                    authorId={blockable(r.authorId)}
+                    authorName={names.get(r.authorId)}
+                    subject="this reply"
+                  />
+                </View>
               </View>
+              {i < replies.length - 1 ? (
+                <View
+                  style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }}
+                />
+              ) : null}
             </View>
           ))}
         </ScrollView>
@@ -380,12 +440,14 @@ export default function PostScreen() {
         <View
           style={{
             flexDirection: 'row',
+            alignItems: 'flex-end',
             gap: Spacing.sm,
-            padding: Spacing.md,
+            paddingHorizontal: 12,
+            paddingTop: 8,
             // Clear of the iOS tab bar, which hid the reply box.
-            paddingBottom: Spacing.md + tabBarInset,
+            paddingBottom: 8 + tabBarInset,
             borderTopWidth: HAIRLINE,
-            borderTopColor: colors.border,
+            borderTopColor: colors.hairline,
             backgroundColor: colors.background,
           }}>
           <TextInput
@@ -396,11 +458,14 @@ export default function PostScreen() {
             accessibilityLabel="Write a reply"
             style={{
               flex: 1,
+              minHeight: COMPOSER_HEIGHT,
               backgroundColor: colors.surface,
-              borderRadius: Radius.pill,
-              paddingHorizontal: 14,
-              height: HIT_TARGET,
-              fontSize: 17,
+              borderWidth: HAIRLINE,
+              borderColor: colors.border,
+              borderRadius: COMPOSER_HEIGHT / 2,
+              paddingHorizontal: 16,
+              paddingVertical: 9,
+              fontSize: 16,
               color: colors.text,
             }}
           />
@@ -421,15 +486,18 @@ export default function PostScreen() {
             }}
             accessibilityRole="button"
             accessibilityLabel="Send reply"
+            accessibilityState={{ disabled: !draft.trim() || !user }}
+            hitSlop={(HIT_TARGET - COMPOSER_HEIGHT) / 2}
             style={{
+              width: COMPOSER_HEIGHT,
+              height: COMPOSER_HEIGHT,
+              borderRadius: COMPOSER_HEIGHT / 2,
               justifyContent: 'center',
               alignItems: 'center',
-              minWidth: HIT_TARGET,
+              backgroundColor: colors.accent,
               opacity: draft.trim() ? 1 : 0.4,
             }}>
-            <Text variant="heading" tone="tint">
-              Send
-            </Text>
+            <Icon name="arrow.up" size={20} weight="semibold" color={colors.onAccent} />
           </Pressable>
         </View>
         ) : (
@@ -438,7 +506,7 @@ export default function PostScreen() {
               padding: Spacing.md,
               paddingBottom: Spacing.md + tabBarInset,
               borderTopWidth: HAIRLINE,
-              borderTopColor: colors.border,
+              borderTopColor: colors.hairline,
               backgroundColor: colors.background,
             }}>
             <Text variant="subhead" tone="secondary">

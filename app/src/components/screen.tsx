@@ -11,7 +11,7 @@ interface ScreenProps {
    * own FlatList, which must not be nested inside a scroll view.
    */
   scroll?: boolean;
-  /** Use the grey grouped-list background instead of the plain one. */
+  /** No longer changes anything: every screen sits on `background`. Kept for callers. */
   grouped?: boolean;
   /** Horizontal gutter. Set false for edge-to-edge lists. */
   padded?: boolean;
@@ -47,7 +47,7 @@ export function Screen({
   persistTaps = false,
 }: ScreenProps) {
   const colors = useTheme();
-  const background = grouped ? colors.groupedBackground : colors.background;
+  const background = colors.background;
   const inner: ViewStyle = {
     padding: padded ? Spacing.md : 0,
     gap: Spacing.md,

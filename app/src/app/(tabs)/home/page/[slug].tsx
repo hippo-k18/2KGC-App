@@ -1,3 +1,4 @@
+import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
@@ -7,7 +8,7 @@ import { RichText } from '@/components/rich-text';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Radius, Spacing } from '@/constants/theme';
 import { readable, usePages } from '@/lib/data/pages';
 
 /**
@@ -77,16 +78,20 @@ export default function ContentPageScreen() {
   return (
     <>
       <PushedHeader backTitle="Documents" backHref="/home/documents" />
-      <Screen grouped contentStyle={{ gap: Spacing.lg }}>
-        <Text variant="title" accessibilityRole="header">
-          {page.title}
-        </Text>
-        {page.summary ? (
-          <Text variant="subhead" tone="secondary">
-            {page.summary}
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
+          <Text variant="title" accessibilityRole="header">
+            {page.title}
           </Text>
-        ) : null}
-        <RichText body={page.body} />
+          {page.summary ? (
+            <Text variant="subhead" tone="secondary">
+              {page.summary}
+            </Text>
+          ) : null}
+        </View>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 18 }}>
+          <RichText body={page.body} />
+        </View>
       </Screen>
     </>
   );

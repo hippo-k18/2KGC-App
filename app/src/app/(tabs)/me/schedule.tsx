@@ -4,11 +4,11 @@ import { useRouter } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { ListRow } from '@/components/list-row';
+import { groupEdge, ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { SessionCard } from '@/components/session-card';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { placementWhen, useMyGatherings } from '@/lib/data/gatherings';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
@@ -16,21 +16,67 @@ import { useSessionSeat } from '@/lib/data/session-seats';
 import { formatDayTab, useSessions, type Session } from '@/lib/data/sessions';
 
 /**
- * Where the attendee stands on a capped session: seated, or still waiting. A
- * component of its own so each row holds its own listener, and a session with
- * no cap holds none. Only a handful of saved sessions are ever capped.
+ * One saved session, with the notes that hang off it: where the attendee
+ * stands on a capped session (seated, or still waiting) and a clash warning.
+ * A component of its own so each row holds its own seat listener, and a
+ * session with no cap holds none. Only a handful of saved sessions are ever
+ * capped.
+ *
+ * The notes are a sub-row of the same grouped card, so the session's own
+ * bottom edge moves down to them when there are any.
  */
-function SeatNote({ session }: { session: Session }) {
+function ScheduleItem({
+  session,
+  saved,
+  clash,
+  first,
+  last,
+  onPress,
+}: {
+  session: Session;
+  saved: boolean;
+  clash: boolean;
+  first: boolean;
+  last: boolean;
+  onPress: () => void;
+}) {
   const colors = useTheme();
   const seat = useSessionSeat(session);
-  if (!seat.gated || !seat.ready) return null;
-  const line =
-    seat.ticketLine ?? seat.mySeatLine ?? 'No seat reserved. Open the session to reserve one.';
+  const seatLine =
+    seat.gated && seat.ready
+      ? (seat.ticketLine ?? seat.mySeatLine ?? 'No seat reserved. Open the session to reserve one.')
+      : null;
+  const hasNotes = Boolean(seatLine) || clash;
   return (
-    <View style={{ backgroundColor: colors.surface, paddingHorizontal: Spacing.md, paddingBottom: 8 }}>
-      <Text variant="caption" tone={seat.mine === 'seated' ? 'secondary' : 'danger'}>
-        {line}
-      </Text>
+    <View>
+      <SessionCard
+        session={session}
+        saved={saved}
+        first={first}
+        last={last && !hasNotes}
+        onPress={onPress}
+      />
+      {hasNotes ? (
+        <View style={[{ backgroundColor: colors.surface }, groupEdge(colors.hairline, false, last)]}>
+          <View style={{ paddingHorizontal: Spacing.md, paddingVertical: 10, gap: 4 }}>
+            {seatLine ? (
+              <Text variant="caption" tone={seat.mine === 'seated' ? 'secondary' : 'danger'}>
+                {seatLine}
+              </Text>
+            ) : null}
+            {clash ? (
+              <Text variant="caption" tone="danger">
+                Overlaps another session you saved
+              </Text>
+            ) : null}
+          </View>
+          {!last ? (
+            <View
+              style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }}
+            />
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }
@@ -108,62 +154,60 @@ export default function MyScheduleScreen() {
           contentInsetAdjustmentBehavior="automatic"
           sections={sections}
           keyExtractor={(s) => s.id}
-          contentContainerStyle={{ flexGrow: 1, padding: Spacing.md, paddingBottom: Spacing.xxl }}
+          contentContainerStyle={{
+            flexGrow: 1,
+            paddingHorizontal: Layout.cardGutter,
+            paddingTop: Spacing.sm,
+            paddingBottom: Spacing.xxl,
+          }}
           ListHeaderComponent={
-            placements.length ? (
-              <View style={{ paddingBottom: Spacing.md }}>
-                <Text
-                  variant="label"
-                  tone="secondary"
-                  style={{ paddingBottom: Spacing.sm, paddingLeft: Spacing.xs }}>
-                  TABLES AND MEETINGS
-                </Text>
-                {placements.map((p, i) => (
-                  <ListRow
-                    key={p.id}
-                    title={p.title}
-                    // The organizer's own words for where and when. Blank when
-                    // they set neither, which is a real state for a table that
-                    // has been agreed before the room grid was.
-                    subtitle={placementWhen(p) || undefined}
-                    // A cancelled table is mirrored rather than dropped: "your
-                    // seat is cancelled" is the one status an attendee most
-                    // needs, and deleting the row would say only that it had
-                    // stopped existing.
-                    meta={p.status === 'cancelled' ? 'Cancelled' : p.host || undefined}
-                    first={i === 0}
-                    last={i === placements.length - 1}
-                  />
-                ))}
-              </View>
-            ) : null
-          }
-          renderSectionHeader={({ section }) => (
-            <Text
-              variant="label"
-              tone="secondary"
-              style={{ paddingBottom: Spacing.sm, paddingTop: Spacing.md, paddingLeft: Spacing.xs }}>
-              {formatDayTab(section.title).toUpperCase()}
-            </Text>
-          )}
-          renderItem={({ item, index, section }) => (
-            <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
-              <SessionCard
-                session={item}
-                saved={isSaved(item.id)}
-                first={index === 0}
-                last={index === section.data.length - 1}
-                onPress={() => router.push({ pathname: '/agenda/[id]', params: { id: item.id } })}
-              />
-              <SeatNote session={item} />
-              {clashes.has(item.id) ? (
-                <View style={{ backgroundColor: colors.surface, paddingHorizontal: Spacing.md, paddingBottom: 8 }}>
-                  <Text variant="caption" tone="danger">
-                    Overlaps another session you saved
-                  </Text>
+            <View>
+              <Text
+                variant="title"
+                accessibilityRole="header"
+                style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+                My schedule
+              </Text>
+              {placements.length ? (
+                <View>
+                  <SectionHeader style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+                    Tables and meetings
+                  </SectionHeader>
+                  {placements.map((p, i) => (
+                    <ListRow
+                      key={p.id}
+                      title={p.title}
+                      // The organizer's own words for where and when. Blank when
+                      // they set neither, which is a real state for a table that
+                      // has been agreed before the room grid was.
+                      subtitle={placementWhen(p) || undefined}
+                      // A cancelled table is mirrored rather than dropped: "your
+                      // seat is cancelled" is the one status an attendee most
+                      // needs, and deleting the row would say only that it had
+                      // stopped existing.
+                      meta={p.status === 'cancelled' ? 'Cancelled' : p.host || undefined}
+                      first={i === 0}
+                      last={i === placements.length - 1}
+                    />
+                  ))}
                 </View>
               ) : null}
             </View>
+          }
+          renderSectionHeader={({ section }) => (
+            <SectionHeader style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+              {formatDayTab(section.title)}
+            </SectionHeader>
+          )}
+          renderItem={({ item, index, section }) => (
+            <ScheduleItem
+              session={item}
+              saved={isSaved(item.id)}
+              clash={clashes.has(item.id)}
+              first={index === 0}
+              last={index === section.data.length - 1}
+              onPress={() => router.push({ pathname: '/agenda/[id]', params: { id: item.id } })}
+            />
           )}
           ListEmptyComponent={
             error ? (

@@ -1,73 +1,80 @@
 import type { ReactNode } from 'react';
-import { Pressable, useWindowDimensions, View } from 'react-native';
+import { Pressable, useWindowDimensions, View, type ViewStyle } from 'react-native';
 
 import { DECORATIVE } from '@/components/a11y';
+import { Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
-import { AVATAR_SIZE, HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 
-/** Gap between the leading slot and the text column, and the row's own rhythm. */
-const GUTTER = Spacing.md - Spacing.xs; // 12
-/** Comfortably clear of the 44pt minimum without looking Material-tall. */
-const ROW_MIN_HEIGHT = HIT_TARGET + Spacing.xs; // 48
+/** Gap between the leading slot and the text column. */
+const GUTTER = 12;
+/** The design's row floor: comfortably clear of the 44pt minimum. */
+const ROW_MIN_HEIGHT = 52;
+/** Side of the icon tile on a settings-style row. */
+export const ICON_TILE = 30;
 /**
- * Font scale past which the two-line cap stops protecting the list and starts
- * censoring it. Same threshold `session-card.tsx` uses to stack its columns, for
- * the same reason: past it the reader is no longer scanning, they are reading.
+ * Font scale past which the two-line cap comes off. Same threshold
+ * `session-card.tsx` uses: past it the reader is no longer scanning, they are
+ * reading, and a truncated room change is a wrong answer.
  */
 const UNCAP_ABOVE = 1.35;
 
 /**
- * A row in an inset grouped list — the iOS Settings pattern.
+ * A row in a grouped card: the redesign's list pattern.
  *
- * `first`/`last` round the outer corners so a run of rows reads as one card,
- * and the separator is inset to the text column rather than running full width.
- * Both are small details that the platform does everywhere and that their
- * absence makes an interface feel foreign.
+ * Rows draw their own share of the card: `first` carries the top edge and
+ * rounded top corners, `last` the bottom, and every row the left and right
+ * hairlines, so a run of rows reads as one white card with a 1pt border and no
+ * wrapper is needed. The separator is inset to the text column.
  *
- * Every line of text allows two lines. It used to allow one, which at the larger
- * Dynamic Type sizes turned "Hello, Alexandra" into "Hello, Alexandr…" and every
- * attendee's affiliation into an ellipsis — the readers most likely to be using
- * large type were the ones getting the least information. Two lines is the right
- * cap at ordinary sizes rather than unlimited: a row still has to be scannable,
- * and an announcement body that ran to nine lines would stop the list working as
- * a list.
+ * Callers set the side margin (16, the card gutter) through `style`, or by
+ * placing rows inside a padded container.
  *
- * Past `UNCAP_ABOVE` the cap comes off entirely. At 2× an announcement body is
- * two lines of about six words and the rest of it is silently gone — the reader
- * has no ellipsis on the last line to tell them so, because the clip happens
- * inside a paragraph. A long row is a nuisance; a truncated notice about a room
- * change is a wrong answer.
- *
- * `subtitle` is a `subhead` and `meta` is one too, not a `caption`. Three sizes
- * inside one row (17 / 15 / 13) is most of what reads as crammed, and the third
- * tier was the one nobody could read. Whova uses two.
+ * Every line allows two lines at ordinary text sizes and is uncapped past
+ * `UNCAP_ABOVE`.
  */
 export function ListRow({
   leading,
+  leadingSize = 44,
   title,
   subtitle,
   meta,
+  value,
   trailing,
+  chevron,
   onPress,
   first,
   last,
   destructive,
+  accent,
+  style,
+  accessibilityLabel,
 }: {
   leading?: ReactNode;
+  /** Width of `leading`, for the separator inset. 44 for an avatar, ICON_TILE for a tile. */
+  leadingSize?: number;
   title: string;
   subtitle?: string;
   meta?: string;
+  /** Trailing text in the tertiary tone: "6 sessions", an email. */
+  value?: string;
   trailing?: ReactNode;
+  /** A disclosure chevron after everything else. */
+  chevron?: boolean;
   onPress?: () => void;
   first?: boolean;
   last?: boolean;
   destructive?: boolean;
+  /** Accent-coloured title: an action row such as Sign out. */
+  accent?: boolean;
+  style?: ViewStyle;
+  accessibilityLabel?: string;
 }) {
   const colors = useTheme();
   const { fontScale } = useWindowDimensions();
-  const inset = leading ? Spacing.md + AVATAR_SIZE + GUTTER : Spacing.md;
   const lines = fontScale > UNCAP_ABOVE ? undefined : 2;
+  const inset = leading ? 14 + leadingSize + GUTTER : 14;
 
   const body = (
     <>
@@ -76,13 +83,18 @@ export function ListRow({
           flexDirection: 'row',
           alignItems: 'center',
           gap: GUTTER,
-          paddingHorizontal: Spacing.md,
-          paddingVertical: GUTTER,
+          paddingLeft: 14,
+          paddingRight: 14,
+          paddingVertical: subtitle || meta ? 12 : 10,
           minHeight: ROW_MIN_HEIGHT,
         }}>
         {leading}
-        <View style={{ flex: 1, gap: Spacing.xs }}>
-          <Text variant="body" tone={destructive ? 'danger' : 'primary'} numberOfLines={lines}>
+        <View style={{ flex: 1, gap: 3 }}>
+          <Text
+            variant="body"
+            tone={destructive ? 'danger' : accent ? 'tint' : 'primary'}
+            numberOfLines={lines}
+            style={subtitle || meta ? { fontWeight: '600', fontSize: 15 } : undefined}>
             {title}
           </Text>
           {subtitle ? (
@@ -96,42 +108,41 @@ export function ListRow({
             </Text>
           ) : null}
         </View>
+        {value ? (
+          <Text
+            variant="callout"
+            tone="tertiary"
+            numberOfLines={lines}
+            style={{ flexShrink: 1, maxWidth: '55%', textAlign: 'right' }}>
+            {value}
+          </Text>
+        ) : null}
         {trailing}
+        {chevron ? <Icon name="chevron.right" size={14} color={colors.chevron} /> : null}
       </View>
-      {/* Inset left to the text column, `Spacing.md` clear of the right edge —
-          the one separator rule this app uses everywhere. */}
       {!last ? (
         <View
-          style={{
-            height: HAIRLINE,
-            backgroundColor: colors.separator,
-            marginLeft: inset,
-            marginRight: Spacing.md,
-          }}
+          style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: inset }}
           {...DECORATIVE}
         />
       ) : null}
     </>
   );
 
-  const shape = {
-    borderTopLeftRadius: first ? Radius.lg : 0,
-    borderTopRightRadius: first ? Radius.lg : 0,
-    borderBottomLeftRadius: last ? Radius.lg : 0,
-    borderBottomRightRadius: last ? Radius.lg : 0,
-  };
+  const shape: ViewStyle = groupEdge(colors.hairline, first, last);
 
   if (!onPress) {
-    return <View style={[{ backgroundColor: colors.surface }, shape]}>{body}</View>;
+    return <View style={[{ backgroundColor: colors.surface }, shape, style]}>{body}</View>;
   }
-
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel}
       style={({ pressed }) => [
         { backgroundColor: pressed ? colors.surfacePressed : colors.surface },
         shape,
+        style,
       ]}>
       {body}
     </Pressable>
@@ -139,23 +150,66 @@ export function ListRow({
 }
 
 /**
- * Uppercase section header above a grouped list.
- *
- * Inset by a full gutter so it aligns with the row *title* rather than floating
- * 4pt off the card edge — the alignment iOS Settings uses, and the reason a
- * grouped list reads as one object instead of a header and an unrelated card.
+ * The border and corners a row contributes to its card. Shared with
+ * `SessionCard`, which draws the same grouped card.
  */
-export function SectionHeader({ children }: { children: string }) {
+export function groupEdge(color: string, first?: boolean, last?: boolean): ViewStyle {
+  return {
+    borderColor: color,
+    borderLeftWidth: HAIRLINE,
+    borderRightWidth: HAIRLINE,
+    borderTopWidth: first ? HAIRLINE : 0,
+    borderBottomWidth: last ? HAIRLINE : 0,
+    borderTopLeftRadius: first ? Radius.lg : 0,
+    borderTopRightRadius: first ? Radius.lg : 0,
+    borderBottomLeftRadius: last ? Radius.lg : 0,
+    borderBottomRightRadius: last ? Radius.lg : 0,
+    overflow: 'hidden',
+  };
+}
+
+/**
+ * The 30pt tile at the start of a settings row: an accent glyph on
+ * `accentTint`.
+ */
+export function IconTile({ icon, size = ICON_TILE }: { icon: IconName; size?: number }) {
+  const colors = useTheme();
+  return (
+    <View
+      style={{
+        width: size,
+        height: size,
+        borderRadius: Radius.sm,
+        backgroundColor: colors.accentTint,
+        alignItems: 'center',
+        justifyContent: 'center',
+      }}
+      {...DECORATIVE}>
+      <Icon name={icon} size={Math.round(size * 0.6)} weight="regular" color={colors.tint} />
+    </View>
+  );
+}
+
+/**
+ * A section label above a grouped card: 13pt semibold, secondary, sentence
+ * case.
+ */
+export function SectionHeader({ children, style }: { children: string; style?: ViewStyle }) {
   return (
     <Text
-      variant="label"
+      variant="subhead"
       tone="secondary"
-      style={{
-        paddingHorizontal: Spacing.md,
-        paddingBottom: Spacing.sm,
-        paddingTop: Spacing.lg,
-      }}>
-      {children.toUpperCase()}
+      accessibilityRole="header"
+      style={[
+        {
+          fontWeight: '600',
+          paddingHorizontal: Layout.titleGutter,
+          paddingBottom: 8,
+          paddingTop: 22,
+        },
+        style,
+      ]}>
+      {children}
     </Text>
   );
 }

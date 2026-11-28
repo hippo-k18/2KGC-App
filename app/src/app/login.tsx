@@ -1,24 +1,26 @@
 import { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Image,
   Keyboard,
   Linking,
   Platform,
   Pressable,
+  ScrollView,
   TextInput,
   View,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Redirect } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 
 import { EVENT } from '@/config/event';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
-import { Screen } from '@/components/screen';
+import { DECORATIVE } from '@/components/a11y';
+import { Button } from '@/components/button';
 import { Text } from '@/components/text';
-import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { useScheme, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import {
   CODE_LENGTH,
@@ -90,8 +92,14 @@ const PREVIEW_DEMO = PREVIEW_DEMO_EMAIL !== '' && PREVIEW_DEMO_PASSWORD !== '';
 /** Once per launch, so signing out of the preview stays signed out. */
 let previewAutoTried = false;
 
+/** The KGC lockup's drawn width; the artwork is 400 by 207. */
+const LOGO_WIDTH = 168;
+const LOGO_HEIGHT = Math.round((LOGO_WIDTH * 207) / 400);
+
 export default function LoginScreen() {
   const colors = useTheme();
+  const scheme = useScheme();
+  const insets = useSafeAreaInsets();
   const { event, branding } = useEventSettings();
   const { user, loading } = useAuth();
   const [email, setEmail] = useState('');
@@ -223,13 +231,17 @@ export default function LoginScreen() {
     }
   }
 
-  // Filled, borderless, 17pt — the iOS form field. A stroked box with a label
-  // floating above it is a web pattern and reads as one.
+  const dark = scheme === 'dark';
+  const page = dark ? colors.background : colors.surface;
+  // The redesign's field: 52 high, radius 14, a 1pt border, on the page's
+  // second tone. Height is a minimum so text never clips at large sizes.
   const field = {
-    backgroundColor: colors.surface,
-    borderRadius: Radius.md,
-    paddingHorizontal: 14,
-    height: 46,
+    backgroundColor: dark ? colors.surface : colors.background,
+    borderWidth: HAIRLINE,
+    borderColor: colors.border,
+    borderRadius: Radius.button,
+    paddingHorizontal: 16,
+    minHeight: 52,
     fontSize: 17,
     color: colors.text,
   };
@@ -242,345 +254,279 @@ export default function LoginScreen() {
     justifyContent: 'center',
   } as const;
 
+  const label = (text: string) => (
+    <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
+      {text}
+    </Text>
+  );
+
   return (
-    <Screen
-      grouped
-      persistTaps
-      contentStyle={{
+    <ScrollView
+      style={{ backgroundColor: page }}
+      keyboardShouldPersistTaps="handled"
+      contentInsetAdjustmentBehavior="never"
+      contentContainerStyle={{
         flexGrow: 1,
-        justifyContent: 'center',
-        gap: Spacing.lg,
-        paddingBottom: Spacing.md + keyboardHeight,
+        paddingTop: insets.top,
+        paddingBottom: insets.bottom + Spacing.md + keyboardHeight,
       }}>
-      {compact ? null : (
-        <View style={{ alignItems: 'center', gap: 6, marginBottom: Spacing.md }}>
-          {/*
-            The square mark rather than the full lockup: the lockup bakes in
-            "The Knowledge Graph Conference" as dark navy artwork, which is
-            invisible on a black background. Setting the wordmark as live text
-            fixes that, and lets it scale with the reader's type size.
-          */}
-          {/* The logo, name and tagline saved on the dashboard, once there are any. */}
-          <Image
-            source={
-              branding.logoUrl ? { uri: branding.logoUrl } : require('@/assets/images/kgc-mark.png')
-            }
-            style={{ width: branding.logoUrl ? 220 : 132, height: 132 }}
-            resizeMode="contain"
-            accessible
-            accessibilityLabel={event.shortName}
-          />
-          <Text variant="title3" style={{ textAlign: 'center' }}>
-            {event.name === EVENT.name ? 'The Knowledge Graph Conference' : event.name}
-          </Text>
-          {branding.tagline ? (
-            <Text variant="subhead" style={{ textAlign: 'center' }}>
-              {branding.tagline}
-            </Text>
-          ) : null}
-          <Text variant="subhead" tone="secondary" style={{ textAlign: 'center' }}>
-            {event.datesLong} · {event.venue}
-          </Text>
-        </View>
-      )}
+      {/* The KGC graph mesh, faint, behind the top of the page. */}
+      <Image
+        source={
+          dark
+            ? require('@/assets/images/signin-mesh-dark.png')
+            : require('@/assets/images/signin-mesh.png')
+        }
+        style={{ position: 'absolute', top: 0, left: 0, right: 0, width: '100%', height: 300 }}
+        resizeMode="cover"
+        {...DECORATIVE}
+      />
 
-      {PREVIEW_DEMO ? (
-        <Pressable
-          onPress={signInPreviewDemo}
-          disabled={busy}
-          accessibilityRole="button"
-          accessibilityLabel="View the demo"
-          style={({ pressed }) => ({
-            backgroundColor: colors.accent,
-            opacity: busy ? 0.5 : pressed ? 0.85 : 1,
-            borderRadius: Radius.md,
-            alignItems: 'center',
-            height: 50,
-            justifyContent: 'center',
-          })}>
-          {busy ? (
-            <ActivityIndicator color={colors.onAccent} />
-          ) : (
-            <Text variant="heading" tone="onAccent">
-              View the demo
-            </Text>
-          )}
-        </Pressable>
-      ) : null}
-
-      {step === 'code' ? (
-        <>
-          <View style={{ gap: 6 }}>
-            <Text variant="heading">Enter your {CODE_LENGTH}-digit code</Text>
+      <View style={{ paddingHorizontal: 28, paddingTop: compact ? 24 : 96, gap: 20 }}>
+        {compact ? null : (
+          <>
             {/*
-              Deliberately not "we've emailed you a code". The request answers
-              the same whether the send succeeded or the address holds no
-              ticket, so this screen cannot know that anything arrived. It says
-              what is true instead.
+              The organizer's own logo when one is saved on App Branding. The
+              lockup is dark ink, so in dark mode it sits on the white logo
+              plate rather than vanishing into the page.
             */}
-            <Text variant="subhead" tone="secondary">
-              A code was requested for {codeFor}. Codes expire after {CODE_TTL_MINUTES} minutes. If
-              one does not arrive, send another.
-            </Text>
-          </View>
-
-          <TextInput
-            value={code}
-            // Digits only, capped at six. The server rejects anything else with
-            // `invalid-argument`, which reads the same as a wrong code.
-            onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, CODE_LENGTH))}
-            style={{ ...field, fontSize: 24, letterSpacing: 8, textAlign: 'center' }}
-            placeholder="······"
-            placeholderTextColor={colors.textTertiary}
-            keyboardType="number-pad"
-            textContentType="oneTimeCode"
-            autoComplete="one-time-code"
-            autoFocus
-            accessibilityLabel={`${CODE_LENGTH}-digit sign-in code`}
-            onSubmitEditing={submitCode}
-            returnKeyType="go"
-          />
-
-          {notice ? (
-            <Text variant="subhead" tone="secondary" accessibilityLiveRegion="polite">
-              {notice}
-            </Text>
-          ) : null}
-          {error ? (
-            <Text tone="danger" accessibilityLiveRegion="polite">
-              {error}
-            </Text>
-          ) : null}
-
-          <Pressable
-            onPress={submitCode}
-            disabled={busy || code.length !== CODE_LENGTH}
-            accessibilityRole="button"
-            accessibilityLabel="Sign in"
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: busy || code.length !== CODE_LENGTH ? 0.5 : pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              alignItems: 'center',
-              height: 50,
-              justifyContent: 'center',
-            })}>
-            {busy ? (
-              <ActivityIndicator color={colors.onAccent} />
-            ) : (
-              <Text variant="heading" tone="onAccent">
-                Sign in
+            <View
+              style={
+                dark
+                  ? { alignSelf: 'flex-start', padding: 10, borderRadius: Radius.md, backgroundColor: colors.logoPlate }
+                  : { alignSelf: 'flex-start' }
+              }>
+              <Image
+                source={
+                  branding.logoUrl ? { uri: branding.logoUrl } : require('@/assets/images/kgc-logo.png')
+                }
+                style={{ width: LOGO_WIDTH, height: LOGO_HEIGHT }}
+                resizeMode="contain"
+                accessible
+                accessibilityLabel={
+                  event.name === EVENT.name ? 'KGC, The Knowledge Graph Conference' : event.name
+                }
+              />
+            </View>
+            <View style={{ gap: 6 }}>
+              <Text variant="title" accessibilityRole="header" style={{ fontSize: 28 }}>
+                Sign in to {event.shortName} {event.year}
               </Text>
-            )}
-          </Pressable>
-
-          <View style={{ alignItems: 'center' }}>
-            <Pressable
-              onPress={() => sendCode(true)}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Send another code"
-              style={textLink}>
-              <Text variant="subhead" tone="tint">
-                Send another code
-              </Text>
-            </Pressable>
-            <Pressable
-              onPress={() => show('email')}
-              disabled={busy}
-              accessibilityRole="button"
-              accessibilityLabel="Use a different email address"
-              style={textLink}>
-              <Text variant="subhead" tone="secondary">
-                Use a different address
-              </Text>
-            </Pressable>
-          </View>
-        </>
-      ) : step === 'password' ? (
-        <>
-          <Text variant="heading">Sign in with a password</Text>
-
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            style={field}
-            placeholder="Email"
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            textContentType="emailAddress"
-            accessibilityLabel="Email address"
-            returnKeyType="next"
-          />
-
-          <TextInput
-            value={password}
-            onChangeText={setPassword}
-            style={field}
-            secureTextEntry
-            placeholder="Password"
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="none"
-            textContentType="password"
-            accessibilityLabel="Password"
-            onSubmitEditing={submit}
-            returnKeyType="go"
-          />
-
-          {error ? (
-            <Text tone="danger" accessibilityLiveRegion="polite">
-              {error}
-            </Text>
-          ) : null}
-
-          <Pressable
-            onPress={submit}
-            disabled={busy || !email || !password}
-            accessibilityRole="button"
-            accessibilityLabel="Sign in"
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: busy || !email || !password ? 0.5 : pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              alignItems: 'center',
-              height: 50,
-              justifyContent: 'center',
-            })}>
-            {busy ? (
-              <ActivityIndicator color={colors.onAccent} />
-            ) : (
-              <Text variant="heading" tone="onAccent">
-                Sign in
-              </Text>
-            )}
-          </Pressable>
-
-          <Pressable
-            onPress={() => show('email')}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Email me a sign-in code instead"
-            style={textLink}>
-            <Text variant="subhead" tone="tint">
-              Email me a code instead
-            </Text>
-          </Pressable>
-        </>
-      ) : (
-        <>
-          <View style={{ gap: 6 }}>
-            <Text variant="heading">Sign in</Text>
-            <Text variant="subhead" tone="secondary">
-              Use the email you bought your ticket with. We will email you a {CODE_LENGTH}-digit
-              code.
-            </Text>
-          </View>
-
-          <TextInput
-            value={email}
-            onChangeText={setEmail}
-            style={field}
-            placeholder="Email"
-            placeholderTextColor={colors.textTertiary}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType="email-address"
-            textContentType="emailAddress"
-            autoComplete="email"
-            accessibilityLabel="Email address"
-            onSubmitEditing={() => {
-              if (emailLooksValid) void sendCode();
-            }}
-            returnKeyType="send"
-          />
-
-          {error ? (
-            <Text tone="danger" accessibilityLiveRegion="polite">
-              {error}
-            </Text>
-          ) : null}
-
-          {/*
-            Enabled on the same regex the server uses, so the button is live for
-            exactly the addresses the endpoint accepts, and for every one of them
-            equally, ticket or not. Anything narrower here would be the
-            enumeration oracle rebuilt on the client.
-          */}
-          <Pressable
-            onPress={() => sendCode()}
-            disabled={busy || !emailLooksValid}
-            accessibilityRole="button"
-            accessibilityLabel="Email me a sign-in code"
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: busy || !emailLooksValid ? 0.5 : pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              alignItems: 'center',
-              height: 50,
-              justifyContent: 'center',
-            })}>
-            {busy ? (
-              <ActivityIndicator color={colors.onAccent} />
-            ) : (
-              <Text variant="heading" tone="onAccent">
-                Email me a sign-in code
-              </Text>
-            )}
-          </Pressable>
-
-          <Pressable
-            onPress={() => show('password')}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Sign in with a password"
-            style={textLink}>
-            <Text variant="subhead" tone="tint">
-              Sign in with a password
-            </Text>
-          </Pressable>
-        </>
-      )}
-
-      {/*
-        The support address saved on the dashboard, or the conference's own
-        when none is set, and the privacy policy and terms (T212). Both stores
-        want these reachable before signing in.
-      */}
-      <Pressable
-        onPress={() => void Linking.openURL(`mailto:${contactAddress(branding.supportEmail)}`)}
-        accessibilityRole="link"
-        accessibilityLabel={`Email ${contactAddress(branding.supportEmail)} for help`}
-        style={textLink}>
-        <Text variant="caption" tone="secondary" style={{ textAlign: 'center' }}>
-          Trouble signing in? Write to{' '}
-          <Text variant="caption" tone="tint">
-            {contactAddress(branding.supportEmail)}
-          </Text>
-        </Text>
-      </Pressable>
-      <View style={{ flexDirection: 'row', justifyContent: 'center', gap: Spacing.lg }}>
-        <Pressable
-          onPress={() => void Linking.openURL(PRIVACY_URL)}
-          accessibilityRole="link"
-          style={textLink}>
-          <Text variant="caption" tone="tint">
-            Privacy policy
-          </Text>
-        </Pressable>
-        <Pressable
-          onPress={() => void Linking.openURL(TERMS_URL)}
-          accessibilityRole="link"
-          style={textLink}>
-          <Text variant="caption" tone="tint">
-            Terms
-          </Text>
-        </Pressable>
+              {branding.tagline ? (
+                <Text variant="callout" tone="secondary">
+                  {branding.tagline}
+                </Text>
+              ) : null}
+              {step === 'email' ? (
+                <Text variant="paragraph" tone="secondary" style={{ lineHeight: 22 }}>
+                  {event.datesLong}, {event.venue}. Use the email on your ticket and we&apos;ll
+                  send you a {CODE_LENGTH}-digit code.
+                </Text>
+              ) : null}
+            </View>
+          </>
+        )}
       </View>
-    </Screen>
+
+      <View style={{ paddingHorizontal: 28, paddingTop: 28, gap: 12 }}>
+        {PREVIEW_DEMO ? (
+          <Button label="View the demo" large busy={busy} onPress={signInPreviewDemo} />
+        ) : null}
+
+        {step === 'code' ? (
+          <>
+            <View style={{ gap: 6 }}>
+              <Text variant="heading" style={{ fontSize: 17 }}>
+                Enter your {CODE_LENGTH}-digit code
+              </Text>
+              {/* Whether this address has a ticket is never confirmed here. */}
+              <Text variant="callout" tone="secondary">
+                A code was requested for {codeFor}. Codes expire after {CODE_TTL_MINUTES} minutes. If
+                one does not arrive, send another.
+              </Text>
+            </View>
+            <TextInput
+              value={code}
+              onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, CODE_LENGTH))}
+              style={{ ...field, fontSize: 24, letterSpacing: 8, textAlign: 'center' }}
+              placeholder="······"
+              placeholderTextColor={colors.textTertiary}
+              keyboardType="number-pad"
+              textContentType="oneTimeCode"
+              autoComplete="one-time-code"
+              autoFocus
+              accessibilityLabel={`${CODE_LENGTH}-digit sign-in code`}
+              onSubmitEditing={submitCode}
+              returnKeyType="go"
+            />
+            {notice ? (
+              <Text variant="callout" tone="secondary" accessibilityLiveRegion="polite">
+                {notice}
+              </Text>
+            ) : null}
+            {error ? (
+              <Text tone="danger" accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
+            <Button
+              label="Sign in"
+              large
+              busy={busy}
+              disabled={code.length !== CODE_LENGTH}
+              onPress={submitCode}
+            />
+            <View style={{ alignItems: 'center' }}>
+              <Button
+                label="Send another code"
+                variant="text"
+                disabled={busy}
+                onPress={() => sendCode(true)}
+              />
+              <Pressable
+                onPress={() => show('email')}
+                disabled={busy}
+                accessibilityRole="button"
+                accessibilityLabel="Use a different email address"
+                style={textLink}>
+                <Text variant="callout" tone="secondary">
+                  Use a different address
+                </Text>
+              </Pressable>
+            </View>
+          </>
+        ) : step === 'password' ? (
+          <>
+            {label('Email')}
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              style={field}
+              placeholder="you@company.com"
+              placeholderTextColor={colors.textTertiary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              accessibilityLabel="Email address"
+              returnKeyType="next"
+            />
+            <TextInput
+              value={password}
+              onChangeText={setPassword}
+              style={field}
+              secureTextEntry
+              placeholder="Password"
+              placeholderTextColor={colors.textTertiary}
+              autoCapitalize="none"
+              textContentType="password"
+              accessibilityLabel="Password"
+              onSubmitEditing={submit}
+              returnKeyType="go"
+            />
+            {error ? (
+              <Text tone="danger" accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
+            <Button
+              label="Sign in"
+              large
+              busy={busy}
+              disabled={!email || !password}
+              onPress={submit}
+              style={{ marginTop: 4 }}
+            />
+            <Button
+              label="Email me a code instead"
+              accessibilityLabel="Email me a sign-in code instead"
+              variant="text"
+              disabled={busy}
+              onPress={() => show('email')}
+            />
+          </>
+        ) : (
+          <>
+            {label('Email')}
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              style={field}
+              placeholder="you@company.com"
+              placeholderTextColor={colors.textTertiary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              textContentType="emailAddress"
+              autoComplete="email"
+              accessibilityLabel="Email address"
+              onSubmitEditing={() => {
+                if (emailLooksValid) void sendCode();
+              }}
+              returnKeyType="send"
+            />
+            {error ? (
+              <Text tone="danger" accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
+            {/* Disabled until the address has an @ and a dot after it. */}
+            <Button
+              label="Email me a code"
+              accessibilityLabel="Email me a sign-in code"
+              large
+              busy={busy}
+              disabled={!emailLooksValid}
+              onPress={() => sendCode()}
+              style={{ marginTop: 4 }}
+            />
+            <Button
+              label="Sign in with a password"
+              variant="text"
+              disabled={busy}
+              onPress={() => show('password')}
+            />
+          </>
+        )}
+      </View>
+
+      {/* Help and the policies, at the foot of the page. */}
+      <View style={{ marginTop: 'auto', paddingTop: Spacing.xl, paddingHorizontal: 28, alignItems: 'center', gap: 2 }}>
+        <Pressable
+          onPress={() => void Linking.openURL(`mailto:${contactAddress(branding.supportEmail)}`)}
+          accessibilityRole="link"
+          accessibilityLabel={`Email ${contactAddress(branding.supportEmail)} for help`}
+          style={textLink}>
+          <Text variant="subhead" tone="tertiary" style={{ textAlign: 'center' }}>
+            Trouble signing in? Write to{' '}
+            <Text variant="subhead" tone="tint">
+              {contactAddress(branding.supportEmail)}
+            </Text>
+          </Text>
+        </Pressable>
+        <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20 }}>
+          <Pressable
+            onPress={() => void Linking.openURL(PRIVACY_URL)}
+            accessibilityRole="link"
+            style={textLink}>
+            <Text variant="subhead" tone="tint">
+              Privacy policy
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => void Linking.openURL(TERMS_URL)}
+            accessibilityRole="link"
+            style={textLink}>
+            <Text variant="subhead" tone="tint">
+              Terms
+            </Text>
+          </Pressable>
+        </View>
+      </View>
+    </ScrollView>
   );
 }
+
 
 /**
  * The on-screen keyboard's height on iOS, 0 while it is hidden and always 0

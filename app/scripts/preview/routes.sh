@@ -18,16 +18,17 @@ QA_SESSION=""; POLL_SESSION=""; THREAD=""
 # Screen name, the link that opens it, and optionally how far to scroll before
 # the shot (scroll, scroll2). Detail screens use the ids above. The People
 # segments open by link, which also checks that ?segment= switches the segment
-# on a People screen that is already mounted.
+# on a People screen that is already mounted. Session Q&A and polls sit behind
+# the session page's tabs, which ?section= selects.
 ROUTES=(
   "home|kgc://home"
   "home-more|kgc://home|scroll"
   "home-grid|kgc://home|scroll2"
   "agenda|kgc://agenda"
   "agenda-session|kgc://agenda/$SESSION"
-  "agenda-session-qa|kgc://agenda/$QA_SESSION"
-  "agenda-session-qa-more|kgc://agenda/$QA_SESSION|scroll"
-  "agenda-session-poll|kgc://agenda/$POLL_SESSION|scroll"
+  "agenda-session-qa|kgc://agenda/$QA_SESSION?section=qa"
+  "agenda-session-qa-more|kgc://agenda/$QA_SESSION?section=qa|scroll"
+  "agenda-session-poll|kgc://agenda/$POLL_SESSION?section=poll"
   "people|kgc://people"
   "people-attendee|kgc://people/$ATTENDEE"
   "people-speakers|kgc://people?segment=speakers"
