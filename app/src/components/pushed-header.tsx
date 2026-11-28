@@ -107,8 +107,9 @@ interface PushedHeaderProps {
  *
  * On iOS and Android the platform's own back button is left in place whenever
  * there is something to pop, so the native chrome and the swipe-back gesture
- * are untouched. The button below is used on web always, and on device only for
- * the deep-link case where the platform would otherwise draw nothing.
+ * are untouched. The button below is used on web always, and on device when
+ * this stack has nothing below the screen: a deep link, or the first screen of
+ * a nested stack, where the platform would otherwise draw nothing.
  */
 export function PushedHeader({
   title = '',
@@ -143,7 +144,11 @@ export function PushedHeader({
         headerBackTitle: backTitle,
         ...HEADER_WEB_INSET,
         headerLeft:
-          Platform.OS === 'web' || !canPop
+          // On device the native button is used only when this stack itself
+          // has something to pop. The first screen of a nested stack (the
+          // Messages inbox) relied on the parent's back target, and iOS 26
+          // draws nothing for it, so the inbox had no way back (T464).
+          Platform.OS === 'web' || !canPopHere
             ? ({ tintColor }) => (
                 <BackButton
                   // Popping the *parent* stack lands somewhere this screen
@@ -155,7 +160,7 @@ export function PushedHeader({
                   pop={canPop}
                   // expo-router 57 types this as a ColorValue; ours are
                   // always plain strings, and `Icon` only takes one.
-                  tintColor={typeof tintColor === 'string' ? tintColor : undefined}
+                  tintColor={typeof tintColor === 'string' ? tintColor : colors.tint}
                 />
               )
             : undefined,

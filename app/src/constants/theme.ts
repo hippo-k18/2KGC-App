@@ -64,6 +64,8 @@ export const Colors = {
     accent: Brand.navy,
     /** Text and glyphs on an `accent` fill. */
     onAccent: '#FFFFFF',
+    /** Secondary text on an `accent` fill: the selected day's weekday. */
+    onAccentMuted: '#C9D6EC',
     /** Accent as foreground: links and tinted text. Same as `accent` in light. */
     tint: Brand.navy,
     /** "Say hi" pill, added-to-agenda check, interest tags, your own avatar. */
@@ -131,6 +133,7 @@ export const Colors = {
     /** Filled buttons flip to light accent with dark text. */
     accent: '#8FB3EE',
     onAccent: '#0D1420',
+    onAccentMuted: '#22324F',
     tint: '#8FB3EE',
     accentSoft: '#22324F',
     accentTint: '#1A2539',

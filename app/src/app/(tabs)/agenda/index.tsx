@@ -354,7 +354,7 @@ function DayPicker({
               })}>
               <Text
                 variant="caption"
-                style={{ color: selected ? colors.heroMuted : colors.textTertiary }}>
+                style={{ color: selected ? colors.onAccentMuted : colors.textTertiary }}>
                 {parts?.weekday ?? ''}
               </Text>
               <Text
