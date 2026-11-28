@@ -464,6 +464,9 @@ export default function PeopleScreen() {
         <FlatList
           ref={listRef}
           data={rows}
+          // The tab bar floats over the screen on iOS 26+, and iOS only insets
+          // the first scroll view it finds, which here is not this one.
+          contentInsetAdjustmentBehavior="automatic"
           keyExtractor={(row) => row.key}
           // `flexGrow`, so searching for nonsense centres "No matches" in the
           // list rather than leaving 286pt of void under it.

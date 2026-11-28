@@ -262,6 +262,9 @@ export default function AgendaScreen() {
         // out — the sticky "8:00 AM" band is the thing that makes a dense
         // programme scannable while you are walking.
         stickySectionHeadersEnabled
+        // The tab bar floats over the screen on iOS 26+, and iOS only insets
+        // the first scroll view it finds, which here is not this one.
+        contentInsetAdjustmentBehavior="automatic"
         // `flexGrow`, so an empty agenda's `EmptyState` centres itself in the
         // list's own height instead of hanging from the top of it.
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}

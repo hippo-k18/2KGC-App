@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WORD_FILTER_MESSAGE, findBlockedWord, type Timestamp } from '@kgc/shared';
 
@@ -144,8 +145,18 @@ type SortId = (typeof SORTS)[number]['id'];
  * this size navigable — "ride share" and "travel" as separate user-invented
  * topics is how these turn into noise by day two.
  */
+/**
+ * Height of the iOS tab bar above the home indicator. iOS lays tab screens out
+ * under the tab bar (the iOS 26+ capsule floats over them), so anything pinned
+ * to the bottom of a screen has to clear it by hand. Scroll views get this from
+ * `contentInsetAdjustmentBehavior`; a plain View has no such thing. Android
+ * lays the screen out above its tab bar already.
+ */
+const IOS_TAB_BAR = 49;
+
 export default function CommunityScreen() {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const router = useRouter();
   const { user, profile } = useAuth();
   const { messagingEnabled, writesOpen } = useAppAccess();
@@ -307,6 +318,9 @@ export default function CommunityScreen() {
       <FlatList
         ref={listRef}
         data={visible}
+        // The tab bar floats over the screen on iOS 26+, and iOS only insets
+        // the first scroll view it finds, which here is not this one.
+        contentInsetAdjustmentBehavior="automatic"
         keyExtractor={(p) => p.id}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.lg }}
         ListHeaderComponent={
@@ -416,6 +430,8 @@ export default function CommunityScreen() {
         <View
           style={{
             padding: Spacing.md,
+            // Without this the button sat behind the iOS tab bar.
+            paddingBottom: Spacing.md + (Platform.OS === 'ios' ? insets.bottom + IOS_TAB_BAR : 0),
             borderTopWidth: HAIRLINE,
             borderTopColor: colors.border,
             backgroundColor: colors.surface,

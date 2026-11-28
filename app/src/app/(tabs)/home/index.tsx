@@ -211,7 +211,11 @@ export default function HomeScreen() {
         }
       />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: Spacing.xxl, gap: SECTION_GAP }}>
+      {/* `automatic` adds the floating tab bar's height on iOS 26+, so the
+          last section is not left under it. */}
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ paddingBottom: Spacing.xxl, gap: SECTION_GAP }}>
         <EventBanner dateRange={formatEventDates(days)} />
 
         {/*
