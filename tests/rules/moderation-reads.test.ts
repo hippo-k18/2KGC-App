@@ -298,6 +298,35 @@ describe('threads: the inbox preview is a real message', () => {
     await assertSucceeds(send(as(A), A, B, `${'y'.repeat(139)}😀😀 and more`));
   });
 
+  // T460 found these refused: a preview cut at 140 code points reached 202
+  // UTF-16 units against the rules' 200, and the batch took the message down
+  // with it. `threadPreview` now cuts at 140 UTF-16 units between whole
+  // characters (T461).
+  const FAMILY = '👨‍👩‍👧‍👦';
+  const FLAG = '🇫🇷';
+  const emojiHeavy: Record<string, string> = {
+    '80 a + 60 emoji': 'a'.repeat(80) + '😀'.repeat(60),
+    '79 a + 61 emoji': 'a'.repeat(79) + '😀'.repeat(61),
+    '101 emoji': '😀'.repeat(101),
+    'Great talk + 64 spaced emoji': 'Great talk! ' + '😀 '.repeat(64),
+    'ZWJ family across the cut': 'a'.repeat(135) + FAMILY + ' and more',
+    'ZWJ families only': FAMILY.repeat(40),
+    'flags across the cut': 'a'.repeat(137) + FLAG + FLAG + ' and more',
+    'flags only': FLAG.repeat(60),
+    '500 emoji': '😀'.repeat(500),
+  };
+  for (const [name, body] of Object.entries(emojiHeavy)) {
+    it(`an emoji-heavy message sends: ${name}`, async () => {
+      expect(previewOf(body).length).toBeLessThanOrEqual(140);
+      await assertSucceeds(send(as(A), A, B, body));
+    });
+  }
+
+  it('a 201-unit preview is still refused by the rules cap', async () => {
+    const body = 'a'.repeat(79) + '😀'.repeat(61);
+    await assertFails(send(as(A), A, B, body, Array.from(body).slice(0, 140).join('')));
+  });
+
   it('the reply goes the other way', async () => {
     await assertSucceeds(send(as(A), A, B, 'Ping'));
     await assertSucceeds(send(as(B), B, A, 'Pong'));

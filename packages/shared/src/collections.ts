@@ -388,14 +388,81 @@ export function threadIdFor(uidA: string, uidB: string) {
   return [uidA, uidB].sort().join("_");
 }
 
+/** How long an inbox preview may be, in UTF-16 units (what JS `length` counts). */
+export const THREAD_PREVIEW_MAX = 140;
+
 /**
- * The inbox preview of a message: its first 140 code points. By code point
- * (`Array.from`) rather than UTF-16 unit so it never ends in half an emoji.
- * `firestore.rules` requires `lastMessage` to be a prefix of the message named
- * by `lastMessageId` (T459), and any prefix cut this way is one.
+ * Whether a code point joins the character before it rather than starting a
+ * new one: combining marks, variation selectors, the emoji skin-tone
+ * modifiers, tag characters (subdivision flags) and the zero-width joiner.
+ * A deliberately small slice of Unicode's grapheme rules, written out so the
+ * phone (Hermes, no `Intl.Segmenter`), the tests and the server cut the same
+ * place. A cluster this misses is still cut on a code-point boundary, which
+ * the rules accept; it only looks odd.
+ */
+function extendsPrevious(cp: number): boolean {
+  return (
+    (cp >= 0x0300 && cp <= 0x036f) ||
+    (cp >= 0x1ab0 && cp <= 0x1aff) ||
+    (cp >= 0x1dc0 && cp <= 0x1dff) ||
+    cp === 0x200d ||
+    (cp >= 0x20d0 && cp <= 0x20ff) ||
+    (cp >= 0xfe00 && cp <= 0xfe0f) ||
+    (cp >= 0xfe20 && cp <= 0xfe2f) ||
+    (cp >= 0x1f3fb && cp <= 0x1f3ff) ||
+    (cp >= 0xe0020 && cp <= 0xe007f) ||
+    (cp >= 0xe0100 && cp <= 0xe01ef)
+  );
+}
+
+const isRegionalIndicator = (cp: number) => cp >= 0x1f1e6 && cp <= 0x1f1ff;
+
+/**
+ * The inbox preview of a message: as much of its start as fits in
+ * `THREAD_PREVIEW_MAX` UTF-16 units, cut only between whole characters.
+ *
+ * UTF-16 units because that is what `size()` counts in `firestore.rules`,
+ * where `previewIsClean()` caps `lastMessage` at 200 (T461). An earlier
+ * version cut 140 *code points*, so 61 emoji made a 202-unit preview, the
+ * thread write failed, and the message batched with it failed too.
+ *
+ * Whole characters because the preview is shown: it never ends in half a
+ * surrogate pair, half a flag, a face without its skin tone, or part of a
+ * ZWJ family. It backs off to the last character that fits whole.
+ *
+ * The rules require `lastMessage` to be a prefix of the message named by
+ * `lastMessageId` (T459). Every cut here is a prefix of `body`.
  */
 export function threadPreview(body: string): string {
-  return Array.from(body).slice(0, 140).join("");
+  if (body.length <= THREAD_PREVIEW_MAX) return body;
+  let lastBoundary = 0; // end of the last whole character that fits
+  let i = 0;
+  let prevCp = -1;
+  let riRun = 0; // regional indicators in the current run, to pair flags
+  while (i < body.length) {
+    const cp = body.codePointAt(i)!;
+    const width = cp > 0xffff ? 2 : 1;
+    const joins =
+      i > 0 &&
+      (extendsPrevious(cp) || prevCp === 0x200d || (isRegionalIndicator(cp) && riRun % 2 === 1));
+    if (!joins) {
+      // A new character starts at `i`, so everything before it is whole.
+      if (i > THREAD_PREVIEW_MAX) break;
+      lastBoundary = i;
+    }
+    riRun = isRegionalIndicator(cp) ? riRun + 1 : 0;
+    prevCp = cp;
+    i += width;
+  }
+  if (lastBoundary > 0) return body.slice(0, lastBoundary);
+  // One character longer than the whole budget (a long ZWJ chain or stacked
+  // marks): fall back to whole code points, which the rules still accept.
+  let out = "";
+  for (const ch of body) {
+    if (out.length + ch.length > THREAD_PREVIEW_MAX) break;
+    out += ch;
+  }
+  return out;
 }
 
 /**
