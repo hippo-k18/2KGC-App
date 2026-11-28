@@ -42,6 +42,10 @@ export const ALIASES: Record<string, string[]> = {
   'tickets/ticket-setup/1-1-create-tickets': [
     'price', 'pricing', 'cost', 'ticket price', 'tiers', 'early bird', 'new ticket',
   ],
+  'tickets/ticket-setup/ticket-add-ons': [
+    'merch', 'merch sales', 'merch sold', 'merchandise', 't-shirt', 't-shirt sizes', 'tshirt', 'socks',
+    'pickup list', 'swag',
+  ],
   'tickets/ticket-setup/1-2-question-forms': [
     'registration questions', 'custom questions', 'dietary', 'accessibility', 'form',
   ],

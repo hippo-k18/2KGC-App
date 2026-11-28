@@ -30,7 +30,8 @@ export const dynamic = 'force-dynamic';
  * Socks and T-shirts are the one kind of add-on sold on their own: priced and
  * switched on here, bought at checkout beside a ticket or later on the
  * website's `/tickets/merch`, and picked up at the conference. The pickup list
- * below is what the merch desk hands over.
+ * below is what the merch desk hands over, and its CSV (T452) is the same
+ * rows from the same function.
  */
 export default async function TicketAddOnsPage() {
   await requireOrganizer();
@@ -104,7 +105,14 @@ export default async function TicketAddOnsPage() {
       </Panel>
 
       <Panel style={{ marginTop: 16 }}>
-        <h2 style={{ fontSize: 15, marginTop: 0 }}>Merch pickup list</h2>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
+          <h2 id="merch-sold" style={{ fontSize: 15, margin: 0 }}>
+            Merch sold (pickup list)
+          </h2>
+          <a href="/export/merch-sold" className="whova-btn-main secondary small" download>
+            Download CSV
+          </a>
+        </div>
         <p className="body-2">
           From {pickup.orders} paid {pickup.orders === 1 ? 'order' : 'orders'}. Refunded and cancelled
           orders are left out. Each order&rsquo;s merch is on{' '}

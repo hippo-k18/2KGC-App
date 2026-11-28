@@ -12,6 +12,8 @@ import { toCsv, type Column } from './csv';
 import { orderStatusLabel } from './order-status-core';
 import { answerColumns, formatAnswer, surveyAnswerRows } from './answer-exports-core';
 import { db } from './firestore';
+import { merchPickup } from './merch';
+import { merchSoldCsv } from './merch-sold-core';
 import { getForm } from './question-forms';
 import { sponsorReports } from './sponsor-report';
 import { dayOfInstant } from './time-core';
@@ -68,7 +70,8 @@ export type ExportKind =
   | 'survey-answers'
   | 'registration-answers'
   | 'sponsor-report'
-  | 'cfp-submissions';
+  | 'cfp-submissions'
+  | 'merch-sold';
 
 export interface ExportDef {
   kind: ExportKind;
@@ -512,6 +515,21 @@ EXPORTS.push(
     ],
   ),
 );
+
+/*
+ * Merch sold (T452): the Ticket Add-ons pickup list as a file, totals only.
+ * The trailing "Paid orders counted" row is the basis, so `rows` counts it too.
+ */
+EXPORTS.push({
+  kind: 'merch-sold',
+  title: 'Merch sold',
+  purpose: 'Ordering stock and packing the merch desk: units sold by item, design and size.',
+  contains: 'Item, design, size and quantity, and how many paid orders. No names.',
+  build: async () => {
+    const sold = await merchPickup();
+    return { csv: merchSoldCsv(sold), rows: sold.rows.length + 1 };
+  },
+});
 
 export function exportByKind(kind: string): ExportDef | undefined {
   return EXPORTS.find((e) => e.kind === kind);

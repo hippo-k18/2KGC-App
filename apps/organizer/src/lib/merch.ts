@@ -5,12 +5,11 @@ import {
   COLLECTIONS,
   EVENT_ID,
   MERCH_SEED,
-  merchPickupList,
   type MerchItemDoc,
   type OrderDoc,
-  type PickupRow,
 } from '@kgc/shared';
 import { db } from './firestore';
+import { merchSold, type MerchSold } from './merch-sold-core';
 
 /**
  * Merch on the dashboard (T380): Tickets › Ticket Setup › Ticket Add-ons.
@@ -93,13 +92,8 @@ export async function seedMerch(): Promise<string[]> {
   return created;
 }
 
-/** What the merch desk hands over, from every order. */
-export async function merchPickup(): Promise<{ rows: PickupRow[]; orders: number }> {
+/** What the merch desk hands over, from every order. The screen and its CSV both read this. */
+export async function merchPickup(): Promise<MerchSold> {
   const snap = await db().collection(COLLECTIONS.orders).where('eventId', '==', EVENT_ID).get();
-  const orders = snap.docs.map((d) => d.data() as OrderDoc);
-  const rows = merchPickupList(orders);
-  const withMerch = orders.filter(
-    (o) => (o.merch?.length ?? 0) > 0 && (o.status === 'paid' || o.status === 'partially_refunded') && o.channel !== 'demo',
-  ).length;
-  return { rows, orders: withMerch };
+  return merchSold(snap.docs.map((d) => d.data() as OrderDoc));
 }

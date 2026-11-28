@@ -224,6 +224,7 @@ export function homeFor(roles: readonly TeamRole[]): string {
  */
 const EXPORT_ROLE: Record<string, Exclude<TeamRole, 'owner'>> = {
   orders: 'finance',
+  'merch-sold': 'finance',
   speakers: 'agenda',
   sessions: 'agenda',
   sponsors: 'sponsors',

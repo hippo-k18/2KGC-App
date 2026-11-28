@@ -290,6 +290,8 @@ describe('exports', () => {
 
   it('follows the role that owns the screen the file comes from', () => {
     expect(canExport(['finance'], 'orders')).toBe(true);
+    expect(canExport(['finance'], 'merch-sold')).toBe(true);
+    expect(canExport(['agenda'], 'merch-sold')).toBe(false);
     expect(canExport(['agenda'], 'sessions')).toBe(true);
     expect(canExport(['sponsors'], 'sponsors')).toBe(true);
     expect(canExport(['checkin'], 'checked-in')).toBe(true);

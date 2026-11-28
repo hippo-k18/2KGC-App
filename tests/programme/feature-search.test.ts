@@ -252,6 +252,12 @@ describe('the alias table stays honest', () => {
     expect(hit?.via).toBe('refund');
   });
 
+  it('finds the merch totals on Ticket Add-ons (T452)', () => {
+    for (const q of ['merch sold', 'merch sales', 't-shirt sizes', 'tshirt', 'socks']) {
+      expect(find(q).hits[0]?.path, q).toBe('tickets/ticket-setup/ticket-add-ons');
+    }
+  });
+
   it('leaves via unset when the title matched on its own', () => {
     expect(find('ticket').hits[0]?.via).toBeUndefined();
   });
