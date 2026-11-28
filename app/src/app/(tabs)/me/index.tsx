@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Linking, Pressable, ScrollView, Switch, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
@@ -33,6 +34,7 @@ import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
  */
 export default function MeScreen() {
   const colors = useTheme();
+  const insets = useSafeAreaInsets();
   const { event, branding } = useEventSettings();
   const router = useRouter();
   const { user, profile, profileError, retryProfile } = useAuth();
@@ -125,8 +127,16 @@ export default function MeScreen() {
   }
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <ScrollView contentContainerStyle={{ paddingBottom: Spacing.xxl }}>
+    // The status bar's height comes off the top of the screen, not the top of
+    // the scroll content: this tab draws its own title with no header behind
+    // it, so without the inset "Me" sat under the clock (T442), and with the
+    // inset on the content instead, everything scrolled up under the clock.
+    <View style={{ flex: 1, backgroundColor: colors.background, paddingTop: insets.top }}>
+      {/* `automatic` lets iOS add the tab bar's height at the bottom. Without
+          it the last row (Terms) ended under the floating tab bar. */}
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ paddingBottom: Spacing.xxl }}>
         <ScreenHeader title="Me" />
 
         {/*

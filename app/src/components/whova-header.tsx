@@ -1,3 +1,4 @@
+import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { Pressable, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -175,6 +176,11 @@ export function WhovaHeader({
 }: WhovaHeaderProps) {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
+  // Tab roots stay mounted when another tab or a pushed screen is in front, and
+  // a mounted <StatusBar> keeps its style. Unconditional, the blue headers left
+  // white glyphs on Me and on every light pushed screen on Android, where the
+  // clock was close to invisible. Only the focused screen sets it now.
+  const focused = useIsFocused();
 
   return (
     <View
@@ -183,7 +189,7 @@ export function WhovaHeader({
         paddingTop: insets.top,
       }}>
       {/* White status bar content — see departure 1. No-op on web. */}
-      <StatusBar style="light" />
+      {focused ? <StatusBar style="light" /> : null}
 
       <View
         style={{

@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Platform, Pressable, ScrollView, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -50,6 +50,7 @@ const SEGMENTS = ['Attendees', 'Speakers', 'Sponsors', 'Exhibitors'] as const;
  * pointing at the wrong tab.
  */
 const SEGMENT_FOR_PARAM: Record<string, number> = {
+  attendees: 0,
   speakers: 1,
   sponsors: 2,
   exhibitors: 3,
@@ -167,20 +168,42 @@ export default function PeopleScreen() {
   // the rules refuse the thread it would open.
   const { messagingEnabled } = useAppAccess();
   /**
-   * Which segment to open on, from `?segment=speakers|sponsors|exhibitors`.
+   * Which segment to open on, from `?segment=attendees|speakers|sponsors|exhibitors`.
    *
    * The home grid has separate Speakers, Sponsors and Attendees tiles, and all
    * three used to `router.push('/people')` — so two of the three took you
    * somewhere other than the thing you had just tapped, and the only clue was a
-   * segmented control you then had to notice and change. Read once, as the
-   * initial value: after that the control owns the state, and a tab you have
-   * switched by hand should not jump back when the screen re-renders.
+   * segmented control you then had to notice and change.
+   *
+   * It is the initial value, and it is also applied whenever a new one arrives,
+   * because the tab stays mounted: once People had been visited, a tile pushed
+   * `?segment=speakers` into the screen that already existed and the initial
+   * value was never read again, so every tile opened Attendees (T442). After
+   * applying it the param is cleared, so the same tile tapped twice in a row
+   * still counts as a change, and the control owns the state in between: a tab
+   * switched by hand does not jump back on a re-render.
    */
   const { segment: segmentParam } = useLocalSearchParams<{ segment?: string }>();
   const [segment, setSegment] = useState(SEGMENT_FOR_PARAM[segmentParam ?? ''] ?? 0);
   const [search, setSearch] = useState('');
   const [interest, setInterest] = useState<string | null>(null);
   const listRef = useRef<FlatList<Row>>(null);
+  // Applied during render, React's pattern for state that follows a prop, so
+  // the first frame already shows the right segment.
+  const [appliedParam, setAppliedParam] = useState(segmentParam);
+  if (segmentParam !== appliedParam) {
+    setAppliedParam(segmentParam);
+    const next = SEGMENT_FOR_PARAM[segmentParam ?? ''];
+    if (next !== undefined) {
+      setSegment(next);
+      setInterest(null);
+    }
+  }
+  useEffect(() => {
+    if (segmentParam === undefined) return;
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+    router.setParams({ segment: undefined });
+  }, [segmentParam, router]);
 
   const { people: allPeople, loading, error: peopleError, retry: retryPeople } = useDirectory();
   // People I blocked are left out of the list. Their profile still opens from a

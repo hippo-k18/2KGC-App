@@ -553,7 +553,10 @@ function ResourceGrid({
       label: 'Exhibitors',
       onPress: () => router.push({ pathname: '/people', params: { segment: 'exhibitors' } }),
     },
-    { label: 'Attendees', onPress: () => router.push('/people') },
+    {
+      label: 'Attendees',
+      onPress: () => router.push({ pathname: '/people', params: { segment: 'attendees' } }),
+    },
     { label: 'Community', onPress: () => router.push('/community') },
     { label: 'My schedule', onPress: () => router.push('/me/schedule') },
     // Dropped from the grid rather than drawn disabled when the organizer has
