@@ -460,7 +460,12 @@ service cloud.firestore {
       // writing somebody else's id is refuse itself a video. Verifying it here
       // instead would mean a `get()` on every profile edit — a read cost, and
       // an access call, paid on the wrong path.
+      //
+      // `isRegistered()` (T459): every other app write needs the ticket claim,
+      // and a refunded attendee whose claim was revoked could still rewrite
+      // the name and bio organizers see. Same gate as `create` above.
       allow update: if isSelf(uid)
+        && isRegistered()
         && directoryFlagIsSane()
         && changed().hasOnly([
           'name', 'photoURL', 'title', 'company', 'bio', 'interests',
@@ -647,7 +652,29 @@ service cloud.firestore {
       allow delete: if false;
 
       match /questions/{questionId} {
-        allow read: if isRegistered();
+        /**
+         * Only moderated questions are readable by the room (T459).
+         *
+         * A pending or hidden question carries `authorId`, and before this
+         * rule any attendee could fetch it by id or list without a filter.
+         * Same two-verb split as `communityPosts` and `replies`: a `get` is
+         * decided by the document, so the author still sees their own
+         * pending question and organizers see everything; a `list` is decided
+         * by the query, so it must carry `where('state', 'in', ['approved',
+         * 'answered'])` (or a subset), which is what `useQuestions` sends.
+         *
+         * No default on `state` here: every question is created `pending` by
+         * rule, so a question without the field is not a legacy case to
+         * tolerate.
+         */
+        allow get: if isRegistered()
+          && (resource == null
+              || isOrganizer()
+              || resource.data.state in ['approved', 'answered']
+              || resource.data.authorId == request.auth.uid);
+
+        allow list: if isRegistered()
+          && (isOrganizer() || resource.data.state in ['approved', 'answered']);
         // `state` is moderation state, so it is not the author's to set: a
         // question that arrives `approved` is on the keynote screen without a
         // moderator ever having seen it, which is the entire point of having
@@ -1662,7 +1689,27 @@ service cloud.firestore {
     }
 
     match /communityPosts/{postId} {
-      allow read: if isRegistered();
+      /**
+       * A hidden post is not readable, on a `get` OR on a query (T459).
+       *
+       * The same two-verb pattern as `replies` below, for the reasons written
+       * out there: on a `get` the rule is about the document, so the author
+       * and organizers still reach a hidden post and a post written before
+       * `status` existed reads as visible; on a `list` it is about the query,
+       * so only a query carrying `where('status', '==', 'visible')` passes.
+       * `useCommunityPosts` and the board counts already send that filter.
+       *
+       * `resource == null` lets a missing id read as missing, as on threads,
+       * so a deep link to a deleted post shows "not found", not "refused".
+       */
+      allow get: if isRegistered()
+        && (resource == null
+            || isOrganizer()
+            || resource.data.get('status', 'visible') == 'visible'
+            || resource.data.authorId == request.auth.uid);
+
+      allow list: if isRegistered()
+        && (isOrganizer() || resource.data.status == 'visible');
       // `appTakesWrites()` on the client branch and not on the organizer one:
       // read-only is a rule about attendees, and moderating a board after the
       // event is exactly when a takedown request arrives.
@@ -1886,6 +1933,77 @@ service cloud.firestore {
           || cleanText(request.resource.data.lastMessage, 200);
       }
 
+      /**
+       * The inbox summary describes a real message (T459).
+       *
+       * `lastMessage` is free text shown in the other person's inbox row, and
+       * until this check a participant could write any of it, with no message
+       * behind it, and add to the other person's badge while doing so. Now
+       * every write that changes the summary or raises the other side's badge
+       * must name, in `lastMessageId`, a message that this same batch creates
+       * (`!exists` before, `getAfter` after), sent by the caller, and the
+       * preview must be the start of that message's body. `sendMessage` in
+       * `app/src/lib/data/messages.ts` writes the thread and the message in
+       * one batch for exactly this reason.
+       *
+       * The prefix test cuts the body at the preview's own length, so it does
+       * not depend on how the client counted characters: the app slices by
+       * code point (`Array.from`) so it never splits an emoji, and a preview
+       * that is any honest prefix passes.
+       *
+       * Access calls: the `exists` and the `getAfter` here, plus `appAccess`
+       * and the two `blockedBetween` checks on update: five of ten.
+       */
+      function messagePath(id) {
+        return /databases/$(database)/documents/threads/$(threadId)/messages/$(id);
+      }
+
+      function summaryIsTiedToNewMessage() {
+        let d = request.resource.data;
+        let msg = getAfter(messagePath(d.lastMessageId));
+        return d.lastMessageId is string
+          && !exists(messagePath(d.lastMessageId))
+          && msg != null
+          && msg.data.senderId == request.auth.uid
+          && d.lastSenderId == request.auth.uid
+          && d.lastMessageAt == request.time
+          && d.lastMessage is string
+          && d.lastMessage.size() <= msg.data.body.size()
+          && msg.data.body[0:d.lastMessage.size()] == d.lastMessage;
+      }
+
+      /** Whether this update raises the other participant's unread badge. */
+      function raisesOtherBadge() {
+        let me = request.auth.uid;
+        let other = resource.data.participantIds[0] == me
+          ? resource.data.participantIds[1]
+          : resource.data.participantIds[0];
+        return changed().hasAny(['unread'])
+          && request.resource.data.unread.get(other, 0) > resource.data.unread.get(other, 0);
+      }
+
+      /** On create: the badge map, if any, is me 0 and the other 0 or 1. */
+      function createBadgeIsSane() {
+        let d = request.resource.data;
+        let me = request.auth.uid;
+        let other = d.participantIds[0] == me ? d.participantIds[1] : d.participantIds[0];
+        return !('unread' in d)
+          || (d.unread is map
+              && d.unread.keys().hasOnly([me, other])
+              && d.unread.get(me, 0) == 0
+              && d.unread.get(other, 0) in [0, 1]);
+      }
+
+      /** A new thread carries a summary only if it is tied to its first message. */
+      function createSummaryIsSane() {
+        let d = request.resource.data;
+        let me = request.auth.uid;
+        let other = d.participantIds[0] == me ? d.participantIds[1] : d.participantIds[0];
+        let hasSummary = d.keys().hasAny(['lastMessage', 'lastMessageAt', 'lastSenderId', 'lastMessageId'])
+          || ('unread' in d && d.unread.get(other, 0) > 0);
+        return !hasSummary || summaryIsTiedToNewMessage();
+      }
+
       function onlyClearsOwnBadge() {
         let me = request.auth.uid;
         let other = resource.data.participantIds[0] == me
@@ -1921,6 +2039,11 @@ service cloud.firestore {
         && idMatchesParticipants(request.resource.data.participantIds)
         && !blockedBetween(request.resource.data.participantIds[0],
                            request.resource.data.participantIds[1])
+        && request.resource.data.keys().hasOnly(['eventId', 'participantIds', 'lastMessage',
+                                                 'lastMessageAt', 'lastSenderId', 'lastMessageId',
+                                                 'unread'])
+        && createBadgeIsSane()
+        && createSummaryIsSane()
         && previewIsClean();
       // Participants may not rewrite who is in the thread.
       //
@@ -1936,8 +2059,11 @@ service cloud.firestore {
       // `lastMessage` into the blocker's inbox and adding to their badge
       // with no message behind it (T230).
       allow update: if isParticipant()
-        && changed().hasOnly(['lastMessage', 'lastMessageAt', 'lastSenderId', 'unread'])
+        && changed().hasOnly(['lastMessage', 'lastMessageAt', 'lastSenderId', 'lastMessageId', 'unread'])
         && metadataWriteIsSane()
+        && ((!changed().hasAny(['lastMessage', 'lastMessageAt', 'lastSenderId', 'lastMessageId'])
+             && !raisesOtherBadge())
+            || summaryIsTiedToNewMessage())
         && (!isDemo() || onlyClearsOwnBadge())
         && (onlyClearsOwnBadge()
             || !blockedBetween(resource.data.participantIds[0], resource.data.participantIds[1]))
@@ -1959,9 +2085,21 @@ service cloud.firestore {
           return get(/databases/$(database)/documents/threads/$(threadId));
         }
 
+        /**
+         * The thread as it will be once this write lands. `getAfter`, not
+         * `get` (T459): the app now creates the thread and its first message
+         * in one batch, so the thread is not there yet beforehand. Nothing is
+         * loosened: the thread write in the same batch has to pass its own
+         * create or update rule, which pins `participantIds`.
+         */
+        function threadAfter() {
+          return getAfter(/databases/$(database)/documents/threads/$(threadId));
+        }
+
         function inThread() {
           return isRegistered()
-            && request.auth.uid in thread().data.participantIds;
+            && threadAfter() != null
+            && request.auth.uid in threadAfter().data.participantIds;
         }
 
         /**
@@ -1995,7 +2133,7 @@ service cloud.firestore {
         allow create: if inThread() && appTakesWrites() && messagingOn()
           && request.resource.data.keys().hasOnly(['senderId', 'body', 'sentAt'])
           && request.resource.data.senderId == request.auth.uid
-          && !blockedBetween(thread().data.participantIds[0], thread().data.participantIds[1])
+          && !blockedBetween(threadAfter().data.participantIds[0], threadAfter().data.participantIds[1])
           && cleanText(request.resource.data.body, 10000);
         // Immutable once sent. Moderation is a function's job.
         allow update, delete: if false;

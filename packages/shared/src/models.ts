@@ -1136,6 +1136,12 @@ export interface ThreadDoc {
   lastMessage?: string;
   lastMessageAt?: Timestamp;
   lastSenderId?: string;
+  /**
+   * The message `lastMessage` previews. The rules require it on every client
+   * write that changes the summary, and the message must be created in the
+   * same batch (T459). Absent on threads written before that, or by the desk.
+   */
+  lastMessageId?: string;
   /** Unread count per participant uid. */
   unread: Record<string, number>;
 }

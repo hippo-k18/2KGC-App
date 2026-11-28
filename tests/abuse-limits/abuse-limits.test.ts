@@ -50,7 +50,14 @@ vi.mock('@/lib/email', () => ({ sendInvoiceRaised: async () => {} }));
 
 import type { Firestore } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
-import { requestSignInCode as requestOtp } from '@kgc/scripts/src/lib/otp-core';
+import {
+  consumeSignInCode,
+  IP_RATE_LIMIT_WINDOW_MINUTES,
+  IP_REQUEST_MAX,
+  IP_VERIFY_MAX,
+  requestSignInCode as requestOtp,
+} from '@kgc/scripts/src/lib/otp-core';
+import { ipCounterId } from '@kgc/scripts/src/lib/rate-limit';
 import { db as webDb } from '../../apps/web/src/lib/firestore';
 import * as dash from '../../apps/organizer/src/lib/auth';
 import * as ticket from '../../apps/web/src/lib/ticket-pass';
@@ -300,6 +307,82 @@ describe('app sign-in code', () => {
 
   it('one honest request still works', async () => {
     expect(await requestOtp(db, 'one@example.com', '203.0.113.9')).toEqual({ ok: true });
+  });
+
+  /** Puts an IP's counter at `count` in the current window, without the calls. */
+  async function fillIp(kind: 'requestOtp' | 'verifyOtp', ip: string, count: number) {
+    const now = new Date();
+    await db.collection(COLLECTIONS.rateLimits).doc(ipCounterId(kind, ip)).set({
+      kind: `${kind}-ip`,
+      count,
+      windowStart: now,
+      updatedAt: now,
+      expiresAt: new Date(now.getTime() + IP_RATE_LIMIT_WINDOW_MINUTES * 60_000),
+    });
+  }
+
+  // T459: a venue's whole wifi is one public IP.
+  it('lets one IP ask for 600 codes per 15 minutes, venue wifi, then refuses the 601st', async () => {
+    expect(IP_REQUEST_MAX).toBe(600);
+    const venue = '198.51.100.7';
+    await fillIp('requestOtp', venue, IP_REQUEST_MAX - 1);
+    expect(await requestOtp(db, 'number600@example.com', venue)).toEqual({ ok: true });
+    expect(await requestOtp(db, 'number601@example.com', venue)).toEqual({ ok: false, reason: 'resource-exhausted' });
+    // Nothing stored for the refused address, and another IP is unaffected.
+    expect((await db.collection(COLLECTIONS.otpCodes).get()).docs.map((d) => d.data().email)).toEqual([
+      'number600@example.com',
+    ]);
+    expect(await requestOtp(db, 'elsewhere@example.com', '198.51.100.8')).toEqual({ ok: true });
+  });
+
+  it('an IP past the old cap of 120 is no longer refused', async () => {
+    const venue = '198.51.100.9';
+    await fillIp('requestOtp', venue, 120);
+    expect(await requestOtp(db, 'attendee121@example.com', venue)).toEqual({ ok: true });
+  });
+
+  it('still caps codes per address at five an hour, from any number of IPs', async () => {
+    let ok = 0;
+    for (let i = 0; i < 8; i += 1) {
+      if ((await requestOtp(db, 'one-inbox@example.com', `192.0.2.${i + 1}`)).ok) ok += 1;
+    }
+    expect(ok).toBe(5);
+  });
+
+  it('lets one IP verify 600 codes per 15 minutes, then refuses', async () => {
+    expect(IP_VERIFY_MAX).toBe(600);
+    const venue = '198.51.100.10';
+    await requestOtp(db, 'verify-me@example.com', '192.0.2.200');
+    const code = lastCode('verify-me@example.com');
+    await fillIp('verifyOtp', venue, IP_VERIFY_MAX);
+    expect(await consumeSignInCode(db, 'verify-me@example.com', code, venue)).toEqual({
+      ok: false,
+      reason: 'resource-exhausted',
+    });
+    await fillIp('verifyOtp', venue, IP_VERIFY_MAX - 1);
+    expect(await consumeSignInCode(db, 'verify-me@example.com', code, venue)).toEqual({
+      ok: true,
+      email: 'verify-me@example.com',
+    });
+  });
+
+  // T459: a TTL policy on `expiresAt` sweeps both collections.
+  it('every rate-limit and code document it writes carries a future expiresAt', async () => {
+    const before = Date.now();
+    await requestOtp(db, 'ttl@example.com', '192.0.2.77');
+    await consumeSignInCode(db, 'ttl@example.com', '000000', '192.0.2.77');
+    const docs = [
+      ...(await db.collection(COLLECTIONS.rateLimits).get()).docs,
+      ...(await db.collection(COLLECTIONS.otpCodes).get()).docs,
+    ];
+    // Per-address hour and day, the request IP, the verify IP, and the code.
+    expect(docs.length).toBe(5);
+    for (const d of docs) {
+      const at = d.get('expiresAt') as { toMillis(): number } | undefined;
+      expect(at, d.ref.path).toBeDefined();
+      expect(typeof at!.toMillis, d.ref.path).toBe('function');
+      expect(at!.toMillis(), d.ref.path).toBeGreaterThan(before);
+    }
   });
 });
 

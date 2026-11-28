@@ -36,13 +36,29 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    // Profile photos — an attendee writes only their own, capped at 5 MB.
+    /** A ticket holder: the same `registered` claim `firestore.rules` gates on. */
+    function isRegistered() {
+      return signedIn() && request.auth.token.registered == true;
+    }
+
+    // Profile photos — an attendee writes only their own folder (T459).
+    //
+    // Ticket holders only, like every app write in `firestore.rules`: anyone
+    // can create a Firebase account, and before this any of them could park
+    // files here. Raster types only, named one by one: `image/.*` let an SVG
+    // through, which is a document that can carry script, not a photo. 2 MB
+    // is plenty for a phone-resized portrait; an empty file is refused.
+    // The demo login (T223) writes nothing others see, so it writes nothing
+    // here either. Delete has no `request.resource`, so it is its own rule.
     match /avatars/{uid}/{fileName} {
-      allow read: if signedIn();
-      allow write: if signedIn()
+      allow read: if isRegistered();
+      allow create, update: if isRegistered()
         && request.auth.uid == uid
-        && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && request.auth.token.get('demo', false) != true
+        && request.resource.size > 0
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|heic|heif)');
+      allow delete: if isRegistered() && request.auth.uid == uid;
     }
 
     // Speaker slides and sponsor collateral — uploaded by organizers only.

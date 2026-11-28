@@ -389,6 +389,16 @@ export function threadIdFor(uidA: string, uidB: string) {
 }
 
 /**
+ * The inbox preview of a message: its first 140 code points. By code point
+ * (`Array.from`) rather than UTF-16 unit so it never ends in half an emoji.
+ * `firestore.rules` requires `lastMessage` to be a prefix of the message named
+ * by `lastMessageId` (T459), and any prefix cut this way is one.
+ */
+export function threadPreview(body: string): string {
+  return Array.from(body).slice(0, 140).join("");
+}
+
+/**
  * Whether a uid is in a thread — the sanctioned answer, deliberately sitting
  * one line below the tempting one.
  *

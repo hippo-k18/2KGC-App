@@ -33,6 +33,7 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
   type Firestore,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -65,6 +66,28 @@ const attendee = (uid: string) => ({
  * The emulator creates project namespaces on demand, so this costs nothing.
  */
 const PROJECT_ID = `kgc-rules-test-${process.pid}`;
+
+/**
+ * A thread summary written the way `sendMessage` writes it since T459: in one
+ * batch with the message it previews, which `lastMessageId` names. The rules
+ * refuse a summary with no new message behind it.
+ */
+function withMessage(
+  db: Firestore,
+  threadPath: string,
+  summary: Record<string, unknown>,
+  message: { senderId: string; body: string },
+  merge = true,
+) {
+  const threadRef = doc(db, threadPath);
+  const messageRef = doc(collection(threadRef, 'messages'));
+  const batch = writeBatch(db);
+  const data = { lastMessageAt: serverTimestamp(), lastMessageId: messageRef.id, ...summary };
+  if (merge) batch.set(threadRef, data, { merge: true });
+  else batch.update(threadRef, data);
+  batch.set(messageRef, { ...message, sentAt: serverTimestamp() });
+  return batch.commit();
+}
 
 beforeAll(async () => {
   env = await initializeTestEnvironment({
@@ -1544,9 +1567,11 @@ describe('private messages', () => {
     });
     // …and the write that follows, in the shape `messages.ts` now sends it:
     // one merged `setDoc` that creates the thread and its summary together.
+    // Since T459 the thread and its first message go in one batch.
     await assertSucceeds(
-      setDoc(
-        doc(asA(), `threads/${A}_${ORG}`),
+      withMessage(
+        asA(),
+        `threads/${A}_${ORG}`,
         {
           eventId: 'kgc-2027',
           participantIds: [A, ORG].sort(),
@@ -1554,7 +1579,7 @@ describe('private messages', () => {
           lastSenderId: A,
           unread: { [A]: 0, [ORG]: increment(1) },
         },
-        { merge: true },
+        { senderId: A, body: 'hello' },
       ),
     );
   });
@@ -1566,14 +1591,15 @@ describe('private messages', () => {
     // allowlist still sees a summary write — and `increment` is resolved before
     // the rule reads `unread`, which is what keeps the +1 bound honest.
     await assertSucceeds(
-      setDoc(
-        doc(asA(), `threads/${thread}`),
+      withMessage(
+        asA(),
+        `threads/${thread}`,
         {
           participantIds: [A, B],
           lastMessage: 'again', lastSenderId: A,
           unread: { [A]: 0, [B]: increment(1) },
         },
-        { merge: true },
+        { senderId: A, body: 'again' },
       ),
     );
     await assertFails(
@@ -1599,9 +1625,13 @@ describe('private messages', () => {
 
   it('lets a message move the other side’s unread by exactly one', async () => {
     await assertSucceeds(
-      updateDoc(doc(asA(), `threads/${thread}`), {
-        lastMessage: 'hi', lastSenderId: A, unread: { [A]: 0, [B]: 3 },
-      }),
+      withMessage(
+        asA(),
+        `threads/${thread}`,
+        { lastMessage: 'hi', lastSenderId: A, unread: { [A]: 0, [B]: 3 } },
+        { senderId: A, body: 'hi' },
+        false,
+      ),
     );
   });
 
@@ -3552,9 +3582,13 @@ describe('the shared demo login', () => {
       setDoc(doc(plain, `directory/${D}`), { eventId: 'kgc-2027', uid: D, name: 'KGC Demo', interests: [] }),
     );
     await assertSucceeds(
-      updateDoc(doc(plain, `threads/${A}_${D}`), {
-        lastMessage: 'hello', lastSenderId: D, unread: { [A]: 1, [D]: 0 },
-      }),
+      withMessage(
+        plain,
+        `threads/${A}_${D}`,
+        { lastMessage: 'hello', lastSenderId: D, unread: { [A]: 1, [D]: 0 } },
+        { senderId: D, body: 'hello' },
+        false,
+      ),
     );
     await assertSucceeds(
       updateDoc(doc(plain, 'sessions/s1/questions/qDemo'), { body: 'reworded' }),

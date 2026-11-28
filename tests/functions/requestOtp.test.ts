@@ -119,7 +119,7 @@ async function cleanupFixtures() {
 }
 
 /**
- * Puts an IP's counter at the cap without making 120 real calls. The cap is
+ * Puts an IP's counter at the cap without making 600 real calls. The cap is
  * deliberately generous — a NAT'd conference venue shares one address, see the
  * constants in request-otp.ts — so exercising it by hammering the endpoint
  * would make this file the slowest in the suite to prove nothing extra.
@@ -205,7 +205,7 @@ describe('requestOtp per-IP rate limit', () => {
   }, 20_000);
 
   it('refuses a fresh, never-seen email once the caller IP is at its cap', async () => {
-    await fillIpWindow(REAL_IP, 120);
+    await fillIpWindow(REAL_IP, 600);
 
     const res = await callCallable('requestOtp', { email: EMAIL_IP_BLOCKED }, forwardedFor(REAL_IP, GFE_IP));
 
@@ -217,7 +217,7 @@ describe('requestOtp per-IP rate limit', () => {
   }, 20_000);
 
   it('is not escaped by prepending a forged X-Forwarded-For entry', async () => {
-    await fillIpWindow(REAL_IP, 120);
+    await fillIpWindow(REAL_IP, 600);
 
     const res = await callCallable(
       'requestOtp',
@@ -232,7 +232,7 @@ describe('requestOtp per-IP rate limit', () => {
   }, 20_000);
 
   it('does not block a different caller behind the same cap', async () => {
-    await fillIpWindow(REAL_IP, 120);
+    await fillIpWindow(REAL_IP, 600);
 
     const res = await callCallable('requestOtp', { email: EMAIL_IP_PASS }, forwardedFor(OTHER_IP, GFE_IP));
 

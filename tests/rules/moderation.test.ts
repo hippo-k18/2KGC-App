@@ -26,6 +26,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest';
 
@@ -403,10 +404,26 @@ describe('a block reaches the inbox row', () => {
     env.withSecurityRulesDisabled(async (ctx) => {
       await setDoc(doc(ctx.firestore(), 'users', owner, 'blocks', other), { blockedUid: other, createdAt: new Date() });
     });
-  const bump = (db: ReturnType<typeof as>, from: string, to: string, text = 'hey') =>
-    updateDoc(doc(db, 'threads', THREAD_AB), {
-      lastMessage: text, lastMessageAt: serverTimestamp(), lastSenderId: from, [`unread.${to}`]: 1,
+  /** A real send since T459: the summary and its message in one batch. */
+  const firstSend = (db: ReturnType<typeof as>, threadId: string, data: Record<string, unknown>, from: string) => {
+    const threadRef = doc(db, 'threads', threadId);
+    const messageRef = doc(collection(threadRef, 'messages'));
+    const batch = writeBatch(db);
+    batch.set(threadRef, { ...data, lastSenderId: from, lastMessageAt: serverTimestamp(), lastMessageId: messageRef.id });
+    batch.set(messageRef, { senderId: from, body: data.lastMessage, sentAt: serverTimestamp() });
+    return batch.commit();
+  };
+  const bump = (db: ReturnType<typeof as>, from: string, to: string, text = 'hey') => {
+    const threadRef = doc(db, 'threads', THREAD_AB);
+    const messageRef = doc(collection(threadRef, 'messages'));
+    const batch = writeBatch(db);
+    batch.update(threadRef, {
+      lastMessage: text, lastMessageAt: serverTimestamp(), lastSenderId: from, lastMessageId: messageRef.id,
+      [`unread.${to}`]: 1,
     });
+    batch.set(messageRef, { senderId: from, body: text, sentAt: serverTimestamp() });
+    return batch.commit();
+  };
 
   it('without a block, a participant updates the preview and the other badge', async () => {
     await assertSucceeds(bump(as(B), B, A));
@@ -437,14 +454,14 @@ describe('a block reaches the inbox row', () => {
     await assertFails(bump(as(B), B, A, 'you fucking idiot'));
     await assertFails(bump(as(B), B, A, ['you', ' fucking ', 'idiot'] as unknown as string));
     await assertFails(
-      setDoc(doc(as(C), 'threads', THREAD_AC), {
+      firstSend(as(C), THREAD_AC, {
         eventId: 'kgc-2027', participantIds: [A, C].sort(), lastMessage: 'cunt', unread: { [A]: 1, [C]: 0 },
-      }),
+      }, C),
     );
     await assertSucceeds(
-      setDoc(doc(as(C), 'threads', THREAD_AC), {
+      firstSend(as(C), THREAD_AC, {
         eventId: 'kgc-2027', participantIds: [A, C].sort(), lastMessage: 'Coffee?', unread: { [A]: 1, [C]: 0 },
-      }),
+      }, C),
     );
   });
 });

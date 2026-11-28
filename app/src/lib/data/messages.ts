@@ -1,5 +1,4 @@
 import {
-  addDoc,
   collection,
   doc,
   increment,
@@ -7,9 +6,9 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 import {
@@ -18,6 +17,7 @@ import {
   EVENT_ID,
   SUBCOLLECTIONS,
   threadIdFor,
+  threadPreview,
   type MessageDoc,
   type ThreadDoc,
   type WithId,
@@ -25,7 +25,7 @@ import {
 
 import { getDb } from '@/lib/firebase/client';
 import { useCollection } from '@/lib/data/use-collection';
-import { detachWrite, runWrite, type WriteResult } from '@/lib/data/write';
+import { runWrite, type WriteResult } from '@/lib/data/write';
 
 export type Thread = WithId<ThreadDoc>;
 export type Message = WithId<MessageDoc>;
@@ -103,26 +103,22 @@ export function useMessages(threadId: string | undefined) {
  * creating two. Membership is *not* derivable from that id — uids here contain
  * the separator — so the rules read `participantIds` off the thread document.
  *
- * The order matters, twice over.
+ * Thread summary and message go in ONE batch (T459). The rules tie the inbox
+ * preview to a real message: `lastMessageId` must name a message created by
+ * the same write, sent by you, whose body starts with `lastMessage`. Without
+ * that, a participant could put any words in the other person's inbox row and
+ * raise their badge with no message behind it. A batch also settles the
+ * ordering problem this function used to work around: the `messages` rule
+ * reads the thread with `getAfter`, so a first message to a new contact passes
+ * even though its thread is created in the same commit, and neither half can
+ * land without the other (the old summary-first sequence could leave a badge
+ * for a message the rules then refused).
  *
- * This used to `getDoc` the thread first, and a read is the one thing that
- * cannot be queued: with no network it rejects with `unavailable` instead of
- * answering "no such document", so the send failed outright and the attendee's
- * text was already gone from the input. Neither write is awaited before the
- * other is dispatched, because a write promise settles only on server
- * acknowledgement and awaiting one on conference wifi meant the next was never
- * even queued.
+ * The batch is queued like any other write when the network is down, and the
+ * message id is minted on the device, so nothing here waits on a read.
  *
- * But the *thread summary must be dispatched first*. The `messages` rule proves
- * membership with `get()` on the parent thread, and `get()` on a document that
- * does not exist returns null — dereferencing `.data.participantIds` on it is a
- * "Null value error", which Firestore reports as `permission-denied`. With the
- * message queued first, every FIRST message to a new contact was rejected: the
- * text bounced back into the composer, while the summary write that followed
- * still created the thread, so the recipient got an inbox row and an unread
- * badge for a message that did not exist. The SDK's mutation queue is FIFO, so
- * dispatching the thread first is enough — it commits before the message is
- * evaluated, without either call being awaited.
+ * The preview is `threadPreview`, cut by code point so it never ends in half
+ * an emoji; the rule accepts any honest prefix.
  */
 export async function sendMessage(
   from: string,
@@ -132,39 +128,39 @@ export async function sendMessage(
   const db = getDb();
   const threadId = threadIdFor(from, to);
   const threadRef = doc(db, COLLECTIONS.threads, threadId);
+  const messageRef = doc(collection(threadRef, SUBCOLLECTIONS.messages));
   const text = body.trim();
 
-  // `setDoc(..., merge)` covers both cases in one write: it creates the thread
-  // on first contact and updates the summary afterwards. The rules allow both,
-  // because `diff()` reports only the fields whose values actually change, and
+  const batch = writeBatch(db);
+  // `set(..., merge)` covers both cases: it creates the thread on first
+  // contact and updates the summary afterwards. The rules allow both, because
+  // `diff()` reports only the fields whose values actually change, and
   // `eventId`/`participantIds` are rewritten identically.
   //
   // `increment` rather than reading the map and writing it back: three messages
   // sent in quick succession all read 0 and all wrote 1, so two of them
   // disappeared from the badge. The nested value keeps the top-level key set to
   // `unread`, which is what the update rule allows.
-  detachWrite(
-    'thread summary',
-    setDoc(
-      threadRef,
-      {
-        eventId: EVENT_ID,
-        participantIds: [from, to].sort(),
-        lastMessage: text.slice(0, 140),
-        lastMessageAt: serverTimestamp(),
-        lastSenderId: from,
-        unread: { [from]: 0, [to]: increment(1) },
-      },
-      { merge: true },
-    ),
+  batch.set(
+    threadRef,
+    {
+      eventId: EVENT_ID,
+      participantIds: [from, to].sort(),
+      lastMessage: threadPreview(text),
+      lastMessageAt: serverTimestamp(),
+      lastSenderId: from,
+      lastMessageId: messageRef.id,
+      unread: { [from]: 0, [to]: increment(1) },
+    },
+    { merge: true },
   );
-
-  const queued = addDoc(collection(threadRef, SUBCOLLECTIONS.messages), {
+  batch.set(messageRef, {
     senderId: from,
     body: text,
     sentAt: serverTimestamp(),
   });
 
+  const queued = batch.commit();
   return { ...(await runWrite('send message', () => queued)), threadId };
 }
 

@@ -58,7 +58,7 @@ import { ipCounterId, tickWindow, toMillis, type WindowCounterDoc } from './rate
 
 export const CODE_TTL_MINUTES = 10;
 const RATE_LIMIT_WINDOW_MINUTES = 60;
-const RATE_LIMIT_MAX_REQUESTS = 5;
+export const RATE_LIMIT_MAX_REQUESTS = 5;
 
 /**
  * The per-IP limit, which exists because the per-email one is trivially
@@ -76,9 +76,18 @@ const RATE_LIMIT_MAX_REQUESTS = 5;
  * If the venue trips this, raise the cap. Do not remove the limit, and do not
  * lengthen the window.
  */
-const IP_RATE_LIMIT_WINDOW_MINUTES = 15;
-const IP_REQUEST_MAX = 120;
-const IP_VERIFY_MAX = 120;
+export const IP_RATE_LIMIT_WINDOW_MINUTES = 15;
+/**
+ * 600 per 15 minutes, raised from 120 for KGC 2027 (T459). The venue wifi puts
+ * the whole room behind one public IP, and 120 was about 480 sign-ins an hour
+ * at the desk on day-one morning, which a 1,000-person registration line
+ * passes. 600 is still a bound on one runaway script (2,400 mails an hour at
+ * most, which Resend's own cap would stop first); the per-address caps below
+ * are unchanged and remain the guard on any one inbox.
+ */
+export const IP_REQUEST_MAX = 600;
+/** Raised with the request cap: every sign-in in the room is also a verify. */
+export const IP_VERIFY_MAX = 600;
 
 /**
  * Codes per address per day, on top of the five an hour (T263 P2, T264). Five
