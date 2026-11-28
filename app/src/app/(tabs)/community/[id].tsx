@@ -21,6 +21,7 @@ import { SafetyMenu } from '@/components/safety-sheet';
 import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skeleton';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
@@ -54,6 +55,7 @@ const REACTION_SLOP = { top: 11, bottom: 11, left: 11, right: 11 };
 export default function PostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useTheme();
+  const tabBarInset = useTabBarInset();
   const { user } = useAuth();
   const { writesOpen } = useAppAccess();
 
@@ -194,7 +196,9 @@ export default function PostScreen() {
         style={{ flex: 1, backgroundColor: colors.background }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={90}>
-        <ScrollView contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md }}>
+        <ScrollView
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md }}>
           <View
             style={{
               backgroundColor: colors.surface,
@@ -378,6 +382,8 @@ export default function PostScreen() {
             flexDirection: 'row',
             gap: Spacing.sm,
             padding: Spacing.md,
+            // Clear of the iOS tab bar, which hid the reply box.
+            paddingBottom: Spacing.md + tabBarInset,
             borderTopWidth: HAIRLINE,
             borderTopColor: colors.border,
             backgroundColor: colors.background,
@@ -430,6 +436,7 @@ export default function PostScreen() {
           <View
             style={{
               padding: Spacing.md,
+              paddingBottom: Spacing.md + tabBarInset,
               borderTopWidth: HAIRLINE,
               borderTopColor: colors.border,
               backgroundColor: colors.background,

@@ -103,6 +103,9 @@ export default function MyScheduleScreen() {
       <PushedHeader title="My schedule" backTitle="Me" backHref="/me" />
       <View style={{ flex: 1, backgroundColor: colors.background }}>
         <SectionList
+          // The tab bar floats over the screen on iOS 26+; without this the last
+          // session sat under it.
+          contentInsetAdjustmentBehavior="automatic"
           sections={sections}
           keyExtractor={(s) => s.id}
           contentContainerStyle={{ flexGrow: 1, padding: Spacing.md, paddingBottom: Spacing.xxl }}
