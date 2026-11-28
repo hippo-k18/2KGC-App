@@ -4,6 +4,10 @@
 # password. Leaves the emulator running; `emulator.sh stop` ends it.
 #
 #   app/scripts/preview/emulator.sh          # start (or reuse) and seed
+#   PREVIEW_WRITABLE=1 app/scripts/preview/emulator.sh
+#                                            # the same, and the preview account
+#                                            # may write (no demo claim; see
+#                                            # scripts/src/preview-extra.ts)
 #   app/scripts/preview/emulator.sh stop
 set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/config.sh"

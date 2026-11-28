@@ -170,7 +170,13 @@ export default function MyScheduleScreen() {
               </Text>
               {placements.length ? (
                 <View>
-                  <SectionHeader style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+                  <SectionHeader
+              // Sticky, so it needs the page behind it: without a fill it
+              // drew over the row scrolling under it (T465, iPhone SE).
+              style={{
+                paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+                backgroundColor: colors.background,
+              }}>
                     Tables and meetings
                   </SectionHeader>
                   {placements.map((p, i) => (
@@ -195,7 +201,13 @@ export default function MyScheduleScreen() {
             </View>
           }
           renderSectionHeader={({ section }) => (
-            <SectionHeader style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+            <SectionHeader
+              // Sticky, so it needs the page behind it: without a fill it
+              // drew over the row scrolling under it (T465, iPhone SE).
+              style={{
+                paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+                backgroundColor: colors.background,
+              }}>
               {formatDayTab(section.title)}
             </SectionHeader>
           )}

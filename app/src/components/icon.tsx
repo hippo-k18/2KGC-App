@@ -143,6 +143,7 @@ const ANDROID_EQUIVALENT = {
   doc: 'description',
   'doc.text': 'article',
   'arrow.up': 'arrow-upward',
+  'arrow.left': 'arrow-back',
   qrcode: 'qr-code-2',
   'person.crop.circle': 'account-circle',
   'info.circle': 'info-outline',

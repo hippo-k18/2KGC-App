@@ -7,6 +7,12 @@
  * It also writes the ids the detail shots need (a session with Q&A, one with
  * an open poll, a message thread) as shell assignments to the file named by
  * PREVIEW_IDS_FILE, which app/scripts/preview/routes.sh sources.
+ *
+ * PREVIEW_WRITABLE=1 takes the `demo` claim off the preview account, so a tour
+ * can exercise votes, questions, messages, posts and replies: the rules refuse
+ * every public write from a `demo` login (`isDemo()`). It only ever runs here,
+ * on the private emulator; create-demo-account.ts and the rules are unchanged,
+ * and the shared demo login on the live project keeps its claim.
  */
 import { writeFileSync } from 'node:fs';
 import { COLLECTIONS, EVENT_ID, SETTINGS_KEYS, SUBCOLLECTIONS, WATCH_STREAM_DOC, WATCH_RECORDING_DOC } from '@kgc/shared';
@@ -23,6 +29,11 @@ async function main() {
   const store = db();
   const me = await getAuth().getUserByEmail('preview@kgc.test');
   const uid = me.uid;
+  if (process.env.PREVIEW_WRITABLE === '1') {
+    const { demo: _demo, ...claims } = me.customClaims ?? {};
+    await getAuth().setCustomUserClaims(uid, claims);
+    console.log('preview account is writable (demo claim removed, emulator only)');
+  }
   const sessions = (await store.collection(COLLECTIONS.sessions).where('eventId', '==', EVENT_ID).get()).docs
     .sort((a, b) => (a.get('startsAt')?.toMillis?.() ?? 0) - (b.get('startsAt')?.toMillis?.() ?? 0));
   console.log('sessions', sessions.length);

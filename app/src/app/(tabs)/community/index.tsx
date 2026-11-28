@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { WORD_FILTER_MESSAGE, findBlockedWord, type Timestamp } from '@kgc/shared';
 
@@ -23,6 +24,7 @@ import { Text } from '@/components/text';
 import { RoundIconButton } from '@/components/round-button';
 import { TabHeader } from '@/components/tab-header';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
+import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
@@ -595,6 +597,9 @@ function Composer({
   const [body, setBody] = useState('');
   const [category, setCategory] = useState<string>(CATEGORIES[0].id);
   const [busy, setBusy] = useState(false);
+  const insets = useSafeAreaInsets();
+  const keyboard = useAndroidKeyboardInset();
+  const android = Platform.OS === 'android';
 
   const field = {
     backgroundColor: colors.surface,
@@ -606,97 +611,117 @@ function Composer({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
-      {/* Without this the keyboard covers the bottom of the body box on iOS. */}
-      <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        style={{ flex: 1, backgroundColor: colors.background, padding: Spacing.md, gap: Spacing.md }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Pressable
-            onPress={onClose}
-            accessibilityRole="button"
-            accessibilityLabel="Cancel"
-            hitSlop={12}
-            style={{ justifyContent: 'center', ...webSlop({}, SHEET_ACTION_SLOP) }}>
-            <Text tone="tint">Cancel</Text>
-          </Pressable>
-          <Text variant="heading">New topic</Text>
-          <Pressable
-            disabled={busy || !title.trim() || !body.trim()}
-            onPress={async () => {
-              setBusy(true);
-              try {
-                const refused = await onSubmit(title.trim(), body.trim(), category);
-                setProblem(refused);
-                if (!refused) {
-                  setTitle('');
-                  setBody('');
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}>
+      {/*
+        Without this the keyboard covers the bottom of the body box on iOS.
+        On Android the sheet is full screen and edge-to-edge, so it pads by
+        the status bar (the Cancel / Post row sat under it and Post could not
+        be tapped, T465), by the navigation bar, and by the keyboard, which
+        Android does not resize the window for. On iOS a page sheet starts
+        below the status bar on its own.
+      */}
+      <View
+        ref={keyboard.ref}
+        style={{
+          flex: 1,
+          backgroundColor: colors.background,
+          paddingTop: android ? insets.top : 0,
+          paddingBottom: android ? Math.max(keyboard.inset, insets.bottom) : 0,
+        }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1, backgroundColor: colors.background, padding: Spacing.md, gap: Spacing.md }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel"
+              hitSlop={12}
+              style={{ justifyContent: 'center', ...webSlop({}, SHEET_ACTION_SLOP) }}>
+              <Text tone="tint">Cancel</Text>
+            </Pressable>
+            <Text variant="heading">New topic</Text>
+            <Pressable
+              disabled={busy || !title.trim() || !body.trim()}
+              onPress={async () => {
+                setBusy(true);
+                try {
+                  const refused = await onSubmit(title.trim(), body.trim(), category);
+                  setProblem(refused);
+                  if (!refused) {
+                    setTitle('');
+                    setBody('');
+                  }
+                } finally {
+                  setBusy(false);
                 }
-              } finally {
-                setBusy(false);
-              }
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Post topic"
-            accessibilityState={{ disabled: busy || !title.trim() || !body.trim() }}
-            hitSlop={12}
-            style={{ justifyContent: 'center', ...webSlop({}, SHEET_ACTION_SLOP) }}>
-            <Text tone="tint" style={{ opacity: title.trim() && body.trim() ? 1 : 0.4 }}>
-              Post
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Post topic"
+              accessibilityState={{ disabled: busy || !title.trim() || !body.trim() }}
+              hitSlop={12}
+              style={{ justifyContent: 'center', ...webSlop({}, SHEET_ACTION_SLOP) }}>
+              <Text tone="tint" style={{ opacity: title.trim() && body.trim() ? 1 : 0.4 }}>
+                Post
+              </Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            /*
+             * `flexGrow: 0` is not tidiness. A `ScrollView` defaults to `flex: 1`,
+             * and a horizontal one inside this column took every pixel the sheet
+             * had left: at 390x844 the chips sat under the header and the Title
+             * and body boxes were pushed 520pt down to the bottom edge, with the
+             * body box running off the screen. `flexShrink: 0` keeps the row at
+             * its own height when the keyboard takes the space back.
+             */
+            style={{ flexGrow: 0, flexShrink: 0, marginVertical: -Spacing.xs - 1 }}
+            contentContainerStyle={{ gap: Spacing.sm, paddingVertical: Spacing.xs + 1 }}>
+            {CATEGORIES.map((c) => (
+              <FilterChip
+                key={c.id}
+                label={c.label}
+                selected={category === c.id}
+                onPress={() => setCategory(c.id)}
+              />
+            ))}
+          </ScrollView>
+
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Title"
+            placeholderTextColor={colors.textTertiary}
+            style={field}
+            accessibilityLabel="Post title"
+            maxLength={120}
+          />
+          <TextInput
+            value={body}
+            onChangeText={setBody}
+            placeholder="Say a bit more…"
+            placeholderTextColor={colors.textTertiary}
+            // Capped, so a long post scrolls inside the box instead of growing
+            // it off the bottom of the sheet.
+            style={[field, { minHeight: 140, maxHeight: 240, textAlignVertical: 'top' }]}
+            multiline
+            accessibilityLabel="Post body"
+            maxLength={2000}
+          />
+          {problem ? (
+            <Text variant="subhead" tone="danger" accessibilityLiveRegion="polite">
+              {problem}
             </Text>
-          </Pressable>
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          /*
-           * `flexGrow: 0` is not tidiness. A `ScrollView` defaults to `flex: 1`,
-           * and a horizontal one inside this column took every pixel the sheet
-           * had left: at 390x844 the chips sat under the header and the Title
-           * and body boxes were pushed 520pt down to the bottom edge, with the
-           * body box running off the screen. `flexShrink: 0` keeps the row at
-           * its own height when the keyboard takes the space back.
-           */
-          style={{ flexGrow: 0, flexShrink: 0, marginVertical: -Spacing.xs - 1 }}
-          contentContainerStyle={{ gap: Spacing.sm, paddingVertical: Spacing.xs + 1 }}>
-          {CATEGORIES.map((c) => (
-            <FilterChip
-              key={c.id}
-              label={c.label}
-              selected={category === c.id}
-              onPress={() => setCategory(c.id)}
-            />
-          ))}
-        </ScrollView>
-
-        <TextInput
-          value={title}
-          onChangeText={setTitle}
-          placeholder="Title"
-          placeholderTextColor={colors.textTertiary}
-          style={field}
-          accessibilityLabel="Post title"
-          maxLength={120}
-        />
-        <TextInput
-          value={body}
-          onChangeText={setBody}
-          placeholder="Say a bit more…"
-          placeholderTextColor={colors.textTertiary}
-          // Capped, so a long post scrolls inside the box instead of growing
-          // it off the bottom of the sheet.
-          style={[field, { minHeight: 140, maxHeight: 240, textAlignVertical: 'top' }]}
-          multiline
-          accessibilityLabel="Post body"
-          maxLength={2000}
-        />
-        {problem ? (
-          <Text variant="subhead" tone="danger" accessibilityLiveRegion="polite">
-            {problem}
-          </Text>
-        ) : null}
-      </KeyboardAvoidingView>
+          ) : null}
+        </KeyboardAvoidingView>
+      </View>
     </Modal>
   );
 }

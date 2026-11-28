@@ -22,7 +22,7 @@ import {
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { DECORATIVE } from '@/components/a11y';
+import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
 import { Button, SquareIconButton } from '@/components/button';
 import { Chevron, Icon, type IconName } from '@/components/icon';
@@ -635,6 +635,9 @@ export default function SessionDetailScreen() {
 
 type SessionTab = 'about' | 'qa' | 'poll';
 
+/** The invisible part of a session tab's target; see `UnderlineTabs`. */
+const TAB_SLOP = { top: 4, bottom: 4, left: 12, right: 12 };
+
 /** `?section=qa` from a link (Home's "Ask a question", the preview tour) or About. */
 function asTab(value: string | undefined): SessionTab {
   return value === 'qa' || value === 'poll' ? value : 'about';
@@ -688,7 +691,13 @@ function UnderlineTabs({
             accessibilityRole="tab"
             accessibilityState={{ selected }}
             accessibilityLabel={t.label}
+            // Drawn 36 high and as wide as the label ("Poll" is 26pt). The
+            // slop takes every tab to 44 by at least 44: 4 above and below,
+            // and half of the 24pt gap on each side, so neighbours never
+            // overlap.
+            hitSlop={TAB_SLOP}
             style={{
+              ...webSlop({}, TAB_SLOP),
               minHeight: HIT_TARGET - 8,
               justifyContent: 'flex-end',
               paddingBottom: 10,

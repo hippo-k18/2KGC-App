@@ -20,6 +20,7 @@ import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useDirectory } from '@/lib/data/directory';
 import { useAppAccess } from '@/lib/data/app-access';
 import { markThreadRead, sendMessage, useMessages, useThreads } from '@/lib/data/messages';
@@ -57,6 +58,8 @@ function otherFromThreadId(threadId?: string, uid?: string): string {
 export default function ThreadScreen() {
   const { threadId, to } = useLocalSearchParams<{ threadId: string; to?: string }>();
   const colors = useTheme();
+  // Android draws edge-to-edge and never resizes for the keyboard.
+  const keyboard = useAndroidKeyboardInset();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { people, error: peopleError } = useDirectory();
@@ -170,141 +173,145 @@ export default function ThreadScreen() {
           ) : null
         }
       />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}>
-        <FlatList
-          ref={listRef}
-          data={messages}
-          keyExtractor={(m) => m.id}
-          contentContainerStyle={{ flexGrow: 1, paddingHorizontal: Spacing.md, paddingVertical: 12, gap: 6 }}
-          renderItem={({ item }) => {
-            const mine = item.senderId === user?.uid;
-            return (
-              <View
-                style={{
-                  alignSelf: mine ? 'flex-end' : 'flex-start',
-                  backgroundColor: mine ? colors.accent : colors.surface,
-                  borderWidth: mine ? 0 : HAIRLINE,
-                  borderColor: colors.hairline,
-                  borderRadius: BUBBLE_RADIUS,
-                  borderBottomLeftRadius: mine ? BUBBLE_RADIUS : BUBBLE_TAIL,
-                  borderBottomRightRadius: mine ? BUBBLE_TAIL : BUBBLE_RADIUS,
-                  paddingHorizontal: 14,
-                  paddingVertical: 10,
-                  maxWidth: BUBBLE_MAX,
-                }}>
-                <Text tone={mine ? 'onAccent' : 'primary'}>{item.body}</Text>
-              </View>
-            );
-          }}
-          ListEmptyComponent={
-            // A thread reached from a profile genuinely has no messages, which is
-            // why this screen's empty state is an invitation. Over a refused read
-            // the same invitation appears above a conversation that already
-            // exists, and the reply the other person is waiting for is written as
-            // though it were the first thing ever said.
-            error ? (
-              <DataError error={error} subject="this conversation" onRetry={retry} />
-            ) : (
-              <EmptyState
-                icon="envelope"
-                title={`Say hello to ${name}`}
-                message="Messages are private between the two of you."
-              />
-            )
-          }
-        />
+      <View
+        ref={keyboard.ref}
+        style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboard.inset }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: colors.background }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={90}>
+          <FlatList
+            ref={listRef}
+            data={messages}
+            keyExtractor={(m) => m.id}
+            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: Spacing.md, paddingVertical: 12, gap: 6 }}
+            renderItem={({ item }) => {
+              const mine = item.senderId === user?.uid;
+              return (
+                <View
+                  style={{
+                    alignSelf: mine ? 'flex-end' : 'flex-start',
+                    backgroundColor: mine ? colors.accent : colors.surface,
+                    borderWidth: mine ? 0 : HAIRLINE,
+                    borderColor: colors.hairline,
+                    borderRadius: BUBBLE_RADIUS,
+                    borderBottomLeftRadius: mine ? BUBBLE_RADIUS : BUBBLE_TAIL,
+                    borderBottomRightRadius: mine ? BUBBLE_TAIL : BUBBLE_RADIUS,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    maxWidth: BUBBLE_MAX,
+                  }}>
+                  <Text tone={mine ? 'onAccent' : 'primary'}>{item.body}</Text>
+                </View>
+              );
+            }}
+            ListEmptyComponent={
+              // A thread reached from a profile genuinely has no messages, which is
+              // why this screen's empty state is an invitation. Over a refused read
+              // the same invitation appears above a conversation that already
+              // exists, and the reply the other person is waiting for is written as
+              // though it were the first thing ever said.
+              error ? (
+                <DataError error={error} subject="this conversation" onRetry={retry} />
+              ) : (
+                <EmptyState
+                  icon="envelope"
+                  title={`Say hello to ${name}`}
+                  message="Messages are private between the two of you."
+                />
+              )
+            }
+          />
 
-        {/*
-          The composer, or one line saying why there is not one.
-          `firestore.rules` refuses the send in both cases, so a box that
-          accepted a message here would take somebody's words and lose them.
-        */}
-        {canSend && !otherDeleted && filterError ? (
-          <Text
-            variant="subhead"
-            tone="danger"
-            accessibilityLiveRegion="polite"
-            style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
-            {filterError}
-          </Text>
-        ) : null}
-        {canSend && !otherDeleted ? (
-          <View
-            style={{
-              flexDirection: 'row',
-              alignItems: 'flex-end',
-              gap: Spacing.sm,
-              paddingHorizontal: 12,
-              paddingTop: 8,
-              paddingBottom: 8 + insets.bottom,
-              borderTopWidth: HAIRLINE,
-              borderTopColor: colors.hairline,
-              backgroundColor: colors.background,
-            }}>
-            <TextInput
-              value={draft}
-              onChangeText={setDraft}
-              placeholder="Message"
-              placeholderTextColor={colors.textTertiary}
-              accessibilityLabel="Write a message"
-              multiline
-              style={{
-                flex: 1,
-                minHeight: COMPOSER_HEIGHT,
-                maxHeight: 120,
-                backgroundColor: colors.surface,
-                borderWidth: HAIRLINE,
-                borderColor: colors.border,
-                borderRadius: COMPOSER_HEIGHT / 2,
-                paddingHorizontal: 16,
-                paddingTop: 9,
-                paddingBottom: 9,
-                fontSize: 16,
-                color: colors.text,
-              }}
-            />
-            <Pressable
-              disabled={!draft.trim()}
-              onPress={send}
-              accessibilityRole="button"
-              accessibilityLabel="Send"
-              accessibilityState={{ disabled: !draft.trim() }}
-              hitSlop={(HIT_TARGET - COMPOSER_HEIGHT) / 2}
-              style={{
-                width: COMPOSER_HEIGHT,
-                height: COMPOSER_HEIGHT,
-                borderRadius: COMPOSER_HEIGHT / 2,
-                justifyContent: 'center',
-                alignItems: 'center',
-                backgroundColor: colors.accent,
-                opacity: draft.trim() ? 1 : 0.4,
-              }}>
-              <Icon name="arrow.up" size={20} weight="semibold" color={colors.onAccent} />
-            </Pressable>
-          </View>
-        ) : (
-          <View
-            style={{
-              padding: Spacing.md,
-              paddingBottom: Spacing.md + insets.bottom,
-              borderTopWidth: HAIRLINE,
-              borderTopColor: colors.hairline,
-            }}>
-            <Text variant="subhead" tone="secondary">
-              {otherDeleted
-                ? 'This person deleted their account. You can still read this conversation.'
-                : isBlocked
-                ? `You blocked ${name || 'this person'}. Neither of you can send messages here. Unblock them from the menu above.`
-                : messagingEnabled
-                ? 'The event is over. You can still read this conversation.'
-                : 'Messaging is off for this event. You can still read this conversation.'}
+          {/*
+            The composer, or one line saying why there is not one.
+            `firestore.rules` refuses the send in both cases, so a box that
+            accepted a message here would take somebody's words and lose them.
+          */}
+          {canSend && !otherDeleted && filterError ? (
+            <Text
+              variant="subhead"
+              tone="danger"
+              accessibilityLiveRegion="polite"
+              style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
+              {filterError}
             </Text>
-          </View>
-        )}
-      </KeyboardAvoidingView>
+          ) : null}
+          {canSend && !otherDeleted ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'flex-end',
+                gap: Spacing.sm,
+                paddingHorizontal: 12,
+                paddingTop: 8,
+                paddingBottom: 8 + insets.bottom,
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+                backgroundColor: colors.background,
+              }}>
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Message"
+                placeholderTextColor={colors.textTertiary}
+                accessibilityLabel="Write a message"
+                multiline
+                style={{
+                  flex: 1,
+                  minHeight: COMPOSER_HEIGHT,
+                  maxHeight: 120,
+                  backgroundColor: colors.surface,
+                  borderWidth: HAIRLINE,
+                  borderColor: colors.border,
+                  borderRadius: COMPOSER_HEIGHT / 2,
+                  paddingHorizontal: 16,
+                  paddingTop: 9,
+                  paddingBottom: 9,
+                  fontSize: 16,
+                  color: colors.text,
+                }}
+              />
+              <Pressable
+                disabled={!draft.trim()}
+                onPress={send}
+                accessibilityRole="button"
+                accessibilityLabel="Send"
+                accessibilityState={{ disabled: !draft.trim() }}
+                hitSlop={(HIT_TARGET - COMPOSER_HEIGHT) / 2}
+                style={{
+                  width: COMPOSER_HEIGHT,
+                  height: COMPOSER_HEIGHT,
+                  borderRadius: COMPOSER_HEIGHT / 2,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  backgroundColor: colors.accent,
+                  opacity: draft.trim() ? 1 : 0.4,
+                }}>
+                <Icon name="arrow.up" size={20} weight="semibold" color={colors.onAccent} />
+              </Pressable>
+            </View>
+          ) : (
+            <View
+              style={{
+                padding: Spacing.md,
+                paddingBottom: Spacing.md + insets.bottom,
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+              }}>
+              <Text variant="subhead" tone="secondary">
+                {otherDeleted
+                  ? 'This person deleted their account. You can still read this conversation.'
+                  : isBlocked
+                  ? `You blocked ${name || 'this person'}. Neither of you can send messages here. Unblock them from the menu above.`
+                  : messagingEnabled
+                  ? 'The event is over. You can still read this conversation.'
+                  : 'Messaging is off for this event. You can still read this conversation.'}
+              </Text>
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </View>
     </>
   );
 }

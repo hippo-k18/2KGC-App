@@ -114,7 +114,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
         padding: 0 2px;
         background: none;
         border-radius: 0;
-        color: #6b7686;
+        color: #5f6a7a;
       }
 
       /* The glyph the web build never renders. */

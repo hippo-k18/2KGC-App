@@ -56,8 +56,8 @@ export const Colors = {
     textBody: '#2A3646',
     /** Meta lines and section labels. */
     textSecondary: '#5B6676',
-    /** Timestamps, the inactive tab, placeholders. */
-    textTertiary: '#6B7686',
+    /** Timestamps, the inactive tab, placeholders. 4.6:1 or better on every light surface, fill included. */
+    textTertiary: '#5F6A7A',
     /** Disclosure chevrons only (decorative). */
     chevron: '#A3ADBB',
     /** Primary buttons, links, active tab, selected day. */

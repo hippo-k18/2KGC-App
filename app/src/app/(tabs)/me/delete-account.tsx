@@ -6,6 +6,7 @@ import { Button } from '@/components/button';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
+import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { logout, useAuth } from '@/lib/auth/auth-provider';
 import { deleteMyAccount } from '@/lib/auth/delete-account';
@@ -20,6 +21,7 @@ import { deleteMyAccount } from '@/lib/auth/delete-account';
 const CONFIRM_WORD = 'DELETE';
 
 export default function DeleteAccountScreen() {
+  const tabBarInset = useTabBarInset();
   const colors = useTheme();
   const { user } = useAuth();
   const router = useRouter();
@@ -50,7 +52,14 @@ export default function DeleteAccountScreen() {
         style={{ flex: 1, backgroundColor: colors.background }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={90}>
-        <ScrollView contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl }}>
+        <ScrollView
+          contentContainerStyle={{
+            padding: Spacing.md,
+            gap: Spacing.md,
+            // Clear of the iOS tab bar: on an SE the delete button stayed
+            // under it even at the end of the scroll (T465). 0 on Android.
+            paddingBottom: Spacing.xxl + tabBarInset,
+          }}>
           <View style={{ gap: Spacing.xs, paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
             <Text variant="title" accessibilityRole="header">
               Delete account

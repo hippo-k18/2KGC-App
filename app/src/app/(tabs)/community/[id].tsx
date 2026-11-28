@@ -24,6 +24,7 @@ import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skelet
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
+import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
@@ -60,6 +61,8 @@ const COMPOSER_HEIGHT = 40;
 export default function PostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useTheme();
+  // Android draws edge-to-edge and never resizes for the keyboard.
+  const keyboard = useAndroidKeyboardInset();
   const tabBarInset = useTabBarInset();
   const { user } = useAuth();
   const { writesOpen } = useAppAccess();
@@ -199,322 +202,326 @@ export default function PostScreen() {
   return (
     <>
       {header}
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}>
-        <ScrollView
-          contentInsetAdjustmentBehavior="automatic"
-          contentContainerStyle={{
-            paddingHorizontal: Layout.cardGutter,
-            paddingTop: Spacing.sm,
-            paddingBottom: Spacing.lg,
-          }}>
-          <View
-            style={{
-              backgroundColor: colors.surface,
-              borderRadius: Radius.lg,
-              borderWidth: HAIRLINE,
-              borderColor: colors.hairline,
-              padding: Spacing.md,
-              gap: Spacing.sm,
+      <View
+        ref={keyboard.ref}
+        style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboard.inset }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: colors.background }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={90}>
+          <ScrollView
+            contentInsetAdjustmentBehavior="automatic"
+            contentContainerStyle={{
+              paddingHorizontal: Layout.cardGutter,
+              paddingTop: Spacing.sm,
+              paddingBottom: Spacing.lg,
             }}>
-            <Text variant="label" tone="teal">
-              {categoryLabel(post.category)}
-            </Text>
+            <View
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: Radius.lg,
+                borderWidth: HAIRLINE,
+                borderColor: colors.hairline,
+                padding: Spacing.md,
+                gap: Spacing.sm,
+              }}>
+              <Text variant="label" tone="teal">
+                {categoryLabel(post.category)}
+              </Text>
 
-            {editing ? (
-              <>
-                <TextInput
-                  value={editTitle}
-                  onChangeText={setEditTitle}
-                  style={{
-                    fontSize: 20,
-                    fontWeight: '600',
-                    color: colors.text,
-                    borderWidth: HAIRLINE,
-                    borderColor: colors.border,
-                    borderRadius: Radius.button,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                  }}
-                  accessibilityLabel="Edit title"
-                />
-                <TextInput
-                  value={editBody}
-                  onChangeText={setEditBody}
-                  multiline
-                  style={{
-                    fontSize: 16,
-                    color: colors.text,
-                    minHeight: 90,
-                    textAlignVertical: 'top',
-                    borderWidth: HAIRLINE,
-                    borderColor: colors.border,
-                    borderRadius: Radius.button,
-                    paddingHorizontal: 12,
-                    paddingVertical: 10,
-                  }}
-                  accessibilityLabel="Edit body"
-                />
-                <View style={{ flexDirection: 'row', gap: Spacing.md }}>
-                  <Pressable
-                    onPress={() => setEditing(false)}
-                    accessibilityRole="button"
-                    style={{ minHeight: HIT_TARGET, justifyContent: 'center' }}>
-                    <Text tone="secondary">Cancel</Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={async () => {
-                      if (findBlockedWord(editTitle) || findBlockedWord(editBody)) {
-                        setFilterError(WORD_FILTER_MESSAGE);
-                        return;
-                      }
-                      setFilterError(null);
-                      await editPost(post.id, { title: editTitle.trim(), body: editBody.trim() });
-                      setEditing(false);
+              {editing ? (
+                <>
+                  <TextInput
+                    value={editTitle}
+                    onChangeText={setEditTitle}
+                    style={{
+                      fontSize: 20,
+                      fontWeight: '600',
+                      color: colors.text,
+                      borderWidth: HAIRLINE,
+                      borderColor: colors.border,
+                      borderRadius: Radius.button,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
                     }}
-                    accessibilityRole="button"
-                    style={{ minHeight: HIT_TARGET, justifyContent: 'center' }}>
-                    <Text tone="tint">Save</Text>
-                  </Pressable>
-                </View>
-              </>
-            ) : (
-              <>
-                <Text variant="title2" accessibilityRole="header">
-                  {post.title}
-                </Text>
-                <Text variant="subhead" tone="tertiary">
-                  {byline(post.authorId, post.createdAt)}
-                </Text>
-                <Text variant="paragraph" tone="body">
-                  {post.body}
-                </Text>
-                {post.editedAt ? (
-                  <Text variant="caption" tone="tertiary">
-                    Edited
+                    accessibilityLabel="Edit title"
+                  />
+                  <TextInput
+                    value={editBody}
+                    onChangeText={setEditBody}
+                    multiline
+                    style={{
+                      fontSize: 16,
+                      color: colors.text,
+                      minHeight: 90,
+                      textAlignVertical: 'top',
+                      borderWidth: HAIRLINE,
+                      borderColor: colors.border,
+                      borderRadius: Radius.button,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                    }}
+                    accessibilityLabel="Edit body"
+                  />
+                  <View style={{ flexDirection: 'row', gap: Spacing.md }}>
+                    <Pressable
+                      onPress={() => setEditing(false)}
+                      accessibilityRole="button"
+                      style={{ minHeight: HIT_TARGET, justifyContent: 'center' }}>
+                      <Text tone="secondary">Cancel</Text>
+                    </Pressable>
+                    <Pressable
+                      onPress={async () => {
+                        if (findBlockedWord(editTitle) || findBlockedWord(editBody)) {
+                          setFilterError(WORD_FILTER_MESSAGE);
+                          return;
+                        }
+                        setFilterError(null);
+                        await editPost(post.id, { title: editTitle.trim(), body: editBody.trim() });
+                        setEditing(false);
+                      }}
+                      accessibilityRole="button"
+                      style={{ minHeight: HIT_TARGET, justifyContent: 'center' }}>
+                      <Text tone="tint">Save</Text>
+                    </Pressable>
+                  </View>
+                </>
+              ) : (
+                <>
+                  <Text variant="title2" accessibilityRole="header">
+                    {post.title}
                   </Text>
-                ) : null}
-              </>
-            )}
+                  <Text variant="subhead" tone="tertiary">
+                    {byline(post.authorId, post.createdAt)}
+                  </Text>
+                  <Text variant="paragraph" tone="body">
+                    {post.body}
+                  </Text>
+                  {post.editedAt ? (
+                    <Text variant="caption" tone="tertiary">
+                      Edited
+                    </Text>
+                  ) : null}
+                </>
+              )}
 
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: 4 }}>
-              <Pressable
-                onPress={async () => {
-                  if (!user) return;
-                  const on = !iReacted;
-                  const result = await toggleReaction(post.id, user.uid, on);
-                  // Moved only on a write that landed. The thumb itself is a
-                  // live listener on the reader's own document and needs no
-                  // help; the total does, because nothing it listens to changes.
-                  if (result.ok) adjustLikes(post.id, on ? 1 : -1);
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={iReacted ? 'Remove your reaction' : 'React to this post'}
-                accessibilityState={{ selected: iReacted }}
-                hitSlop={REACTION_SLOP}
-                style={{ justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
-                <Text tone={iReacted ? 'tint' : 'secondary'}>
-                  {/* A dash until the count arrives — see `useSubcollectionCounts`. */}
-                  👍 {likes?.[post.id] ?? '—'}
-                </Text>
-              </Pressable>
-
-              {/* Editing your own post — Whova cannot, and it is a top complaint. */}
-              {mine && !editing ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: 4 }}>
                 <Pressable
-                  onPress={() => {
-                    setEditTitle(post.title);
-                    setEditBody(post.body);
-                    setEditing(true);
+                  onPress={async () => {
+                    if (!user) return;
+                    const on = !iReacted;
+                    const result = await toggleReaction(post.id, user.uid, on);
+                    // Moved only on a write that landed. The thumb itself is a
+                    // live listener on the reader's own document and needs no
+                    // help; the total does, because nothing it listens to changes.
+                    if (result.ok) adjustLikes(post.id, on ? 1 : -1);
                   }}
                   accessibilityRole="button"
+                  accessibilityLabel={iReacted ? 'Remove your reaction' : 'React to this post'}
+                  accessibilityState={{ selected: iReacted }}
                   hitSlop={REACTION_SLOP}
                   style={{ justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
-                  <Text tone="tint">Edit</Text>
+                  <Text tone={iReacted ? 'tint' : 'secondary'}>
+                    {/* A dash until the count arrives — see `useSubcollectionCounts`. */}
+                    👍 {likes?.[post.id] ?? '—'}
+                  </Text>
                 </Pressable>
+
+                {/* Editing your own post — Whova cannot, and it is a top complaint. */}
+                {mine && !editing ? (
+                  <Pressable
+                    onPress={() => {
+                      setEditTitle(post.title);
+                      setEditBody(post.body);
+                      setEditing(true);
+                    }}
+                    accessibilityRole="button"
+                    hitSlop={REACTION_SLOP}
+                    style={{ justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
+                    <Text tone="tint">Edit</Text>
+                  </Pressable>
+                ) : null}
+                <View style={{ flex: 1 }} />
+                <SafetyMenu
+                  target={{ type: 'communityPost', postId: post.id }}
+                  authorId={blockable(post.authorId)}
+                  authorName={names.get(post.authorId)}
+                  subject="this post"
+                />
+              </View>
+              {filterError && editing ? (
+                <Text variant="subhead" tone="danger" accessibilityLiveRegion="polite">
+                  {filterError}
+                </Text>
               ) : null}
-              <View style={{ flex: 1 }} />
-              <SafetyMenu
-                target={{ type: 'communityPost', postId: post.id }}
-                authorId={blockable(post.authorId)}
-                authorName={names.get(post.authorId)}
-                subject="this post"
-              />
             </View>
-            {filterError && editing ? (
-              <Text variant="subhead" tone="danger" accessibilityLiveRegion="polite">
-                {filterError}
+
+            {/* The count below is drawn from the loaded page, so a refused read
+                renders a confident "0 replies" over a discussion. */}
+            {repliesError ? (
+              <View style={{ paddingTop: Spacing.md }}>
+                <DataErrorBanner
+                  error={repliesError}
+                  subject="the replies to this topic"
+                  onRetry={retryReplies}
+                />
+              </View>
+            ) : (
+              <Text
+                variant="subhead"
+                tone="secondary"
+                accessibilityRole="header"
+                style={{
+                  fontWeight: '600',
+                  paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+                  paddingTop: 22,
+                  paddingBottom: 8,
+                }}>
+                {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
+              </Text>
+            )}
+
+            {/*
+              A heading with nothing under it. "0 replies" over 500pt of empty
+              grey said only that the screen had finished loading; it did not say
+              that the thread is open and that a reply is the next thing to do.
+              Suppressed when the read failed, because the banner above already
+              holds the floor.
+            */}
+            {!repliesError && replies.length === 0 ? (
+              <Text
+                variant="callout"
+                tone="secondary"
+                style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+                {writesOpen ? 'No replies yet. Be the first.' : 'No replies.'}
               </Text>
             ) : null}
-          </View>
 
-          {/* The count below is drawn from the loaded page, so a refused read
-              renders a confident "0 replies" over a discussion. */}
-          {repliesError ? (
-            <View style={{ paddingTop: Spacing.md }}>
-              <DataErrorBanner
-                error={repliesError}
-                subject="the replies to this topic"
-                onRetry={retryReplies}
-              />
-            </View>
-          ) : (
-            <Text
-              variant="subhead"
-              tone="secondary"
-              accessibilityRole="header"
-              style={{
-                fontWeight: '600',
-                paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
-                paddingTop: 22,
-                paddingBottom: 8,
-              }}>
-              {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
-            </Text>
-          )}
+            {/* Replies share one grouped card, separated by inset hairlines. */}
+            {replies.map((r, i) => (
+              <View
+                key={r.id}
+                style={[
+                  { backgroundColor: colors.surface },
+                  groupEdge(colors.hairline, i === 0, i === replies.length - 1),
+                ]}>
+                <View style={{ paddingHorizontal: Spacing.md, paddingTop: 12, paddingBottom: 4, gap: 4 }}>
+                  <Text variant="callout">{r.body}</Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                    <Text variant="subhead" tone="tertiary" style={{ flex: 1 }}>
+                      {byline(r.authorId, r.createdAt)}
+                    </Text>
+                    <SafetyMenu
+                      target={{ type: 'reply', postId: post.id, replyId: r.id }}
+                      authorId={blockable(r.authorId)}
+                      authorName={names.get(r.authorId)}
+                      subject="this reply"
+                    />
+                  </View>
+                </View>
+                {i < replies.length - 1 ? (
+                  <View
+                    style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }}
+                  />
+                ) : null}
+              </View>
+            ))}
+          </ScrollView>
 
           {/*
-            A heading with nothing under it. "0 replies" over 500pt of empty
-            grey said only that the screen had finished loading; it did not say
-            that the thread is open and that a reply is the next thing to do.
-            Suppressed when the read failed, because the banner above already
-            holds the floor.
+            The reply box goes when the event does. `firestore.rules` refuses the
+            write past the read-only boundary, so a box that still accepted a
+            reply here would take what somebody typed and drop it.
           */}
-          {!repliesError && replies.length === 0 ? (
+          {writesOpen && filterError && !editing ? (
             <Text
-              variant="callout"
-              tone="secondary"
-              style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
-              {writesOpen ? 'No replies yet. Be the first.' : 'No replies.'}
+              variant="subhead"
+              tone="danger"
+              accessibilityLiveRegion="polite"
+              style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
+              {filterError}
             </Text>
           ) : null}
-
-          {/* Replies share one grouped card, separated by inset hairlines. */}
-          {replies.map((r, i) => (
-            <View
-              key={r.id}
-              style={[
-                { backgroundColor: colors.surface },
-                groupEdge(colors.hairline, i === 0, i === replies.length - 1),
-              ]}>
-              <View style={{ paddingHorizontal: Spacing.md, paddingTop: 12, paddingBottom: 4, gap: 4 }}>
-                <Text variant="callout">{r.body}</Text>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Text variant="subhead" tone="tertiary" style={{ flex: 1 }}>
-                    {byline(r.authorId, r.createdAt)}
-                  </Text>
-                  <SafetyMenu
-                    target={{ type: 'reply', postId: post.id, replyId: r.id }}
-                    authorId={blockable(r.authorId)}
-                    authorName={names.get(r.authorId)}
-                    subject="this reply"
-                  />
-                </View>
-              </View>
-              {i < replies.length - 1 ? (
-                <View
-                  style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }}
-                />
-              ) : null}
-            </View>
-          ))}
-        </ScrollView>
-
-        {/*
-          The reply box goes when the event does. `firestore.rules` refuses the
-          write past the read-only boundary, so a box that still accepted a
-          reply here would take what somebody typed and drop it.
-        */}
-        {writesOpen && filterError && !editing ? (
-          <Text
-            variant="subhead"
-            tone="danger"
-            accessibilityLiveRegion="polite"
-            style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
-            {filterError}
-          </Text>
-        ) : null}
-        {writesOpen ? (
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'flex-end',
-            gap: Spacing.sm,
-            paddingHorizontal: 12,
-            paddingTop: 8,
-            // Clear of the iOS tab bar, which hid the reply box.
-            paddingBottom: 8 + tabBarInset,
-            borderTopWidth: HAIRLINE,
-            borderTopColor: colors.hairline,
-            backgroundColor: colors.background,
-          }}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Reply"
-            placeholderTextColor={colors.textTertiary}
-            accessibilityLabel="Write a reply"
-            style={{
-              flex: 1,
-              minHeight: COMPOSER_HEIGHT,
-              backgroundColor: colors.surface,
-              borderWidth: HAIRLINE,
-              borderColor: colors.border,
-              borderRadius: COMPOSER_HEIGHT / 2,
-              paddingHorizontal: 16,
-              paddingVertical: 9,
-              fontSize: 16,
-              color: colors.text,
-            }}
-          />
-          <Pressable
-            disabled={!draft.trim() || !user}
-            onPress={async () => {
-              if (!user) return;
-              const body = draft.trim();
-              if (findBlockedWord(body)) {
-                setFilterError(WORD_FILTER_MESSAGE);
-                return;
-              }
-              setFilterError(null);
-              setDraft('');
-              const result = await addReply(post.id, user.uid, body);
-              // Put back what was typed rather than lose it to a refused write.
-              if (!result.ok) setDraft((current) => current || body);
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Send reply"
-            accessibilityState={{ disabled: !draft.trim() || !user }}
-            hitSlop={(HIT_TARGET - COMPOSER_HEIGHT) / 2}
-            style={{
-              width: COMPOSER_HEIGHT,
-              height: COMPOSER_HEIGHT,
-              borderRadius: COMPOSER_HEIGHT / 2,
-              justifyContent: 'center',
-              alignItems: 'center',
-              backgroundColor: colors.accent,
-              opacity: draft.trim() ? 1 : 0.4,
-            }}>
-            <Icon name="arrow.up" size={20} weight="semibold" color={colors.onAccent} />
-          </Pressable>
-        </View>
-        ) : (
+          {writesOpen ? (
           <View
             style={{
-              padding: Spacing.md,
-              paddingBottom: Spacing.md + tabBarInset,
+              flexDirection: 'row',
+              alignItems: 'flex-end',
+              gap: Spacing.sm,
+              paddingHorizontal: 12,
+              paddingTop: 8,
+              // Clear of the iOS tab bar, which hid the reply box.
+              paddingBottom: 8 + tabBarInset,
               borderTopWidth: HAIRLINE,
               borderTopColor: colors.hairline,
               backgroundColor: colors.background,
             }}>
-            <Text variant="subhead" tone="secondary">
-              The event is over. The board is still here to read.
-            </Text>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Reply"
+              placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="Write a reply"
+              style={{
+                flex: 1,
+                minHeight: COMPOSER_HEIGHT,
+                backgroundColor: colors.surface,
+                borderWidth: HAIRLINE,
+                borderColor: colors.border,
+                borderRadius: COMPOSER_HEIGHT / 2,
+                paddingHorizontal: 16,
+                paddingVertical: 9,
+                fontSize: 16,
+                color: colors.text,
+              }}
+            />
+            <Pressable
+              disabled={!draft.trim() || !user}
+              onPress={async () => {
+                if (!user) return;
+                const body = draft.trim();
+                if (findBlockedWord(body)) {
+                  setFilterError(WORD_FILTER_MESSAGE);
+                  return;
+                }
+                setFilterError(null);
+                setDraft('');
+                const result = await addReply(post.id, user.uid, body);
+                // Put back what was typed rather than lose it to a refused write.
+                if (!result.ok) setDraft((current) => current || body);
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Send reply"
+              accessibilityState={{ disabled: !draft.trim() || !user }}
+              hitSlop={(HIT_TARGET - COMPOSER_HEIGHT) / 2}
+              style={{
+                width: COMPOSER_HEIGHT,
+                height: COMPOSER_HEIGHT,
+                borderRadius: COMPOSER_HEIGHT / 2,
+                justifyContent: 'center',
+                alignItems: 'center',
+                backgroundColor: colors.accent,
+                opacity: draft.trim() ? 1 : 0.4,
+              }}>
+              <Icon name="arrow.up" size={20} weight="semibold" color={colors.onAccent} />
+            </Pressable>
           </View>
-        )}
-      </KeyboardAvoidingView>
+          ) : (
+            <View
+              style={{
+                padding: Spacing.md,
+                paddingBottom: Spacing.md + tabBarInset,
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+                backgroundColor: colors.background,
+              }}>
+              <Text variant="subhead" tone="secondary">
+                The event is over. The board is still here to read.
+              </Text>
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </View>
     </>
   );
 }

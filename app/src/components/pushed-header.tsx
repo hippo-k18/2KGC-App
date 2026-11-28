@@ -226,10 +226,18 @@ function BackButton({
         style={styles.backButton}>
         {({ pressed }) => (
           <View style={[styles.backButtonRow, { opacity: pressed ? 0.4 : 1 }]}>
-            <Icon name="chevron.left" size={22} color={tintColor} />
-            <Text variant="body" style={tintColor ? { color: tintColor } : undefined}>
-              {label}
-            </Text>
+            {/* Android's own back is a bare arrow, so this matches the native
+                button on every other Android screen; the label is spoken. */}
+            {Platform.OS === 'android' ? (
+              <Icon name="arrow.left" size={24} color={tintColor} />
+            ) : (
+              <>
+                <Icon name="chevron.left" size={22} color={tintColor} />
+                <Text variant="body" style={tintColor ? { color: tintColor } : undefined}>
+                  {label}
+                </Text>
+              </>
+            )}
           </View>
         )}
       </Pressable>
