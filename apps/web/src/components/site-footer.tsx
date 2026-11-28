@@ -60,6 +60,10 @@ export function SiteFooter({
             <p>
               <a href={`mailto:${contactEmail}`}>{contactEmail}</a>
             </p>
+            <p className="footer-email">
+              KGC Learn and CEU questions:{' '}
+              <a href={`mailto:${SITE.educationEmail}`}>{SITE.educationEmail}</a>
+            </p>
           </div>
 
           <div>

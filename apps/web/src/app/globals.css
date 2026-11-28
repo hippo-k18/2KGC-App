@@ -2570,6 +2570,16 @@ a.logo-card:hover {
 }
 
 /*
+ * The education address follows its label in a sentence, so it stays inline
+ * and wraps with the text on a phone instead of dropping to its own line.
+ */
+.site-footer .footer-email a {
+  display: inline;
+  padding: 0;
+  overflow-wrap: anywhere;
+}
+
+/*
  * The four footer columns, which were rendering as one stacked column on every
  * page of the site.
  *

@@ -75,6 +75,12 @@ export const SITE = {
    */
   partnerEmail: 'partner@knowledgegraph.tech',
   /*
+   * KGC Learn and CEU questions (change request BlxSxfwJ5qsTGMNh7Xxs,
+   * 2026-11-27): shown in the footer beside `contactEmail`. The /learn page
+   * names it too, from the Learn editor's own data rather than this constant.
+   */
+  educationEmail: 'education@knowledgegraph.tech',
+  /*
    * The conference's real switchboard, read off the live /hcls "Find us" block.
    * Not invented — a wrong phone number on a conference site is worse than none,
    * which is why this had been left out entirely rather than guessed.
