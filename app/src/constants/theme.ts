@@ -128,7 +128,8 @@ export const Colors = {
     text: '#EEF2F7',
     textBody: '#C9D2DE',
     textSecondary: '#9AA6B8',
-    textTertiary: '#8794A8',
+    /** 4.8:1 or better on every dark surface, accentSoft and hairline included. */
+    textTertiary: '#929FB2',
     chevron: '#5D6A7E',
     /** Filled buttons flip to light accent with dark text. */
     accent: '#8FB3EE',

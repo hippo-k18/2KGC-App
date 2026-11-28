@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { ScrollView, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { Button } from '@/components/button';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
+import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { logout, useAuth } from '@/lib/auth/auth-provider';
@@ -22,6 +23,8 @@ const CONFIRM_WORD = 'DELETE';
 
 export default function DeleteAccountScreen() {
   const tabBarInset = useTabBarInset();
+  const keyboard = useAndroidKeyboardInset();
+  const scroller = useRef<ScrollView>(null);
   const colors = useTheme();
   const { user } = useAuth();
   const router = useRouter();
@@ -48,11 +51,20 @@ export default function DeleteAccountScreen() {
   return (
     <>
       <PushedHeader title="Delete account" backTitle="Me" backHref="/me" />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}>
+      {/*
+        The confirm field and the button under it must stay above the
+        keyboard (T465: on iPhone 16 the field sat half under it). iOS insets
+        the scroll view by the keyboard and the field scrolls the button into
+        view when it is focused; Android, which draws edge-to-edge and never
+        resizes for the keyboard, pads the screen by the overlap instead.
+      */}
+      <View
+        ref={keyboard.ref}
+        style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboard.inset }}>
         <ScrollView
+          ref={scroller}
+          automaticallyAdjustKeyboardInsets
+          keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             padding: Spacing.md,
             gap: Spacing.md,
@@ -114,6 +126,7 @@ export default function DeleteAccountScreen() {
               placeholder={CONFIRM_WORD}
               placeholderTextColor={colors.textTertiary}
               accessibilityLabel={`Type ${CONFIRM_WORD} to confirm`}
+              onFocus={() => setTimeout(() => scroller.current?.scrollToEnd({ animated: true }), 350)}
               style={{
                 backgroundColor: colors.surface,
                 borderWidth: HAIRLINE,
@@ -142,7 +155,7 @@ export default function DeleteAccountScreen() {
             busy={busy}
           />
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </>
   );
 }
