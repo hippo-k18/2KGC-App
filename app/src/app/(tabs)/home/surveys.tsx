@@ -4,13 +4,12 @@ import { useRouter } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { Chevron } from '@/components/icon';
 import { ListRow } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Radius, Spacing } from '@/constants/theme';
 import { isOpen, useAnsweredSurveys, useSurveys } from '@/lib/data/surveys';
 
 /**
@@ -62,7 +61,7 @@ export default function SurveysScreen() {
         <Screen grouped>
           <SkeletonScreen
             label="the surveys"
-            slowNotice="Still loading. The app cannot reach the server.">
+            slowNotice="Still loading. Check your connection.">
             <SkeletonBlock width="40%" height={26} />
             <SkeletonBlock height={64} radius={Radius.lg} />
             <SkeletonBlock height={64} radius={Radius.lg} />
@@ -78,8 +77,8 @@ export default function SurveysScreen() {
     <>
       <PushedHeader backTitle="Home" backHref="/home" />
 
-      <Screen grouped>
-        <View style={{ gap: Spacing.xs }}>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
           <Text variant="title" accessibilityRole="header">
             Surveys
           </Text>
@@ -90,7 +89,7 @@ export default function SurveysScreen() {
         </View>
 
         {rows.length ? (
-          <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+          <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 18 }}>
             {rows.map((s, i, arr) => {
               const open = isOpen(s, now);
               const done = answered.has(s.id);
@@ -110,7 +109,7 @@ export default function SurveysScreen() {
                         ? 'Closed'
                         : `${count} question${count === 1 ? '' : 's'}`
                   }
-                  trailing={<Chevron />}
+                  chevron
                   first={i === 0}
                   last={i === arr.length - 1}
                   // Openable either way: a closed or answered survey still shows
@@ -139,7 +138,10 @@ export default function SurveysScreen() {
             — which reads as the app being broken rather than as the answer
             already being recorded. */}
         {rows.length > 0 && !checked ? (
-          <Text variant="caption" tone="tertiary">
+          <Text
+            variant="caption"
+            tone="tertiary"
+            style={{ paddingHorizontal: Layout.titleGutter, paddingTop: Spacing.sm }}>
             Checking which of these you have already answered.
           </Text>
         ) : null}

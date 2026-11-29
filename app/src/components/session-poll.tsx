@@ -3,7 +3,7 @@ import { Pressable, View } from 'react-native';
 
 import { DataErrorBanner } from '@/components/data-error';
 import { Text } from '@/components/text';
-import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { failureCode } from '@/lib/data/errors';
 import { tallyState, useCastVote, useMyVote, usePolls } from '@/lib/data/qa';
@@ -69,25 +69,48 @@ function Poll({
 
   return (
     <View style={{ gap: Spacing.sm }}>
-      <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
-        <Text variant="heading" style={{ flex: 1 }}>
-          {poll.question}
+      {/*
+        Every other block on a session names itself — About, Materials,
+        Questions, Speaker — and this one arrived as a bare sentence between two
+        of them. Read at 390 it looks like part of the description rather than
+        something to tap, and the only hint that a tap does anything is the line
+        under the options saying results appear after you vote.
+      */}
+      <View
+        style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm, paddingHorizontal: 4 }}>
+        <Text
+          variant="subhead"
+          tone="secondary"
+          accessibilityRole="header"
+          style={{ flex: 1, fontWeight: '600' }}>
+          Poll
         </Text>
         {!poll.open ? (
-          <Text variant="label" tone="tertiary">
-            CLOSED
+          <Text variant="subhead" tone="tertiary" style={{ fontWeight: '600' }}>
+            Closed
           </Text>
         ) : null}
       </View>
+      <Text variant="heading">{poll.question}</Text>
 
-      <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
-        {poll.options.map((opt, i) => {
+      {/* Each option is its own outlined tile rather than a row in a grouped
+          card: they are answers to pick between, not a list to scan. */}
+      <View style={{ gap: Spacing.sm }}>
+        {poll.options.map((opt) => {
           const chosen = myVote?.optionIds?.includes(opt.id) ?? false;
           const count = poll.tallies?.[opt.id] ?? 0;
           const share = tallied ? count / total : 0;
 
           return (
-            <View key={opt.id} style={{ backgroundColor: colors.surface }}>
+            <View
+              key={opt.id}
+              style={{
+                backgroundColor: colors.surface,
+                borderRadius: Radius.md,
+                borderWidth: HAIRLINE,
+                borderColor: chosen ? colors.accent : colors.border,
+                overflow: 'hidden',
+              }}>
               <Pressable
                 onPress={() => choose(opt.id)}
                 disabled={!poll.open || busy}
@@ -105,8 +128,9 @@ function Poll({
                       : `Vote for ${opt.label}`
                 }
                 style={({ pressed }) => ({
-                  padding: Spacing.md,
-                  minHeight: 48,
+                  paddingHorizontal: 14,
+                  paddingVertical: 12,
+                  minHeight: HIT_TARGET,
                   justifyContent: 'center',
                   backgroundColor: pressed ? colors.surfacePressed : 'transparent',
                 })}>
@@ -120,7 +144,7 @@ function Poll({
                       top: 0,
                       bottom: 0,
                       width: `${Math.round(share * 100)}%`,
-                      backgroundColor: colors.tintSoft,
+                      backgroundColor: colors.accentSoft,
                     }}
                     accessibilityElementsHidden
                     importantForAccessibility="no-hide-descendants"
@@ -128,26 +152,24 @@ function Poll({
                 ) : null}
 
                 <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
-                  <Text style={{ flex: 1 }} tone={chosen ? 'tint' : 'primary'}>
+                  <Text
+                    variant="callout"
+                    style={{ flex: 1, fontWeight: chosen ? '600' : '400' }}
+                    tone={chosen ? 'tint' : 'primary'}>
                     {chosen ? '✓ ' : ''}
                     {opt.label}
                   </Text>
-                  {voted ? (
+                  {/* The dash is a share that has not arrived yet. On a poll
+                      nothing will ever count there is no share coming, and a
+                      column of four dashes under a sentence already saying so
+                      reads as a broken tally. */}
+                  {voted && (tallied || counted !== 'never-counted') ? (
                     <Text variant="subhead" tone="secondary">
                       {tallied ? `${Math.round(share * 100)}%` : '—'}
                     </Text>
                   ) : null}
                 </View>
               </Pressable>
-              {i < poll.options.length - 1 ? (
-                <View
-                  style={{
-                    height: HAIRLINE,
-                    backgroundColor: colors.separator,
-                    marginHorizontal: Spacing.md,
-                  }}
-                />
-              ) : null}
             </View>
           );
         })}
@@ -175,8 +197,7 @@ function Poll({
           poll where nothing will ever count the ballots. */}
       {voted && counted === 'never-counted' ? (
         <Text variant="caption" tone="tertiary">
-          Your vote is recorded. The ballots for this poll have not been counted,
-          so there is no result to show.
+          Your vote is recorded. Results are not available for this poll.
         </Text>
       ) : voted && !tallied ? (
         <Text variant="caption" tone="tertiary">

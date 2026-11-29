@@ -31,7 +31,15 @@ const titles = (q: string, limit?: number) => find(q, limit).hits.map((h) => h.t
 
 describe('the index itself', () => {
   it('covers the whole nav tree', () => {
-    expect(ENTRIES.length).toBe(215);
+    // Whova's 215, plus Engagement › Community › Reports (T210) and Tools ›
+    // Email Log (T274), which Whova has no screens for, and the call for
+    // speakers' five screens (T293), Content › Learn Page (T309) and Tools ›
+    // Change requests (T428) and the call for speakers' Speakers (T444).
+    expect(ENTRIES.length).toBe(225);
+  });
+
+  it('finds the Reports queue', () => {
+    expect(titles('reports')).toContain('Reports');
   });
 
   it('gives every entry a path that the catch-all can resolve', () => {
@@ -242,6 +250,12 @@ describe('the alias table stays honest', () => {
   it('says which word found a hit that no title matched', () => {
     const hit = find('refund').hits[0];
     expect(hit?.via).toBe('refund');
+  });
+
+  it('finds the merch totals on Ticket Add-ons (T452)', () => {
+    for (const q of ['merch sold', 'merch sales', 't-shirt sizes', 'tshirt', 'socks']) {
+      expect(find(q).hits[0]?.path, q).toBe('tickets/ticket-setup/ticket-add-ons');
+    }
   });
 
   it('leaves via unset when the title matched on its own', () => {

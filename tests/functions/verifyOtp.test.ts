@@ -262,7 +262,7 @@ describe('verifyOtp', () => {
     const ref = db.collection(COLLECTIONS.rateLimits).doc(ipCounterId('verifyOtp', CALLER_IP));
     await ref.set({
       kind: 'verifyOtp-ip',
-      count: 120,
+      count: 600, // IP_VERIFY_MAX in otp-core.ts
       windowStart: Timestamp.now(),
       updatedAt: Timestamp.now(),
       expiresAt: Timestamp.fromMillis(Date.now() + 15 * 60_000),

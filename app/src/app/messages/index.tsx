@@ -1,23 +1,27 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import { differenceInCalendarDays, format } from 'date-fns';
 
 import type { Timestamp } from '@kgc/shared';
 
-import { DECORATIVE } from '@/components/a11y';
+import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
+import { groupEdge } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
-import { EVENT } from '@/config/event';
-import { AVATAR_SIZE, HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { useEventSettings } from '@/lib/data/event-settings';
+import { AVATAR_SIZE, HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useAppAccess } from '@/lib/data/app-access';
 import { useDirectory } from '@/lib/data/directory';
 import { otherParticipant, totalUnread, useThreads } from '@/lib/data/messages';
+import { useBlocked } from '@/lib/data/safety';
+import { DELETED_USER_ID, DELETED_USER_NAME } from '@kgc/shared';
 
 /** Whova's inbox avatar is larger than a settings row's. */
 const INBOX_AVATAR = AVATAR_SIZE + Spacing.sm; // 52
@@ -74,20 +78,32 @@ export default function MessagesScreen() {
   const router = useRouter();
   const { from } = useLocalSearchParams<{ from?: string }>();
   const { user } = useAuth();
-  const { threads, loading, error, retry } = useThreads(user?.uid);
+  const { threads: allThreads, loading, error, retry } = useThreads(user?.uid);
+  // Conversations with people I blocked are left out of the inbox. The rules
+  // already stop either side writing in them.
+  const { blocked } = useBlocked();
+  const threads = useMemo(
+    () =>
+      allThreads && user
+        ? allThreads.filter((t) => !blocked.has(otherParticipant(t, user.uid)))
+        : allThreads,
+    [allThreads, blocked, user],
+  );
+  const { messagingEnabled } = useAppAccess();
   const { people, error: peopleError, retry: retryPeople } = useDirectory();
   // Session-scoped, not persisted: a preference this small is not worth a
   // storage round trip on launch, and the strip is one line of standing fact
   // rather than a nag.
   const [noticeDismissed, setNoticeDismissed] = useState(false);
 
-  const unread = totalUnread(threads, user?.uid);
+  const unread = totalUnread(threads, user?.uid, blocked);
   const personFor = (uid: string) => people?.find((p) => p.uid === uid);
-  const nameFor = (uid: string) => personFor(uid)?.name ?? 'Attendee';
+  const nameFor = (uid: string) =>
+    uid === DELETED_USER_ID ? DELETED_USER_NAME : (personFor(uid)?.name ?? 'Attendee');
   const origin = TABS[from as keyof typeof TABS] ?? TABS.people;
 
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface }}>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
       <PushedHeader
         // Whova puts the unread count in the title. Dropped when it is zero,
         // because "Messages (0)" is noise.
@@ -95,17 +111,30 @@ export default function MessagesScreen() {
         backTitle={origin.title}
         backHref={origin.href}
         popsToBackTitle
-        headerRight={() => (
-          <Pressable
-            onPress={() => router.push('/people')}
-            accessibilityRole="button"
-            accessibilityLabel="New message"
-            accessibilityHint="Opens the attendee list to choose someone"
-            hitSlop={Spacing.md}
-            style={({ pressed }) => ({ opacity: pressed ? 0.4 : 1 })}>
-            <Icon name="square.and.pencil" size={22} color={colors.onHeader} />
-          </Pressable>
-        )}
+        headerRight={() =>
+          // No compose button when nobody may start a conversation. The route
+          // is still reachable — an old notification, a back gesture — and what
+          // is already here stays readable, which is why this screen is not
+          // replaced outright.
+          messagingEnabled ? (
+            <Pressable
+              onPress={() => router.push('/people')}
+              accessibilityRole="button"
+              accessibilityLabel="New message"
+              accessibilityHint="Opens the attendee list to choose someone"
+              hitSlop={Spacing.md}
+              style={({ pressed }) => ({
+                opacity: pressed ? 0.4 : 1,
+                // 22pt glyph. Without this the browser target is the glyph.
+                // All of the sideways slop goes left: this is the last control
+                // on the bar, and padding on its right edge paints past the
+                // viewport and gives the whole screen a sideways scroll.
+                ...webSlop({}, { top: 11, bottom: 11, left: 22, right: 0 }),
+              })}>
+              <Icon name="square.and.pencil" size={22} color={colors.tint} />
+            </Pressable>
+          ) : null
+        }
       />
 
       <FlatList
@@ -113,7 +142,13 @@ export default function MessagesScreen() {
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={
-          <>
+          <View style={{ gap: 12, paddingBottom: 12 }}>
+            <Text
+              variant="title"
+              accessibilityRole="header"
+              style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6 }}>
+              Messages
+            </Text>
             {/* Names on these rows come from the directory, not from the thread,
                 so a refused directory read titles every conversation "Attendee"
                 — an inbox of identical strangers, with no hint that a lookup
@@ -125,10 +160,12 @@ export default function MessagesScreen() {
                 onRetry={retryPeople}
               />
             ) : null}
-            {noticeDismissed ? null : (
+            {!messagingEnabled ? (
+              <MessagingOffNotice />
+            ) : noticeDismissed ? null : (
               <DeliveryNotice onDismiss={() => setNoticeDismissed(true)} />
             )}
-          </>
+          </View>
         }
         renderItem={({ item, index }) => {
           const other = otherParticipant(item, user?.uid ?? '');
@@ -139,6 +176,7 @@ export default function MessagesScreen() {
               preview={item.lastMessage}
               unread={item.unread?.[user?.uid ?? ''] ?? 0}
               at={item.lastMessageAt}
+              first={index === 0}
               last={index === (threads?.length ?? 0) - 1}
               onPress={() =>
                 router.push({
@@ -159,7 +197,11 @@ export default function MessagesScreen() {
             <EmptyState
               icon="envelope"
               title="No messages"
-              message="Find someone in Attendees and say hello."
+              message={
+                messagingEnabled
+                  ? 'Find someone in Attendees and say hello.'
+                  : 'Messaging is off for this event.'
+              }
             />
           )
         }
@@ -177,6 +219,7 @@ export default function MessagesScreen() {
  */
 function DeliveryNotice({ onDismiss }: { onDismiss: () => void }) {
   const colors = useTheme();
+  const { event } = useEventSettings();
 
   return (
     <View
@@ -185,6 +228,8 @@ function DeliveryNotice({ onDismiss }: { onDismiss: () => void }) {
         alignItems: 'flex-start',
         gap: Spacing.sm,
         padding: Spacing.md,
+        marginHorizontal: Layout.cardGutter,
+        borderRadius: Radius.lg,
         backgroundColor: colors.banner,
       }}>
       <Icon
@@ -198,7 +243,7 @@ function DeliveryNotice({ onDismiss }: { onDismiss: () => void }) {
           New messages only appear here, in the app.
         </Text>
         <Text variant="subhead" style={{ color: colors.onBanner }}>
-          {EVENT.shortName} does not send push notifications yet, so check
+          {event.shortName} does not send push notifications yet, so check
           Messages between sessions.
         </Text>
         <Pressable
@@ -209,13 +254,49 @@ function DeliveryNotice({ onDismiss }: { onDismiss: () => void }) {
           style={({ pressed }) => ({
             alignSelf: 'flex-start',
             justifyContent: 'center',
-            minHeight: HIT_TARGET - Spacing.sm,
+            minHeight: HIT_TARGET,
+            paddingRight: Spacing.sm,
             opacity: pressed ? 0.5 : 1,
           })}>
           <Text variant="heading" style={{ color: colors.onBanner }}>
             Dismiss
           </Text>
         </Pressable>
+      </View>
+    </View>
+  );
+}
+
+/**
+ * Messaging is off for the event.
+ *
+ * Not dismissible, and it replaces the delivery notice rather than sitting
+ * beside it: there is one thing worth saying on this screen while the switch is
+ * off, and a strip about push under a strip about messaging being off is two
+ * caveats stacked on an inbox somebody can no longer write to.
+ */
+function MessagingOffNotice() {
+  const colors = useTheme();
+
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'flex-start',
+        gap: Spacing.sm,
+        padding: Spacing.md,
+        marginHorizontal: Layout.cardGutter,
+        borderRadius: Radius.lg,
+        backgroundColor: colors.banner,
+      }}>
+      <Icon name="envelope" size={20} color={colors.onBanner} style={{ marginTop: 2 }} />
+      <View style={{ flex: 1, gap: Spacing.xs }}>
+        <Text variant="heading" style={{ color: colors.onBanner }}>
+          Messaging is off for this event.
+        </Text>
+        <Text variant="subhead" style={{ color: colors.onBanner }}>
+          You can still read what has already been sent.
+        </Text>
       </View>
     </View>
   );
@@ -228,6 +309,7 @@ function ThreadRow({
   unread,
   at,
   onPress,
+  first,
   last,
 }: {
   name: string;
@@ -236,9 +318,11 @@ function ThreadRow({
   unread: number;
   at?: Timestamp;
   onPress: () => void;
+  first?: boolean;
   last?: boolean;
 }) {
   const colors = useTheme();
+  const { event } = useEventSettings();
   const when = formatThreadDate(at);
   const body = preview ?? 'No messages yet';
 
@@ -247,12 +331,16 @@ function ThreadRow({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={
-        `${name}${unread ? `, ${unread} unread` : ''}, via ${EVENT.name}` +
+        `${name}${unread ? `, ${unread} unread` : ''}, via ${event.name}` +
         `, ${body}${when ? `, ${when}` : ''}`
       }
-      style={({ pressed }) => ({
-        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-      })}>
+      style={({ pressed }) => [
+        {
+          marginHorizontal: Layout.cardGutter,
+          backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+        },
+        groupEdge(colors.hairline, first, last),
+      ]}>
       <View
         style={{
           flexDirection: 'row',
@@ -310,7 +398,7 @@ function ThreadRow({
           {/* Whova's "via <event>" line. Every conversation here is event-scoped,
               so it is uniformly true rather than a distinction between sources. */}
           <Text variant="caption" tone="tint" numberOfLines={1}>
-            via {EVENT.name}
+            via {event.name}
           </Text>
 
           <Text
@@ -327,9 +415,8 @@ function ThreadRow({
         <View
           style={{
             height: HAIRLINE,
-            backgroundColor: colors.separator,
+            backgroundColor: colors.hairline,
             marginLeft: Spacing.md + INBOX_AVATAR + GUTTER,
-            marginRight: Spacing.md,
           }}
           {...DECORATIVE}
         />

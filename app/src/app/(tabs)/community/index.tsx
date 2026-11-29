@@ -1,22 +1,35 @@
 import { useMemo, useRef, useState } from 'react';
-import { FlatList, Modal, Pressable, ScrollView, TextInput, View } from 'react-native';
+import {
+  FlatList,
+  KeyboardAvoidingView,
+  Modal,
+  Platform,
+  Pressable,
+  ScrollView,
+  TextInput,
+  View,
+} from 'react-native';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type { Timestamp } from '@kgc/shared';
+import { WORD_FILTER_MESSAGE, findBlockedWord, type Timestamp } from '@kgc/shared';
 
-import { DECORATIVE } from '@/components/a11y';
-import { CategoryTile, type CategoryTint } from '@/components/category-tile';
+import { DECORATIVE, webSlop } from '@/components/a11y';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { FilterChip } from '@/components/filter-chip';
 import { Chevron, Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
-import { WhovaHeader } from '@/components/whova-header';
-import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { RoundIconButton } from '@/components/round-button';
+import { TabHeader } from '@/components/tab-header';
+import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
+import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useAppAccess } from '@/lib/data/app-access';
 import { useAnnouncements } from '@/lib/data/announcements';
+import { useBlocked } from '@/lib/data/safety';
 import {
   CATEGORIES,
   categoryLabel,
@@ -27,30 +40,16 @@ import {
   type Post,
 } from '@/lib/data/community';
 
-/**
- * Decoration for each of the six categories in `lib/data/community.ts`.
- *
- * Keyed by the category id rather than folded into `CATEGORIES` itself, because
- * that list lives in the data layer and an icon name is a presentation concern —
- * the importer and any future Cloud Function read those ids too and have no
- * business knowing what a `storefront` is.
- *
- * The glyphs are chosen to be distinguishable in *shape*, not just in hue: the
- * tints are the second signal, never the only one. Whova's own board uses the
- * same idea — red megaphone for organizer posts, blue speech bubbles for
- * discussion, purple storefront for exhibitors.
- */
-const CATEGORY_STYLE: Record<string, { icon: IconName; tint: CategoryTint }> = {
-  meetup: { icon: 'person.2.fill', tint: 'amber' },
-  'ride-share': { icon: 'mappin.and.ellipse', tint: 'teal' },
-  jobs: { icon: 'storefront', tint: 'purple' },
-  questions: { icon: 'questionmark.circle', tint: 'green' },
-  'lost-and-found': { icon: 'exclamationmark.triangle', tint: 'orange' },
-  'ice-breakers': { icon: 'bubble.left.and.bubble.right', tint: 'blue' },
-};
 
-/** Fallback for a category id that predates or postdates this table. */
-const DEFAULT_STYLE = { icon: 'bubble.left' as IconName, tint: 'blue' as CategoryTint };
+/**
+ * Slop around a bare text control, restated for the browser by `webSlop`.
+ *
+ * 12 rather than 8 above and below: the row is a 20pt subhead, and `webSlop`
+ * has to reach `HIT_TARGET` on its own.
+ */
+const SORT_SLOP = { top: 12, bottom: 12, left: Spacing.sm, right: Spacing.sm };
+/** The same, for the composer's Cancel and Post, which are drawn at 22pt. */
+const SHEET_ACTION_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
 
 /**
  * How the board is ordered.
@@ -81,13 +80,13 @@ const SORTS = [
   },
   {
     id: 'replies',
-    label: 'Most Replies',
+    label: 'Most replies',
     compare: (a: Post, b: Post, replies: Counts) =>
       (replies?.[b.id] ?? 0) - (replies?.[a.id] ?? 0),
   },
   {
     id: 'liked',
-    label: 'Most Liked',
+    label: 'Most liked',
     compare: (a: Post, b: Post, _replies: Counts, likes: Counts) =>
       (likes?.[b.id] ?? 0) - (likes?.[a.id] ?? 0),
   },
@@ -127,6 +126,7 @@ export default function CommunityScreen() {
   const colors = useTheme();
   const router = useRouter();
   const { user, profile } = useAuth();
+  const { messagingEnabled, writesOpen } = useAppAccess();
   const [category, setCategory] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SortId>('newest');
@@ -134,7 +134,13 @@ export default function CommunityScreen() {
   const [composing, setComposing] = useState(false);
   const listRef = useRef<FlatList<Post>>(null);
 
-  const { posts, loading, error, retry } = useCommunityPosts(category);
+  const { posts: allPosts, loading, error, retry } = useCommunityPosts(category);
+  // Posts by people I blocked are left out before anything counts or sorts them.
+  const { blocked } = useBlocked();
+  const posts = useMemo(
+    () => (allPosts ? allPosts.filter((p) => !blocked.has(p.authorId)) : allPosts),
+    [allPosts, blocked],
+  );
   const replyCounts = useReplyCounts(posts);
   // Two aggregations per post rather than one. That is the price of two frozen
   // counters, and it is bounded by `PAGE_SIZE`; it comes back to a single field
@@ -162,41 +168,32 @@ export default function CommunityScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <WhovaHeader
+      <TabHeader
         title="Community"
-        userName={profile?.name ?? 'You'}
-        userPhotoURL={profile?.photoURL}
-        onProfilePress={() => router.push('/me')}
-        actions={[
-          {
-            icon: 'envelope.fill',
-            label: 'Messages',
-            // `from` names the tab to come back to — see `messages/index.tsx`.
-            onPress: () =>
-              router.push({ pathname: '/messages', params: { from: 'community' } }),
-          },
-        ]}
+        trailing={
+          user && writesOpen ? (
+            <RoundIconButton
+              icon="plus"
+              variant="accent"
+              label="New topic"
+              onPress={() => setComposing(true)}
+            />
+          ) : null
+        }
         search={{
           value: search,
           onChangeText: (next) => {
             setSearch(next);
             toTop();
           },
-          placeholder: 'Search topic title',
-        }}
-      />
-
-      {/* Whova's chip row sits on the page, not in the blue — see the note above
-          about why these are categories rather than All / Following / New. */}
-      <View style={{ backgroundColor: colors.surface }}>
+          placeholder: 'Search topics',
+        }}>
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{
-            paddingHorizontal: Spacing.md,
-            paddingVertical: Spacing.sm + Spacing.xs,
-            gap: Spacing.sm,
-          }}>
+          accessibilityLabel="Categories"
+          style={{ flexGrow: 0 }}
+          contentContainerStyle={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12, gap: Spacing.sm }}>
           <FilterChip
             label="All"
             role="tab"
@@ -219,113 +216,80 @@ export default function CommunityScreen() {
             />
           ))}
         </ScrollView>
-
-        {/* "Sort by: Newest Reply ▾" — Whova's row. Its right-hand
-            "💡 Suggestions" needs a recommendation service and is omitted. */}
-        <View
-          style={{
-            flexDirection: 'row',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            gap: Spacing.sm,
-            paddingHorizontal: Spacing.md,
-            paddingBottom: Spacing.sm + Spacing.xs,
-          }}>
-          <Pressable
-            onPress={() => setSorting(true)}
-            accessibilityRole="button"
-            accessibilityLabel={`Sort by ${sortLabel}`}
-            accessibilityHint="Opens the sort options"
-            hitSlop={{ top: Spacing.sm, bottom: Spacing.sm, left: Spacing.sm, right: Spacing.sm }}
-            style={({ pressed }) => ({
-              flexDirection: 'row',
-              alignItems: 'center',
-              gap: Spacing.xs,
-              opacity: pressed ? 0.4 : 1,
-            })}>
-            <Text variant="subhead" tone="secondary">
-              Sort by:
-            </Text>
-            <Text variant="subhead" style={{ fontWeight: '600' }}>
-              {sortLabel}
-            </Text>
-            <Icon name="chevron.down" size={14} color={colors.textSecondary} />
-          </Pressable>
-
-          {/*
-            Counted only once there is something to count.
-
-            `visible` falls back to `[]` while `posts` is still null, so this
-            rendered a confident "0 topics" for the whole of every cold load —
-            above a list body that correctly drew nothing, which made the empty
-            count the only thing on the screen and the most believable part of
-            it. The board has six posts. `ListEmptyComponent` below already
-            distinguishes loading from empty from denied; this line was the one
-            place that did not.
-          */}
-          <Text variant="subhead" tone="tertiary">
-            {loading || error
-              ? ' '
-              : `${visible.length} ${visible.length === 1 ? 'topic' : 'topics'}`}
-          </Text>
-        </View>
-      </View>
+      </TabHeader>
 
       <FlatList
         ref={listRef}
         data={visible}
+        // The tab bar floats over the screen on iOS 26+, and iOS only insets
+        // the first scroll view it finds, which here is not this one.
+        contentInsetAdjustmentBehavior="automatic"
         keyExtractor={(p) => p.id}
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.lg }}
+        contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={
-          // The pinned row is conditional on there being announcements, so a
-          // refused read of that collection removed the entrance to the board
-          // organizers publish room changes on — without drawing anything at all.
-          // Suppressed when the board itself failed, because the `DataError` filling
-          // the list below already says the same thing at length.
-          announcementsError && !error ? (
-            <DataErrorBanner
-              error={announcementsError}
-              subject="organizer announcements"
-              onRetry={retryAnnouncements}
-            />
-          ) : // The one pinned board, and the only genuinely pinned thing this app
-          // has: organizer broadcasts. Whova pins the same row at the top of
-          // its board and calls it "Organizer Announcements".
-          !category && !search.trim() && announcements.length ? (
-            <TopicRow
-              icon="megaphone"
-              tint="red"
-              pinned
-              caption={`Last announcement ${relative(announcements[0].createdAt)}`}
-              title="Organizer Announcements"
-              preview={announcements[0].title}
-              meta={`${announcements.length} ${announcements.length === 1 ? 'Announcement' : 'Announcements'}`}
-              onPress={() => router.push('/community/announcements')}
-            />
-          ) : null
+          <View style={{ gap: 12, paddingTop: 8 }}>
+            {announcementsError && !error ? (
+              // A refused read of announcements must not silently remove the
+              // entrance to the board organizers publish room changes on.
+              <DataErrorBanner
+                error={announcementsError}
+                subject="organizer announcements"
+                onRetry={retryAnnouncements}
+              />
+            ) : !category && !search.trim() && announcements.length ? (
+              // The one pinned board: the organizers' announcements.
+              <OrganizerRow
+                latest={announcements[0].title}
+                count={announcements.length}
+                onPress={() => router.push('/community/announcements')}
+              />
+            ) : null}
+            {/* How many topics, and the sort, which opens a sheet. */}
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                paddingHorizontal: Layout.titleGutter,
+              }}>
+              <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
+                {loading || error
+                  ? ' '
+                  : `${visible.length} ${visible.length === 1 ? 'topic' : 'topics'}`}
+              </Text>
+              <Pressable
+                onPress={() => setSorting(true)}
+                accessibilityRole="button"
+                accessibilityLabel={`Sort by ${sortLabel}`}
+                accessibilityHint="Opens the sort options"
+                hitSlop={SORT_SLOP}
+                style={({ pressed }) => ({
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: Spacing.xs,
+                  opacity: pressed ? 0.4 : 1,
+                  ...webSlop({}, SORT_SLOP),
+                })}>
+                <Text variant="subhead" tone="tint" style={{ fontWeight: '600' }}>
+                  {sortLabel}
+                </Text>
+                <Icon name="chevron.down" size={12} color={colors.tint} />
+              </Pressable>
+            </View>
+          </View>
         }
-        renderItem={({ item }) => {
-          const style = CATEGORY_STYLE[item.category] ?? DEFAULT_STYLE;
-          return (
-            <TopicRow
-              icon={style.icon}
-              tint={style.tint}
-              caption={`Posted ${relative(item.createdAt)}`}
-              title={item.title}
-              preview={item.body}
-              meta={[
-                replyLabel(replyCounts?.[item.id]),
-                likeCounts?.[item.id] ? `${likeCounts[item.id]} Likes` : null,
-                categoryLabel(item.category),
-              ]
-                .filter(Boolean)
-                .join('  ·  ')}
-              onPress={() =>
-                router.push({ pathname: '/community/[id]', params: { id: item.id } })
-              }
-            />
-          );
-        }}
+        ItemSeparatorComponent={() => <View style={{ height: Layout.cardGap }} />}
+        renderItem={({ item }) => (
+          <TopicCard
+            category={categoryLabel(item.category)}
+            caption={`Posted ${relative(item.createdAt)}`}
+            title={item.title}
+            preview={item.body}
+            replies={replyCounts?.[item.id]}
+            likes={likeCounts?.[item.id]}
+            onPress={() => router.push({ pathname: '/community/[id]', params: { id: item.id } })}
+          />
+        )}
         ListEmptyComponent={
           // Before this branch existed, a refused read of the board rendered
           // "No topics yet — start a meet-up, ask a question, or offer a ride
@@ -342,7 +306,7 @@ export default function CommunityScreen() {
             <View style={{ padding: Spacing.md, gap: Spacing.md }}>
               <SkeletonScreen
                 label="the community board"
-                slowNotice="Still loading. The app cannot reach the server.">
+                slowNotice="Still loading. Check your connection.">
                 {[0, 1, 2].map((i) => (
                   <View key={i} style={{ gap: Spacing.sm }}>
                     <SkeletonBlock width="35%" height={12} />
@@ -374,36 +338,11 @@ export default function CommunityScreen() {
       />
 
       {/* Whova's blue CTA, pinned above the tab bar. Its left-hand trophy square
-          opens a gamification leaderboard that does not exist here. */}
-      {user ? (
-        <View
-          style={{
-            padding: Spacing.md,
-            borderTopWidth: HAIRLINE,
-            borderTopColor: colors.border,
-            backgroundColor: colors.surface,
-          }}>
-          <Pressable
-            onPress={() => setComposing(true)}
-            accessibilityRole="button"
-            accessibilityLabel="Add topic"
-            accessibilityHint="Opens the composer for a new community topic"
-            style={({ pressed }) => ({
-              alignItems: 'center',
-              justifyContent: 'center',
-              minHeight: HIT_TARGET + Spacing.xs,
-              paddingVertical: Spacing.sm + Spacing.xs,
-              borderRadius: Radius.md,
-              backgroundColor: colors.accent,
-              opacity: pressed ? 0.85 : 1,
-            })}>
-            <Text variant="heading" tone="onAccent">
-              Add Topic
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
+          opens a gamification leaderboard that does not exist here.
 
+          Gone once the event goes read-only: the rules refuse the post, and a
+          composer that collects a topic nobody can publish is worse than no
+          button. The board itself stays readable. */}
       <SortSheet
         visible={sorting}
         value={sort}
@@ -419,9 +358,12 @@ export default function CommunityScreen() {
         visible={composing}
         onClose={() => setComposing(false)}
         onSubmit={async (title, body, cat) => {
-          if (!user) return;
-          await createPost({ authorId: user.uid, category: cat, title, body });
+          if (!user) return 'Sign in again to post.';
+          if (findBlockedWord(title) || findBlockedWord(body)) return WORD_FILTER_MESSAGE;
+          const result = await createPost({ authorId: user.uid, category: cat, title, body });
+          if (!result.ok) return "That didn't post. Check your connection and try again.";
           setComposing(false);
+          return null;
         }}
       />
     </View>
@@ -429,102 +371,145 @@ export default function CommunityScreen() {
 }
 
 /**
- * One row of Whova's board.
- *
- * Full-bleed white with an edge-to-edge separator rather than the inset grouped
- * card `ListRow` draws, because that is what the reference does and because the
- * row has three bands — caption, tile + text, metadata — which `ListRow`'s
- * single text column cannot express.
- *
- * The metadata line starts at the *left gutter*, not at the text column, which
- * looks like a mistake until you compare it against Whova and see that it is
- * exactly what Whova does. It reads as a footer for the row rather than as a
- * third subtitle.
- *
- * Nothing carries a fixed `height`: every band is text that must be free to grow
- * with Dynamic Type. The tile and the pin are `DECORATIVE` — the title beside
- * them already says which board this is, and the pin's meaning is carried into
- * the row's spoken label instead of being announced as "push pin".
+ * The organizers' announcements, pinned above the topics: an `accentTint`
+ * card with a filled megaphone tile, the latest announcement as its preview,
+ * and how many there are.
  */
-function TopicRow({
-  icon,
-  tint,
-  pinned,
-  caption,
-  title,
-  preview,
-  meta,
+function OrganizerRow({
+  latest,
+  count,
   onPress,
 }: {
-  icon: IconName;
-  tint: CategoryTint;
-  pinned?: boolean;
-  caption: string;
-  title: string;
-  preview?: string;
-  meta: string;
+  latest: string;
+  count: number;
   onPress: () => void;
 }) {
   const colors = useTheme();
-
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={[pinned ? 'Pinned' : null, title, preview, meta].filter(Boolean).join('. ')}
+      accessibilityLabel={`Pinned. From the organizers. ${latest}. ${count} ${count === 1 ? 'announcement' : 'announcements'}`}
       style={({ pressed }) => ({
-        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+        marginHorizontal: Layout.cardGutter,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        borderRadius: Radius.lg,
+        backgroundColor: colors.accentTint,
+        opacity: pressed ? 0.8 : 1,
       })}>
-      {/* 12 and 6 rather than 16 and 8 — see the agenda row, same reasoning. */}
       <View
         style={{
-          paddingHorizontal: Spacing.md,
-          paddingVertical: Spacing.md - Spacing.xs,
-          gap: Spacing.sm - 2,
-        }}>
-        <Text variant="caption" tone="tertiary" numberOfLines={1}>
-          {caption}
+          width: 36,
+          height: 36,
+          borderRadius: 10,
+          backgroundColor: colors.accent,
+          alignItems: 'center',
+          justifyContent: 'center',
+        }}
+        {...DECORATIVE}>
+        <Icon name="megaphone" size={18} color={colors.onAccent} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="heading" style={{ fontSize: 15, lineHeight: 20 }}>
+          From the organizers
         </Text>
-
-        <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm + Spacing.xs }}>
-          <CategoryTile icon={icon} tint={tint} />
-          {pinned ? (
-            <Icon name="pin.fill" size={16} color={colors.textSecondary} style={{ marginTop: 4 }} />
-          ) : null}
-
-          <View style={{ flex: 1, gap: Spacing.xs }}>
-            <Text variant="heading" numberOfLines={2}>
-              {title}
-            </Text>
-            {preview ? (
-              <Text variant="subhead" tone="tertiary" numberOfLines={1}>
-                {preview}
-              </Text>
-            ) : null}
-          </View>
-
-          <View style={{ paddingTop: Spacing.xs }} {...DECORATIVE}>
-            <Chevron />
-          </View>
-        </View>
-
-        <Text variant="subhead" tone="secondary" numberOfLines={2}>
-          {meta}
+        <Text variant="subhead" tone="secondary" numberOfLines={1}>
+          {latest}
         </Text>
       </View>
+      <Text variant="subhead" tone="tint" style={{ fontWeight: '600' }}>
+        {count}
+      </Text>
+      <Chevron />
+    </Pressable>
+  );
+}
 
-      {/* The row's separator, drawn rather than bordered so it can be inset —
-          left to the text column, `Spacing.md` clear of the right edge. The
-          caption and metadata bands start at the left gutter (see above), so
-          for this row the text column *is* the gutter. */}
-      <View
-        style={{
-          height: HAIRLINE,
-          backgroundColor: colors.separator,
-          marginHorizontal: Spacing.md,
-        }}
-        {...DECORATIVE}
-      />
+/**
+ * One topic as its own card: the category in teal, the title, two lines of
+ * the body, when it was posted, and the reply and like counts. A like count of
+ * zero is left out rather than drawn as "0".
+ */
+function TopicCard({
+  category,
+  caption,
+  title,
+  preview,
+  replies,
+  likes,
+  onPress,
+}: {
+  category: string;
+  caption: string;
+  title: string;
+  preview?: string;
+  replies?: number;
+  likes?: number;
+  onPress: () => void;
+}) {
+  const colors = useTheme();
+  const replyText = replyLabel(replies);
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={[
+        category,
+        title,
+        preview,
+        caption,
+        replyText,
+        likes ? `${likes} ${likes === 1 ? 'like' : 'likes'}` : null,
+      ]
+        .filter(Boolean)
+        .join('. ')}
+      style={({ pressed }) => ({
+        marginHorizontal: Layout.cardGutter,
+        padding: 16,
+        gap: 8,
+        borderRadius: Radius.lg,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
+        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+      })}>
+      <Text variant="label" tone="teal">
+        {category}
+      </Text>
+      <Text variant="heading" numberOfLines={3}>
+        {title}
+      </Text>
+      {preview ? (
+        <Text variant="callout" tone="secondary" numberOfLines={2} style={{ fontSize: 14 }}>
+          {preview}
+        </Text>
+      ) : null}
+      <Text variant="subhead" tone="tertiary">
+        {caption}
+      </Text>
+      {replyText || likes ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
+          {replyText ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Icon name="bubble.left" size={15} weight="regular" color={colors.textTertiary} />
+              <Text variant="subhead" tone="tertiary">
+                {replyText}
+              </Text>
+            </View>
+          ) : null}
+          {likes ? (
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+              <Icon name="heart" size={15} weight="regular" color={colors.textTertiary} />
+              <Text variant="subhead" tone="tertiary">
+                {likes}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </Pressable>
   );
 }
@@ -565,7 +550,7 @@ function SortSheet({
             tone="secondary"
             accessibilityRole="header"
             style={{ paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm }}>
-            SORT BY
+            Sort by
           </Text>
           {SORTS.map((option) => (
             <Pressable
@@ -603,13 +588,18 @@ function Composer({
 }: {
   visible: boolean;
   onClose: () => void;
-  onSubmit: (title: string, body: string, category: string) => Promise<void>;
+  /** Resolves to a message to show when the post was not made, or null. */
+  onSubmit: (title: string, body: string, category: string) => Promise<string | null>;
 }) {
   const colors = useTheme();
+  const [problem, setProblem] = useState<string | null>(null);
   const [title, setTitle] = useState('');
   const [body, setBody] = useState('');
   const [category, setCategory] = useState<string>(CATEGORIES[0].id);
   const [busy, setBusy] = useState(false);
+  const insets = useSafeAreaInsets();
+  const keyboard = useAndroidKeyboardInset();
+  const android = Platform.OS === 'android';
 
   const field = {
     backgroundColor: colors.surface,
@@ -621,68 +611,116 @@ function Composer({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet">
-      <View style={{ flex: 1, backgroundColor: colors.background, padding: Spacing.md, gap: Spacing.md }}>
-        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-          <Pressable onPress={onClose} accessibilityRole="button" accessibilityLabel="Cancel" hitSlop={12}>
-            <Text tone="tint">Cancel</Text>
-          </Pressable>
-          <Text variant="heading">New topic</Text>
-          <Pressable
-            disabled={busy || !title.trim() || !body.trim()}
-            onPress={async () => {
-              setBusy(true);
-              try {
-                await onSubmit(title.trim(), body.trim(), category);
-                setTitle('');
-                setBody('');
-              } finally {
-                setBusy(false);
-              }
-            }}
-            accessibilityRole="button"
-            accessibilityLabel="Post topic"
-            accessibilityState={{ disabled: busy || !title.trim() || !body.trim() }}
-            hitSlop={12}>
-            <Text tone="tint" style={{ opacity: title.trim() && body.trim() ? 1 : 0.4 }}>
-              Post
+    <Modal
+      visible={visible}
+      animationType="slide"
+      presentationStyle="pageSheet"
+      onRequestClose={onClose}>
+      {/*
+        Without this the keyboard covers the bottom of the body box on iOS.
+        On Android the sheet is full screen and edge-to-edge, so it pads by
+        the status bar (the Cancel / Post row sat under it and Post could not
+        be tapped, T465), by the navigation bar, and by the keyboard, which
+        Android does not resize the window for. On iOS a page sheet starts
+        below the status bar on its own.
+      */}
+      <View
+        ref={keyboard.ref}
+        style={{
+          flex: 1,
+          backgroundColor: colors.background,
+          paddingTop: android ? insets.top : 0,
+          paddingBottom: android ? Math.max(keyboard.inset, insets.bottom) : 0,
+        }}>
+        <KeyboardAvoidingView
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          style={{ flex: 1, backgroundColor: colors.background, padding: Spacing.md, gap: Spacing.md }}>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Cancel"
+              hitSlop={12}
+              style={{ justifyContent: 'center', ...webSlop({}, SHEET_ACTION_SLOP) }}>
+              <Text tone="tint">Cancel</Text>
+            </Pressable>
+            <Text variant="heading">New topic</Text>
+            <Pressable
+              disabled={busy || !title.trim() || !body.trim()}
+              onPress={async () => {
+                setBusy(true);
+                try {
+                  const refused = await onSubmit(title.trim(), body.trim(), category);
+                  setProblem(refused);
+                  if (!refused) {
+                    setTitle('');
+                    setBody('');
+                  }
+                } finally {
+                  setBusy(false);
+                }
+              }}
+              accessibilityRole="button"
+              accessibilityLabel="Post topic"
+              accessibilityState={{ disabled: busy || !title.trim() || !body.trim() }}
+              hitSlop={12}
+              style={{ justifyContent: 'center', ...webSlop({}, SHEET_ACTION_SLOP) }}>
+              <Text tone="tint" style={{ opacity: title.trim() && body.trim() ? 1 : 0.4 }}>
+                Post
+              </Text>
+            </Pressable>
+          </View>
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            /*
+             * `flexGrow: 0` is not tidiness. A `ScrollView` defaults to `flex: 1`,
+             * and a horizontal one inside this column took every pixel the sheet
+             * had left: at 390x844 the chips sat under the header and the Title
+             * and body boxes were pushed 520pt down to the bottom edge, with the
+             * body box running off the screen. `flexShrink: 0` keeps the row at
+             * its own height when the keyboard takes the space back.
+             */
+            style={{ flexGrow: 0, flexShrink: 0, marginVertical: -Spacing.xs - 1 }}
+            contentContainerStyle={{ gap: Spacing.sm, paddingVertical: Spacing.xs + 1 }}>
+            {CATEGORIES.map((c) => (
+              <FilterChip
+                key={c.id}
+                label={c.label}
+                selected={category === c.id}
+                onPress={() => setCategory(c.id)}
+              />
+            ))}
+          </ScrollView>
+
+          <TextInput
+            value={title}
+            onChangeText={setTitle}
+            placeholder="Title"
+            placeholderTextColor={colors.textTertiary}
+            style={field}
+            accessibilityLabel="Post title"
+            maxLength={120}
+          />
+          <TextInput
+            value={body}
+            onChangeText={setBody}
+            placeholder="Say a bit more…"
+            placeholderTextColor={colors.textTertiary}
+            // Capped, so a long post scrolls inside the box instead of growing
+            // it off the bottom of the sheet.
+            style={[field, { minHeight: 140, maxHeight: 240, textAlignVertical: 'top' }]}
+            multiline
+            accessibilityLabel="Post body"
+            maxLength={2000}
+          />
+          {problem ? (
+            <Text variant="subhead" tone="danger" accessibilityLiveRegion="polite">
+              {problem}
             </Text>
-          </Pressable>
-        </View>
-
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={{ gap: Spacing.sm }}>
-          {CATEGORIES.map((c) => (
-            <FilterChip
-              key={c.id}
-              label={c.label}
-              selected={category === c.id}
-              onPress={() => setCategory(c.id)}
-            />
-          ))}
-        </ScrollView>
-
-        <TextInput
-          value={title}
-          onChangeText={setTitle}
-          placeholder="Title"
-          placeholderTextColor={colors.textTertiary}
-          style={field}
-          accessibilityLabel="Post title"
-          maxLength={120}
-        />
-        <TextInput
-          value={body}
-          onChangeText={setBody}
-          placeholder="Say a bit more…"
-          placeholderTextColor={colors.textTertiary}
-          style={[field, { minHeight: 140, textAlignVertical: 'top' }]}
-          multiline
-          accessibilityLabel="Post body"
-          maxLength={2000}
-        />
+          ) : null}
+        </KeyboardAvoidingView>
       </View>
     </Modal>
   );
@@ -697,7 +735,7 @@ function Composer({
 function replyLabel(count: number | undefined): string | null {
   if (count === undefined) return null;
   if (!count) return 'No replies yet';
-  return `${count} ${count === 1 ? 'Reply' : 'Replies'}`;
+  return `${count} ${count === 1 ? 'reply' : 'replies'}`;
 }
 
 /** Milliseconds, tolerating a `serverTimestamp()` that has not resolved yet. */

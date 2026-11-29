@@ -1,20 +1,14 @@
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 
 import { COLLECTIONS } from '@kgc/shared';
+import { Button } from '@/components/button';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
@@ -187,10 +181,13 @@ export default function ChangePasswordScreen() {
 
   const field = {
     backgroundColor: colors.surface,
-    borderRadius: Radius.md,
+    borderWidth: HAIRLINE,
+    borderColor: colors.border,
+    borderRadius: Radius.button,
     paddingHorizontal: 14,
-    height: 46,
-    fontSize: 17,
+    paddingVertical: 12,
+    minHeight: 48,
+    fontSize: 16,
     color: colors.text,
   };
 
@@ -199,9 +196,11 @@ export default function ChangePasswordScreen() {
       style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen grouped contentStyle={{ flexGrow: 1, justifyContent: 'center', gap: Spacing.lg }}>
-        <View style={{ gap: 6 }}>
-          <Text variant="title3">Choose your password</Text>
-          <Text variant="subhead" tone="secondary">
+        <View style={{ gap: 8, paddingHorizontal: 4 }}>
+          <Text variant="title" accessibilityRole="header">
+            Choose your password
+          </Text>
+          <Text variant="callout" tone="secondary">
             {settingFirst
               ? 'Your account is confirmed. Pick a password so you can sign in without a code next time.'
               : 'The six digits in your ticket email are temporary. Pick your own password before you go any further.'}
@@ -261,7 +260,7 @@ export default function ChangePasswordScreen() {
         */}
         {tooShort ? (
           <Text variant="subhead" tone="secondary" accessibilityLiveRegion="polite">
-            At least {MIN_LENGTH} characters — that is Firebase&rsquo;s minimum, not ours.
+            At least {MIN_LENGTH} characters.
           </Text>
         ) : unchanged ? (
           <Text variant="subhead" tone="secondary" accessibilityLiveRegion="polite">
@@ -279,27 +278,12 @@ export default function ChangePasswordScreen() {
           </Text>
         ) : null}
 
-        <Pressable
+        <Button
+          label="Save my new password"
           onPress={submit}
           disabled={!canSubmit}
-          accessibilityRole="button"
-          accessibilityLabel="Save my new password"
-          style={({ pressed }) => ({
-            backgroundColor: colors.accent,
-            opacity: !canSubmit ? 0.5 : pressed ? 0.85 : 1,
-            borderRadius: Radius.md,
-            alignItems: 'center',
-            height: 50,
-            justifyContent: 'center',
-          })}>
-          {busy ? (
-            <ActivityIndicator color={colors.onAccent} />
-          ) : (
-            <Text variant="heading" tone="onAccent">
-              Save my new password
-            </Text>
-          )}
-        </Pressable>
+          busy={busy}
+        />
       </Screen>
     </KeyboardAvoidingView>
   );

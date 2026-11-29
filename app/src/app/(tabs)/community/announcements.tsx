@@ -3,9 +3,10 @@ import { FlatList, View } from 'react-native';
 import { CATEGORY_TILE, CategoryTile } from '@/components/category-tile';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
+import { groupEdge } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
-import { HAIRLINE, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAnnouncements } from '@/lib/data/announcements';
 
@@ -37,9 +38,33 @@ export default function AnnouncementsScreen() {
         style={{ flex: 1, backgroundColor: colors.background }}
         data={announcements}
         keyExtractor={(a) => a.id}
-        contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
-        renderItem={({ item }) => (
-          <View style={{ backgroundColor: colors.surface }}>
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: Layout.cardGutter,
+          paddingBottom: Spacing.xxl,
+        }}
+        ListHeaderComponent={
+          <Text
+            variant="title"
+            accessibilityRole="header"
+            style={{
+              paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+              paddingTop: Spacing.sm,
+              paddingBottom: Spacing.md,
+            }}>
+            Announcements
+          </Text>
+        }
+        renderItem={({ item, index }) => (
+          <View
+            style={[
+              { backgroundColor: colors.surface },
+              groupEdge(
+                colors.hairline,
+                index === 0,
+                index === (announcements?.length ?? 0) - 1,
+              ),
+            ]}>
             <View
               style={{
                 flexDirection: 'row',
@@ -53,7 +78,7 @@ export default function AnnouncementsScreen() {
                 <Text variant="heading">{item.title}</Text>
                 {/* Uncapped. This is the screen someone opens to read a room
                     change in full; two lines of it is not an announcement. */}
-                <Text variant="subhead" tone="secondary">
+                <Text variant="callout" tone="body">
                   {item.body}
                 </Text>
                 <Text variant="subhead" tone="tertiary">
@@ -62,15 +87,19 @@ export default function AnnouncementsScreen() {
               </View>
             </View>
 
-            {/* Inset left to the text column, `Spacing.md` off the right edge. */}
-            <View
-              style={{
-                height: HAIRLINE,
-                backgroundColor: colors.separator,
-                marginLeft: Spacing.md + CATEGORY_TILE + Spacing.sm + Spacing.xs,
-                marginRight: Spacing.md,
-              }}
-            />
+            {/* Inset left to the text column, `Spacing.md` off the right edge.
+                Not drawn under the last one, where the card's own bottom edge
+                already closes the group. */}
+            {index < (announcements?.length ?? 0) - 1 ? (
+              <View
+                style={{
+                  height: HAIRLINE,
+                  backgroundColor: colors.hairline,
+                  marginLeft: Spacing.md + CATEGORY_TILE + Spacing.sm + Spacing.xs,
+                  marginRight: Spacing.md,
+                }}
+              />
+            ) : null}
           </View>
         )}
         ListEmptyComponent={

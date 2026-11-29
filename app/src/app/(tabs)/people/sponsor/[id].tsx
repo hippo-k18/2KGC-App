@@ -2,7 +2,7 @@ import { Linking, Pressable, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { doc } from 'firebase/firestore';
 
-import { COLLECTIONS, type SponsorDoc, type WithId } from '@kgc/shared';
+import { COLLECTIONS, tierName, type SponsorDoc, type WithId } from '@kgc/shared';
 
 import { SponsorLogo } from '@/components/sponsor-logo';
 import { DataError } from '@/components/data-error';
@@ -11,15 +11,15 @@ import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { BUTTON_HEIGHT, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useEventSettings } from '@/lib/data/event-settings';
 import { useDocument } from '@/lib/data/use-document';
 import { getDb } from '@/lib/firebase/client';
 
 type Entry = WithId<SponsorDoc>;
 
 const LOGO = 88;
-const BUTTON_HEIGHT = 50;
 
 /**
  * A sponsor's card.
@@ -45,6 +45,7 @@ const BUTTON_HEIGHT = 50;
 export default function SponsorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const colors = useTheme();
+  const { tiers } = useEventSettings();
 
   const {
     data: sponsor,
@@ -91,13 +92,13 @@ export default function SponsorScreen() {
         <Screen grouped>
           <SkeletonScreen
             label="this sponsor"
-            slowNotice="Still loading. The app cannot reach the server.">
+            slowNotice="Still loading. Check your connection.">
             <View style={{ alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.sm }}>
-              <SkeletonBlock width={LOGO} height={LOGO} radius={Radius.pill} />
+              <SkeletonBlock width={LOGO} height={LOGO} radius={Radius.sm} />
               <SkeletonBlock width="45%" height={22} />
               <SkeletonBlock width="35%" height={16} />
             </View>
-            <SkeletonBlock height={BUTTON_HEIGHT} radius={Radius.md} />
+            <SkeletonBlock height={BUTTON_HEIGHT} radius={Radius.button} />
             <SkeletonBlock height={70} radius={Radius.md} />
           </SkeletonScreen>
         </Screen>
@@ -105,57 +106,69 @@ export default function SponsorScreen() {
     );
   }
 
-  const tier = sponsor.tier[0].toUpperCase() + sponsor.tier.slice(1);
+  const tier = tierName(tiers, sponsor.tier);
 
   return (
     <>
       {header}
-      <Screen grouped>
-        <View style={{ alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.sm }}>
-          <SponsorLogo name={sponsor.name} logoURL={sponsor.logoURL} size={LOGO} />
-          <Text variant="title3">{sponsor.name}</Text>
-          <Text tone="secondary" style={{ textAlign: 'center' }}>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingTop: 8 }}>
+          <View style={{ marginBottom: 8 }}>
+            <SponsorLogo name={sponsor.name} logoURL={sponsor.logoURL} size={LOGO} />
+          </View>
+          <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
+            {sponsor.name}
+          </Text>
+          <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
             {[`${tier} sponsor`, sponsor.boothLocation ? `Booth ${sponsor.boothLocation}` : null]
               .filter(Boolean)
-              .join(' · ')}
+              .join(', ')}
           </Text>
         </View>
 
         {sponsor.website ? (
-          <Pressable
-            onPress={() => Linking.openURL(sponsor.website!)}
-            accessibilityRole="link"
-            accessibilityLabel={`Open ${sponsor.name}'s website`}
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              height: BUTTON_HEIGHT,
-              alignItems: 'center',
-              justifyContent: 'center',
-            })}>
-            <Text variant="heading" tone="onAccent">
-              Visit website
-            </Text>
-          </Pressable>
+          <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 20 }}>
+            <Pressable
+              onPress={() => Linking.openURL(sponsor.website!)}
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${sponsor.name}'s website`}
+              style={({ pressed }) => ({
+                backgroundColor: colors.accent,
+                opacity: pressed ? 0.85 : 1,
+                borderRadius: Radius.button,
+                minHeight: BUTTON_HEIGHT,
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+              })}>
+              <Text variant="heading" tone="onAccent" style={{ textAlign: 'center' }}>
+                Visit website
+              </Text>
+            </Pressable>
+          </View>
         ) : null}
 
         {sponsor.description ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              ABOUT
+          <View style={{ gap: 8, paddingHorizontal: Layout.titleGutter, paddingTop: 24 }}>
+            <Text variant="title3" accessibilityRole="header">
+              About
             </Text>
-            <Text>{sponsor.description}</Text>
+            <Text variant="paragraph" tone="body">
+              {sponsor.description}
+            </Text>
           </View>
         ) : null}
 
         {sponsor.offers?.length ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              AT THE BOOTH
+          <View style={{ gap: 8, paddingHorizontal: Layout.titleGutter, paddingTop: 24 }}>
+            <Text variant="title3" accessibilityRole="header">
+              At the booth
             </Text>
             {sponsor.offers.map((o) => (
-              <Text key={o}>{o}</Text>
+              <Text key={o} variant="paragraph" tone="body">
+                {o}
+              </Text>
             ))}
           </View>
         ) : null}

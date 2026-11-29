@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, TextInput, View } from 'react-native';
+import { WORD_FILTER_MESSAGE, findBlockedWord } from '@kgc/shared';
 
 import { DataErrorBanner } from '@/components/data-error';
 import { Icon } from '@/components/icon';
@@ -51,6 +52,10 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
   async function submit() {
     const body = draft.trim();
     if (!body) return;
+    if (findBlockedWord(body)) {
+      setNotice(WORD_FILTER_MESSAGE);
+      return;
+    }
     setBusy(true);
     const result = await ask(body);
     setBusy(false);
@@ -76,7 +81,13 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
 
   return (
     <View style={{ gap: Spacing.sm }}>
-      <Text variant="heading">Questions</Text>
+      <Text
+        variant="subhead"
+        tone="secondary"
+        accessibilityRole="header"
+        style={{ fontWeight: '600', paddingHorizontal: 4 }}>
+        Questions
+      </Text>
 
       <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
         <TextInput
@@ -90,11 +101,13 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
           style={{
             flex: 1,
             backgroundColor: colors.surface,
-            borderRadius: Radius.md,
-            paddingHorizontal: 12,
-            paddingVertical: 10,
-            minHeight: 44,
-            fontSize: 17,
+            borderWidth: HAIRLINE,
+            borderColor: colors.border,
+            borderRadius: Radius.button,
+            paddingHorizontal: 14,
+            paddingVertical: 11,
+            minHeight: HIT_TARGET,
+            fontSize: 16,
             color: colors.text,
           }}
         />
@@ -103,7 +116,15 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
           disabled={busy || !draft.trim()}
           accessibilityRole="button"
           accessibilityLabel="Send question"
-          style={{ justifyContent: 'center', opacity: draft.trim() && !busy ? 1 : 0.4 }}>
+          // "Ask" is three characters, so the drawn box is 29pt wide. A target
+          // is 44 in both directions, not only the one the text happens to fill.
+          style={{
+            justifyContent: 'center',
+            alignItems: 'center',
+            minWidth: HIT_TARGET,
+            paddingHorizontal: Spacing.xs,
+            opacity: draft.trim() && !busy ? 1 : 0.4,
+          }}>
           <Text variant="heading" tone="tint">
             Ask
           </Text>
@@ -122,11 +143,17 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
       {error ? (
         <DataErrorBanner error={error} subject="the questions for this session" onRetry={retry} />
       ) : loading ? null : !questions?.length ? (
-        <Text variant="subhead" tone="tertiary">
+        <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: 4 }}>
           No questions yet. Be the first.
         </Text>
       ) : (
-        <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
+        <View
+          style={{
+            borderRadius: Radius.lg,
+            borderWidth: HAIRLINE,
+            borderColor: colors.hairline,
+            overflow: 'hidden',
+          }}>
           {ranked.map((q, i) => {
             const mine = upvoted.has(q.id);
             // `undefined` until the count lands. Rendered as a dash, because a
@@ -143,7 +170,7 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
                     padding: Spacing.md,
                   }}>
                   <View style={{ flex: 1, gap: 4 }}>
-                    <Text>{q.body}</Text>
+                    <Text variant="callout">{q.body}</Text>
                     {q.answered ? (
                       <Text variant="caption" tone="tint">
                         Answered
@@ -158,8 +185,19 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
                     accessibilityLabel={
                       mine ? `Remove your upvote${total}` : `Upvote${total}`
                     }
-                    hitSlop={8}
-                    style={{ alignItems: 'center', minWidth: HIT_TARGET, gap: Spacing.xs }}>
+                    // Drawn at the full target rather than drawn small and made
+                    // up with `hitSlop`: the star and its count are 39pt tall
+                    // between them, and `hitSlop` is dropped by
+                    // react-native-web, so in a phone browser this was the one
+                    // control on the screen under 44. A `minHeight` is true
+                    // everywhere and needs no `webSlop` to go with it.
+                    style={{
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      minWidth: HIT_TARGET,
+                      minHeight: HIT_TARGET,
+                      gap: Spacing.xs,
+                    }}>
                     <Icon
                       name={mine ? 'star.fill' : 'star'}
                       color={mine ? colors.tint : colors.textTertiary}
@@ -173,9 +211,8 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
                   <View
                     style={{
                       height: HAIRLINE,
-                      backgroundColor: colors.separator,
+                      backgroundColor: colors.hairline,
                       marginLeft: Spacing.md,
-                      marginRight: Spacing.md,
                     }}
                   />
                 ) : null}

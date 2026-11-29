@@ -114,7 +114,7 @@ export function SkeletonBlock({
         width,
         height,
         borderRadius: radius,
-        backgroundColor: colors.separator,
+        backgroundColor: colors.hairline,
         opacity: pulse,
       }}
     />

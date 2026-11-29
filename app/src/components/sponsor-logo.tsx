@@ -3,8 +3,8 @@ import { Image, View } from 'react-native';
 
 import { DECORATIVE } from '@/components/a11y';
 import { Text } from '@/components/text';
-import { AVATAR_SIZE, AvatarPalette, HAIRLINE, Radius } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { AVATAR_SIZE, AvatarTints, HAIRLINE, Radius } from '@/constants/theme';
+import { useScheme, useTheme } from '@/hooks/use-theme';
 
 /**
  * A sponsor's logo — a rounded square, contained, on white.
@@ -49,6 +49,7 @@ export function SponsorLogo({
   size?: number;
 }) {
   const colors = useTheme();
+  const scheme = useScheme();
   const servable = servableLogoURL(logoURL);
 
   if (servable) {
@@ -88,7 +89,8 @@ export function SponsorLogo({
 
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  const background = AvatarPalette[Math.abs(hash) % AvatarPalette.length];
+  const tints = AvatarTints[scheme];
+  const tint = tints[Math.abs(hash) % tints.length];
 
   return (
     <View
@@ -96,7 +98,7 @@ export function SponsorLogo({
         width: size,
         height: size,
         borderRadius: Radius.sm,
-        backgroundColor: background,
+        backgroundColor: tint.bg,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
@@ -104,11 +106,10 @@ export function SponsorLogo({
       {...DECORATIVE}>
       <Text
         variant="heading"
-        tone="onAccent"
         // Fixed geometry, so the initials must not scale with Dynamic Type — the
         // name beside them does. Same trade as `Avatar`.
         allowFontScaling={false}
-        style={{ fontSize: size * 0.36, lineHeight: size * 0.44 }}>
+        style={{ fontSize: size * 0.34, lineHeight: size * 0.44, color: tint.fg }}>
         {initials}
       </Text>
     </View>

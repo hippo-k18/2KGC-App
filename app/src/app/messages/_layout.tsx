@@ -2,7 +2,7 @@ import { Redirect, Stack } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 
 import { pushedStackScreenOptions } from '@/components/pushed-header';
-import { useTheme } from '@/hooks/use-theme';
+import { useScheme, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 
 /**
@@ -12,16 +12,12 @@ import { useAuth } from '@/lib/auth/auth-provider';
  * week — five tabs is a scarce budget and a mostly-empty inbox does not earn
  * one. It is reached from a header icon with an unread badge instead.
  *
- * ## Why this uses the native header rather than `WhovaHeader`
+ * ## Why this uses the native header
  *
- * Every other screen in this app is a tab root, so `WhovaHeader` can own the
- * whole bar. These two are *pushed*, and `WhovaHeader` has no back affordance.
- * Hiding the native header would leave the inbox reachable only by a swipe.
- *
- * So the native header is kept and painted in Whova's chrome instead: the brand
- * blue, white content, and a back button (`PushedHeader`, from each screen).
- * The visible difference from `WhovaHeader` is the missing profile pill on the
- * left, which is where the back button now is anyway.
+ * Tab roots draw their own `TabHeader`, which has no back affordance. These two
+ * screens are *pushed*, so they keep the native header, painted like every other
+ * pushed screen: the page background, no shadow, the accent back button
+ * (`PushedHeader`, from each screen).
  *
  * The root stack used to draw its own header for this group on top of the one
  * below, because `app/_layout.tsx` declared options for `index`, `(tabs)` and
@@ -31,6 +27,7 @@ import { useAuth } from '@/lib/auth/auth-provider';
  */
 export default function MessagesLayout() {
   const colors = useTheme();
+  const scheme = useScheme();
   const { user, loading } = useAuth();
 
   /*
@@ -48,9 +45,8 @@ export default function MessagesLayout() {
 
   return (
     <>
-      {/* White status-bar content — the same override `WhovaHeader` makes, for
-          the same reason: dark glyphs on brand blue are unreadable. */}
-      <StatusBar style="light" />
+      {/* Dark glyphs on the light page, light ones in dark mode. */}
+      <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} />
       <Stack
         screenOptions={{
           ...pushedStackScreenOptions,
@@ -59,7 +55,7 @@ export default function MessagesLayout() {
            * `pushedStackScreenOptions` carries for every other stack in the app.
            *
            * Both of these screens want a header unconditionally — the inbox
-           * and a thread are pushed, and neither draws a `WhovaHeader` — and
+           * and a thread are pushed, and neither draws a `TabHeader` — and
            * relying on each screen to switch it back on left the inbox with no
            * header and therefore no back button at all on device. The only ways
            * out were the swipe gesture and force-quitting.
@@ -69,9 +65,9 @@ export default function MessagesLayout() {
            * before those options mean anything.
            */
           headerShown: true,
-          headerStyle: { backgroundColor: colors.header },
-          headerTintColor: colors.onHeader,
-          headerTitleStyle: { color: colors.onHeader },
+          headerStyle: { backgroundColor: colors.background },
+          headerTintColor: colors.tint,
+          headerTitleStyle: { color: colors.text },
           headerShadowVisible: false,
         }}
       />

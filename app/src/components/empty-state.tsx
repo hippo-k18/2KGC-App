@@ -44,12 +44,23 @@ export function EmptyState({ icon = 'square.dashed', title, message }: EmptyStat
         paddingHorizontal: Spacing.md,
         paddingVertical: Spacing.xl,
       }}>
-      <Icon name={icon} size={Spacing.xxl} color={colors.textSecondary} weight="regular" />
-      <Text variant="heading" style={{ textAlign: 'center' }}>
+      <View
+        style={{
+          width: 56,
+          height: 56,
+          borderRadius: 28,
+          backgroundColor: colors.accentTint,
+          alignItems: 'center',
+          justifyContent: 'center',
+          marginBottom: Spacing.xs,
+        }}>
+        <Icon name={icon} size={26} color={colors.tint} weight="regular" />
+      </View>
+      <Text variant="heading" style={{ textAlign: 'center', fontSize: 17, lineHeight: 22 }}>
         {title}
       </Text>
       {message ? (
-        <Text tone="secondary" style={{ textAlign: 'center', maxWidth: MESSAGE_WIDTH }}>
+        <Text variant="paragraph" tone="secondary" style={{ textAlign: 'center', maxWidth: MESSAGE_WIDTH }}>
           {message}
         </Text>
       ) : null}

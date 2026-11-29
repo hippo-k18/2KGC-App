@@ -2,89 +2,53 @@ import { useState } from 'react';
 import { Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { DECORATIVE } from '@/components/a11y';
+import { DECORATIVE, webSlop } from '@/components/a11y';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
-import { Icon } from '@/components/icon';
+import { Icon, type IconName } from '@/components/icon';
 import { ListRow } from '@/components/list-row';
+import { MessagesButton } from '@/components/messages-button';
 import { SectionCard } from '@/components/section-card';
 import { SessionCard } from '@/components/session-card';
+import { ProfileButton, TabHeader } from '@/components/tab-header';
 import { Text } from '@/components/text';
-import { WhovaHeader } from '@/components/whova-header';
-import { EVENT } from '@/config/event';
-import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { useEventSettings } from '@/lib/data/event-settings';
+import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
+import { useScheme, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAnnouncements, useNowNext } from '@/lib/data/announcements';
+import { useAppAccess } from '@/lib/data/app-access';
 import { totalUnread, useThreads } from '@/lib/data/messages';
+import { useBlocked } from '@/lib/data/safety';
+import { unreadNotices, useNotifications } from '@/lib/data/notifications';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
-import { useDays, useSessions } from '@/lib/data/sessions';
+import { formatTimeRange, useDays, useSessions, type Session } from '@/lib/data/sessions';
 
-/**
- * Drawn height of the hero. Deliberately a fixed `height` and not a `minHeight`:
- * it holds no text, so Dynamic Type cannot overflow it, and the artwork is a
- * 1500×720 crop that has to keep a stable band of skyline under the logo card
- * whatever the screen width. `cover` does the rest.
- */
-const HERO_HEIGHT = 200;
-/** Width of the KGC lockup inside its white card. Its aspect ratio is 400:207. */
-const LOGO_WIDTH = 116;
-const LOGO_HEIGHT = Math.round((LOGO_WIDTH * 207) / 400);
-/** Padding of the white card around the lockup. */
-const LOGO_CARD_PADDING = 10;
-
-/**
- * Whova's sections run edge to edge — white blocks separated by thin grey bands,
- * with no gutter and no rounded corners. `SectionCard` is built for the inset
- * grouped style the rest of this app uses, so its radius is overridden here
- * rather than a second component being invented. This is also what buys the
- * resource grid its width: at a 16pt gutter the third tile is 104pt wide and
- * "Leaderboard" breaks mid-word; full-bleed it is 115 and does not.
- */
-const FULL_BLEED = { borderRadius: 0 } as const;
-/**
- * The grey band between two sections.
- *
- * `Spacing.md`. The comment here used to claim Whova's was "~7pt", which was an
- * eyeball; measured against the real app it is 16.0, and this was drawn at 8 —
- * so the one thing separating five full-bleed white blocks was half the width it
- * should have been, and the page read as one slab with faint scratches in it.
- */
-const SECTION_GAP = Spacing.md;
-/** `SectionCard`'s own horizontal padding, which the grid has to subtract. */
-const CARD_PADDING = Spacing.md;
-
-/** Gap between resource tiles, horizontally and vertically. */
-const GRID_GAP = Spacing.sm;
-/** Whova's grid is three across at every phone width. */
-const GRID_COLUMNS = 3;
-/**
- * A `minHeight`, so a long tile label grows the tile rather than clipping.
- *
- * The `minHeight` was always right and the label's `numberOfLines={2}` was not:
- * at 2× Dynamic Type "Session Q&A" needs three lines in a 115pt tile and the
- * third was dropped, so the grid read as "Session / Q&A", "My / schedule",
- * "Leader" — a wall of half-labels in the one block that is pure navigation.
- * The cap is gone; tiles on a wrapped row stretch to the tallest of them, which
- * is flexbox's default and the correct answer here.
- */
-const TILE_MIN_HEIGHT = 56;
-/** Whova's "there is something new in here" dot. */
-const BADGE_DOT = 14;
-
+/** Drawn height of an organizer's banner image, when one is saved. */
+const BANNER_HEIGHT = 150;
+/** Explore grid: four across. */
+const GRID_COLUMNS = 4;
+/** Side of an Explore tile's glyph square. */
+const TILE = 56;
 /** Lines of the description shown before "See more". */
 const DESCRIPTION_COLLAPSED_LINES = 4;
 /** Drawn height of the "See more" link; `hitSlop` takes it to 44. */
 const LINK_HEIGHT = 28;
+const LINK_SLOP = {
+  top: (HIT_TARGET - LINK_HEIGHT) / 2,
+  bottom: (HIT_TARGET - LINK_HEIGHT) / 2,
+  left: Spacing.sm,
+  right: Spacing.sm,
+};
+/** Hero pill buttons. */
+const PILL_HEIGHT = 36;
 
 /**
  * The event blurb.
  *
  * A module constant rather than a field on `EVENT`, because `EVENT` lives in
- * `@kgc/shared` and is imported by Cloud Functions and the importer — marketing
- * copy has no business travelling there. There is also no `events` collection in
- * `COLLECTIONS`, so there is nowhere in Firestore to read it from yet. When an
- * event document is added, this becomes `event.description` and this constant
- * goes away.
+ * `@kgc/shared` and is imported by Cloud Functions and the importer; marketing
+ * copy has no business travelling there. When an event document is added, this
+ * becomes `event.description` and this constant goes away.
  */
 const EVENT_DESCRIPTION =
   'Knowledge Graphs for AI in the Enterprise: exploring how knowledge graphs ' +
@@ -96,48 +60,27 @@ const EVENT_DESCRIPTION =
   'data governance. Expect workshops and case studies from the companies running ' +
   'these systems.';
 
+const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
 /**
- * Home, rebuilt to Whova's shape.
+ * Home, in the T458 redesign.
  *
- * Whova's home is one scroll: hero banner with the event's logo card on it,
- * event name / place / dates, a time-zone strip, then grouped white sections —
- * a grid of "Additional Resources" tiles and an expandable event description.
- * That layout is the strongest single signal that this is the same app the
- * attendees used last year, so it is reproduced closely.
+ * A large "Today" title with the date above it and two round buttons
+ * (Messages with its unread badge, your avatar), then the one filled card in
+ * the app: the navy "Happening now" hero with the KGC graph mesh drawn faintly
+ * in its corner. Then "Up next", schedule changes and organizer announcements
+ * as grouped cards, the Explore grid (the first seven resources and More,
+ * which opens the rest in place), and the event description at the foot.
  *
- * Two deliberate departures, both noted where they happen:
+ * Before the programme starts `useNowNext` falls back to the opening sessions,
+ * and the labels say so ("Opens with", "Then") rather than claiming something
+ * is live.
  *
- * 1. **"Happening now" and "Up next" stay, directly under the hero.** Whova has
- *    no equivalent — its home is navigation and nothing else. This answers the
- *    question an attendee actually has when they take their phone out mid-
- *    conference, and at Cornell Tech, where sessions sit across three buildings
- *    and you walk outside between them, the room matters more than usual.
- *
- * 2. **The time-zone strip states rather than offers.** Whova puts a "Switch"
- *    control there; this app always renders event-local wall clock (see
- *    `useNowNext` and `formatTime` in `lib/data/sessions.ts`), so a control that
- *    did nothing would be worse than no control.
- *
- * Every resource tile opens a screen that reads real data. Three of Whova's —
- * Floormap, Photos and Leaderboard — are not drawn at all, because none of them
- * has a screen this app could open: the venue has supplied no floor plans, a
- * photo stream needs an upload path the app does not have at either end, and
- * scoring needs a Cloud Function that cannot deploy.
- *
- * **Documents was the fourth, and it is built.** `documents/{id}` was seeded,
- * written by the dashboard and rendered on the public website for months; the
- * only thing keeping it off the phone was that the collection had no `match`
- * block in `firestore.rules`, so the default-closed posture refused every read.
- * The block exists now, and it serves the honest subset — published, and
- * restricted to nobody. A handout limited to a ticket type still does not
- * arrive, because tier is not a claim on the token and rules filter documents
- * rather than fields; `lib/data/documents.ts` and the rule block hold the
- * argument, and the dashboard is where an organizer is told about it.
- *
- * All four used to be drawn anyway and routed to a `coming-soon` screen that
- * explained the gap. That screen is gone: a tile whose only job is to tell an
- * attendee what the app cannot do is the product narrating its own
- * incompleteness to the one person who can do nothing about it.
+ * Every Explore tile opens a screen that reads real data. Floormap, Photos and
+ * Leaderboard are not drawn at all: none of them has a screen this app could
+ * open, and a tile whose only job is to say what the app cannot do is the
+ * product narrating its own incompleteness to someone who can do nothing about
+ * it.
  */
 export default function HomeScreen() {
   const colors = useTheme();
@@ -153,12 +96,12 @@ export default function HomeScreen() {
   } = useAnnouncements();
   const { isSaved, error: savedError, retry: retrySaved } = useSavedSessions();
   const { threads } = useThreads(user?.uid);
-  const unread = totalUnread(threads, user?.uid);
+  const { blocked } = useBlocked();
+  const unread = totalUnread(threads, user?.uid, blocked);
+  const { messagingEnabled } = useAppAccess();
+  const { notices, markRead } = useNotifications();
+  const unreadNotes = unreadNotices(notices);
 
-  const [expanded, setExpanded] = useState(false);
-
-  // One banner, not three. A missing claim denies all three of these listeners at
-  // once — see `combineFailures`.
   const failure = combineFailures([
     { error: sessionsError, subject: 'what is on now', retry: retrySessions },
     {
@@ -172,391 +115,463 @@ export default function HomeScreen() {
   const openSession = (id: string) =>
     router.push({ pathname: '/agenda/[id]', params: { id } });
 
+  const today = new Date();
+  const eyebrow = `${WEEKDAYS_LONG[today.getDay()]} ${today.getDate()} ${MONTHS[today.getMonth()]}`;
+  // The hero is what is on now. Before the first session of a day nothing is
+  // on, so it carries the next session instead and the list below continues
+  // from there.
+  const heroIsNext = now.length === 0;
+  const [hero, ...alsoNow] = heroIsNext ? next.slice(0, 1) : now;
+  const upNext = heroIsNext ? next.slice(1) : next;
+
   return (
-    <View style={{ flex: 1, backgroundColor: colors.groupedBackground }}>
-      <WhovaHeader
-        title="Home"
-        userName={profile?.name ?? 'Attendee'}
-        userPhotoURL={profile?.photoURL}
-        onProfilePress={() => router.push('/me/profile')}
-        actions={[
-          {
-            icon: 'envelope.fill',
-            // The count lives in the label because `WhovaHeader` takes icon
-            // names, not nodes, so `MessagesButton`'s drawn badge cannot come
-            // along. The Messages tile in the grid below carries the visible dot.
-            label: unread ? `Messages, ${unread} unread` : 'Messages',
-            onPress: () => router.push({ pathname: '/messages', params: { from: 'home' } }),
-          },
-        ]}
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+      <TabHeader
+        title="Today"
+        eyebrow={eyebrow}
+        trailing={
+          <>
+            {messagingEnabled ? <MessagesButton from="home" /> : null}
+            <ProfileButton
+              name={profile?.name ?? 'Attendee'}
+              photoURL={profile?.photoURL}
+              onPress={() => router.push('/me/profile')}
+            />
+          </>
+        }
       />
 
-      <ScrollView contentContainerStyle={{ paddingBottom: Spacing.xxl, gap: SECTION_GAP }}>
-        <EventBanner dateRange={formatEventDates(days)} />
-
-        {/*
-          A banner rather than a full-screen error, because most of this screen is
-          real without any of these queries: the hero, the resource grid and the
-          event description are constants, so replacing the page would take away
-          working navigation in order to report that a listener failed.
-
-          All three of these used to fail completely silently. "Happening now" and
-          "Up next" simply did not render — the sections are conditional on
-          `now.length` — so a refused sessions read looked exactly like a
-          conference whose programme was not published yet, on the one screen an
-          attendee opens while walking between buildings. Announcements were
-          worse: that collection is where a room change is published. And every
-          star on the cards is drawn from the saved-sessions listener.
-        */}
+      {/*
+        Automatic insets, and explicitly so: iOS only adjusts the first scroll
+        view under the tab bar on its own, and without it "See more" sat under
+        the bar (T456).
+      */}
+      <ScrollView
+        contentInsetAdjustmentBehavior="automatic"
+        contentContainerStyle={{ paddingTop: 10, paddingBottom: Spacing.xxl }}>
         {failure ? <DataErrorBanner {...failure} /> : null}
 
-        {now.length ? (
-          <SectionCard
-            title={usingFallback ? 'Opens with' : 'Happening now'}
-            inset={false}
-            style={FULL_BLEED}>
-            {now.map((s, i) => (
+        {hero ? (
+          <HeroCard
+            session={hero}
+            label={heroIsNext ? 'Up next' : usingFallback ? 'Opens with' : 'Happening now'}
+            live={!heroIsNext && !usingFallback}
+            onOpen={() => openSession(hero.id)}
+            onAsk={
+              hero.qaEnabled
+                ? () => router.push({ pathname: '/agenda/[id]', params: { id: hero.id, section: 'qa' } })
+                : undefined
+            }
+          />
+        ) : null}
+
+        {alsoNow.length ? (
+          <SectionCard inset={false} style={{ marginTop: 12 }}>
+            {alsoNow.map((s, i) => (
               <SessionCard
                 key={s.id}
                 session={s}
                 saved={isSaved(s.id)}
-                last={i === now.length - 1}
+                first={i === 0}
+                last={i === alsoNow.length - 1}
                 onPress={() => openSession(s.id)}
               />
             ))}
           </SectionCard>
         ) : null}
 
-        {next.length ? (
+        {upNext.length ? (
           <SectionCard
-            title={usingFallback ? 'Then' : 'Up next'}
+            title={usingFallback || heroIsNext ? 'Then' : 'Up next'}
             actionLabel="Full agenda"
             onActionPress={() => router.push('/agenda')}
             inset={false}
-            style={FULL_BLEED}>
-            {next.map((s, i) => (
+            style={{ paddingTop: 8 }}>
+            {upNext.map((s, i) => (
               <SessionCard
                 key={s.id}
                 session={s}
                 saved={isSaved(s.id)}
-                last={i === next.length - 1}
+                first={i === 0}
+                last={i === upNext.length - 1}
                 onPress={() => openSession(s.id)}
               />
             ))}
           </SectionCard>
         ) : null}
 
+        {/*
+          Unread notices about sessions the attendee saved (room or time moved,
+          session cancelled). Tapping one opens the session and marks it read.
+        */}
+        {unreadNotes.length ? (
+          <SectionCard title="Changes to your schedule" inset={false} style={{ paddingTop: 8 }}>
+            {unreadNotes.slice(0, 4).map((n, i, arr) => (
+              <ListRow
+                key={n.id}
+                title={n.body ?? n.title}
+                chevron
+                first={i === 0}
+                last={i === arr.length - 1}
+                onPress={() => {
+                  markRead(n.id);
+                  const id = n.href?.startsWith('/agenda/') ? n.href.slice('/agenda/'.length) : '';
+                  if (id) openSession(id);
+                }}
+              />
+            ))}
+          </SectionCard>
+        ) : null}
+
+        <ExploreGrid unread={unread} messagingEnabled={messagingEnabled} />
+
         {announcements.length ? (
-          <SectionCard
-            title="Announcements"
-            inset={false}
-            style={FULL_BLEED}>
+          <SectionCard title="Announcements" inset={false} style={{ paddingTop: 8 }}>
             {announcements.slice(0, 4).map((a, i, arr) => (
               <ListRow
                 key={a.id}
                 title={a.title}
                 subtitle={a.body}
+                first={i === 0}
                 last={i === arr.length - 1}
               />
             ))}
           </SectionCard>
         ) : null}
 
-        <ResourceGrid unread={unread} />
-
-        <SectionCard title="Event Description" style={FULL_BLEED}>
-          <Text
-            variant="body"
-            tone="secondary"
-            numberOfLines={expanded ? undefined : DESCRIPTION_COLLAPSED_LINES}>
-            {EVENT_DESCRIPTION}
-          </Text>
-
-          {/*
-            Whova puts this link under the paragraph, not in the section's title
-            row, so it is drawn here rather than passed as `SectionCard`'s
-            `actionLabel`. It keeps the underline for the same reason that one
-            does: colour alone failing WCAG 1.4.1 on a text-only control.
-          */}
-          <Pressable
-            onPress={() => setExpanded((v) => !v)}
-            accessibilityRole="button"
-            accessibilityLabel={expanded ? 'See less of the event description' : 'See more of the event description'}
-            accessibilityState={{ expanded }}
-            hitSlop={{
-              top: (HIT_TARGET - LINK_HEIGHT) / 2,
-              bottom: (HIT_TARGET - LINK_HEIGHT) / 2,
-              left: Spacing.sm,
-              right: Spacing.sm,
-            }}
-            style={({ pressed }) => ({
-              alignSelf: 'flex-start',
-              justifyContent: 'center',
-              paddingVertical: Spacing.xs,
-              minHeight: LINK_HEIGHT,
-              opacity: pressed ? 0.4 : 1,
-            })}>
-            <Text
-              variant="subhead"
-              tone="tint"
-              style={{ fontWeight: '600', textDecorationLine: 'underline' }}>
-              {expanded ? 'See less' : 'See more'}
-            </Text>
-          </Pressable>
-        </SectionCard>
+        <EventCard dateRange={formatEventDates(days)} />
       </ScrollView>
     </View>
   );
 }
 
 /**
- * The hero, the identity block and the time-zone strip, as one full-bleed white
- * card — which is how Whova draws them, with no gutter and no rounded corners,
- * so the artwork reaches both edges of the screen.
+ * The navy "Happening now" card: the one filled colour card in the app, with
+ * the KGC graph mesh at 16% in its top right corner (a PNG, since there is no
+ * react-native-svg). Dark mode keeps the navy identity on a deeper fill with a
+ * 1pt border instead of going black.
  *
- * The white logo card is `colors.onHeader` rather than `colors.surface`. The
- * lockup is fixed-ink artwork whose "KG" is near-navy and whose strapline is
- * dark grey; on a dark-mode surface (`#1C1C1E`) half of it disappears. Held at
- * white in both schemes it always reads, and `onHeader` is this palette's only
- * scheme-invariant white — the same reasoning that has `whova-header.tsx` reach
- * for `Brand.blueDark` instead of a themed fill.
+ * "Ask a question" opens the session on its Q&A tab, and is left out when the
+ * session has no Q&A.
  */
-function EventBanner({ dateRange }: { dateRange: string }) {
+function HeroCard({
+  session,
+  label,
+  live,
+  onOpen,
+  onAsk,
+}: {
+  session: Session;
+  label: string;
+  live: boolean;
+  onOpen: () => void;
+  /** Opens the session on its Q&A tab. Absent when the session has no Q&A. */
+  onAsk?: () => void;
+}) {
   const colors = useTheme();
-
-  return (
-    <View style={{ backgroundColor: colors.surface }}>
-      <View>
-        <Image
-          source={require('@/assets/images/hero-kgc.png')}
-          style={{ width: '100%', height: HERO_HEIGHT }}
-          resizeMode="cover"
-          {...DECORATIVE}
-        />
-
-        <View
-          style={{
-            position: 'absolute',
-            left: Spacing.md,
-            bottom: Spacing.md,
-            padding: LOGO_CARD_PADDING,
-            borderRadius: Radius.md,
-            backgroundColor: colors.onHeader,
-          }}>
-          <Image
-            source={require('@/assets/images/kgc-logo.png')}
-            style={{ width: LOGO_WIDTH, height: LOGO_HEIGHT }}
-            resizeMode="contain"
-            // The name is spelled out in live text immediately below, so the
-            // artwork adds nothing a screen reader needs to hear twice.
-            {...DECORATIVE}
-          />
-        </View>
-      </View>
-
-      {/*
-        Sized against Whova on the same phone rather than against the HIG's
-        largest available step. `title` (28pt) wrapped the event name onto two
-        lines where Whova fits its own on one, and 17pt venue and date lines gave
-        the block four tall rows before the first piece of actual information.
-      */}
-      <View style={{ paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm, gap: 2 }}>
-        <Text variant="title2" accessibilityRole="header">
-          {EVENT.name}
-        </Text>
-        <Text variant="subhead" tone="secondary">
-          {EVENT.venue}
-        </Text>
-        {dateRange ? (
-          <Text variant="subhead" tone="secondary">
-            {dateRange}
-          </Text>
-        ) : null}
-      </View>
-
-      {/* Inset to the text column and `Spacing.md` clear of the right edge, like
-          every other rule in the app. Nothing here runs to the screen edge. */}
-      <View
-        style={{
-          height: HAIRLINE,
-          backgroundColor: colors.separator,
-          marginHorizontal: Spacing.md,
-        }}
-        {...DECORATIVE}
-      />
-
-      <TimeZoneStrip />
-    </View>
-  );
-}
-
-/**
- * Whova's time-zone strip, minus its "Switch" control — see departure 2 above.
- *
- * `mappin.and.ellipse` stands in for Whova's globe-and-clock: the icon table in
- * `components/icon.tsx` has no globe, and adding one is out of this screen's
- * scope. A pin is at least the right idea — the zone is the venue's, and the
- * strip is saying *whose* clock you are reading.
- *
- * Not a control, so it carries no `accessibilityLabel` of its own: the two lines
- * are ordinary text and the icon is `DECORATIVE`, which is exactly what a screen
- * reader should get.
- */
-function TimeZoneStrip() {
-  const colors = useTheme();
+  const scheme = useScheme();
+  const when = formatTimeRange(session.startsAtLocal, session.endsAtLocal);
+  const meta = [when, session.roomName].filter(Boolean).join(', ');
 
   return (
     <View
       style={{
-        flexDirection: 'row',
-        alignItems: 'center',
-        gap: Spacing.sm,
-        paddingHorizontal: Spacing.md,
-        paddingVertical: Spacing.sm,
+        marginHorizontal: Layout.cardGutter,
+        borderRadius: Radius.hero,
+        backgroundColor: colors.heroCard,
+        borderWidth: HAIRLINE,
+        borderColor: colors.heroBorder,
+        overflow: 'hidden',
+        paddingHorizontal: 20,
+        paddingTop: 20,
+        paddingBottom: 18,
+        gap: 14,
       }}>
-      <Icon name="mappin.and.ellipse" size={18} color={colors.textSecondary} />
-      {/*
-        One line, as Whova's is. The second sentence — "Every time in this app is
-        New York time, wherever you are reading it" — restated the first at
-        greater length and cost three rows of height above the fold, on the
-        screen that is supposed to answer "what is on next".
-      */}
-      <View style={{ flex: 1 }}>
-        <Text variant="subhead">Displaying time in the event’s time zone</Text>
+      <Image
+        source={
+          scheme === 'dark'
+            ? require('@/assets/images/hero-mesh-dark.png')
+            : require('@/assets/images/hero-mesh.png')
+        }
+        style={{ position: 'absolute', right: -20, top: -10, width: 230, height: 180 }}
+        {...DECORATIVE}
+      />
+      <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+        {live ? (
+          <View
+            style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: colors.liveDot }}
+            {...DECORATIVE}
+          />
+        ) : null}
+        <Text variant="subhead" style={{ fontWeight: '600', color: colors.heroMuted }}>
+          {label}
+        </Text>
+      </View>
+      <View style={{ gap: 6, maxWidth: 300 }}>
+        <Text
+          variant="title2"
+          accessibilityRole="header"
+          style={{ fontSize: 21, color: colors.onHero }}>
+          {session.title}
+        </Text>
+        {meta ? (
+          <Text variant="callout" style={{ fontSize: 14, color: colors.heroMuted }}>
+            {meta}
+          </Text>
+        ) : null}
+      </View>
+      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+        <HeroPill label="Open session" primary onPress={onOpen} />
+        {onAsk ? (
+          <HeroPill
+            label="Ask a question"
+            onPress={onAsk}
+            accessibilityLabel={`Ask a question in ${session.title}`}
+          />
+        ) : null}
       </View>
     </View>
   );
 }
 
-/** One tile in the Additional Resources grid. */
+function HeroPill({
+  label,
+  primary,
+  onPress,
+  accessibilityLabel,
+}: {
+  label: string;
+  primary?: boolean;
+  onPress: () => void;
+  accessibilityLabel?: string;
+}) {
+  const colors = useTheme();
+  const slop = (HIT_TARGET - PILL_HEIGHT) / 2;
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={accessibilityLabel ?? label}
+      hitSlop={{ top: slop, bottom: slop, left: 0, right: 0 }}
+      style={({ pressed }) => ({
+        minHeight: PILL_HEIGHT,
+        paddingHorizontal: 16,
+        paddingVertical: 6,
+        borderRadius: PILL_HEIGHT / 2,
+        justifyContent: 'center',
+        backgroundColor: primary ? colors.heroButton : colors.heroPillFill,
+        opacity: pressed ? 0.8 : 1,
+        ...webSlop({}, { top: slop, bottom: slop }),
+      })}>
+      <Text
+        variant="callout"
+        style={{
+          fontSize: 14,
+          fontWeight: '600',
+          color: primary ? colors.onHeroButton : colors.onHero,
+        }}>
+        {label}
+      </Text>
+    </Pressable>
+  );
+}
+
 interface Resource {
   label: string;
+  icon: IconName;
   onPress: () => void;
-  /** Spoken after the label when the dot is showing. Presence turns the dot on. */
   badge?: string;
 }
 
 /**
- * Whova's "Additional Resources" — a three-across grid of bordered tiles.
+ * Explore: four across, a 56pt white tile with an accent glyph over a 12pt
+ * label. The first seven are the resources people reach for most; More opens
+ * the rest in place.
  *
- * Text only, no icons: that is what the reference does, and at a dozen tiles a
- * glyph per tile would turn the block into a sticker sheet.
+ * Exactly one tile can carry a dot, Messages, when the inbox has unread
+ * threads: it is the only "new since you last looked" signal the app computes.
+ * The dot is decorative and the state is spoken in the tile's label.
  *
- * ## The dots are real
- *
- * Whova shows a red dot on most of its tiles most of the time, which trains
- * people to ignore them. Exactly one tile here can earn one — Messages, when the
- * inbox actually has unread threads — because that is the only "new since you
- * last looked" signal the app currently computes. The dot is `DECORATIVE` and
- * the state is spoken through the tile's own label instead, so it is never
- * colour-only.
- *
- * ## Tile width is arithmetic, not a percentage
- *
- * React Native has no `calc()`, so `width: '33.33%'` plus a gap overflows the
- * row and drops the third tile onto its own line. The width is computed from the
- * window instead, subtracting the two gutters this card sits inside, the card's
- * own padding, and the two gaps between three tiles.
+ * Tile width is arithmetic, not a percentage: React Native has no `calc()`, so
+ * a percentage plus a gap overflows the row.
  */
-function ResourceGrid({ unread }: { unread: number }) {
+function ExploreGrid({
+  unread,
+  messagingEnabled,
+}: {
+  unread: number;
+  messagingEnabled: boolean;
+}) {
   const colors = useTheme();
   const router = useRouter();
   const { width } = useWindowDimensions();
+  const [more, setMore] = useState(false);
+  const columnWidth = Math.floor((width - Layout.cardGutter * 2) / GRID_COLUMNS);
 
-  const contentWidth = width - CARD_PADDING * 2;
-  const tileWidth = (contentWidth - GRID_GAP * (GRID_COLUMNS - 1)) / GRID_COLUMNS;
+  const feature = (f: 'qa' | 'polls') => () =>
+    router.push({ pathname: '/home/session-feature', params: { feature: f } });
+  const people = (segment: string) => () => router.push({ pathname: '/people', params: { segment } });
 
-  const resources: Resource[] = [
-    {
-      label: 'Session Q&A',
-      onPress: () => router.push({ pathname: '/home/session-feature', params: { feature: 'qa' } }),
-    },
-    {
-      label: 'Polls',
-      onPress: () =>
-        router.push({ pathname: '/home/session-feature', params: { feature: 'polls' } }),
-    },
-    // All of these used to push a bare `/people`, which opens on Attendees — so
-    // every tile but one showed you something other than what you tapped.
-    {
-      label: 'Speakers',
-      onPress: () => router.push({ pathname: '/people', params: { segment: 'speakers' } }),
-    },
-    {
-      label: 'Sponsors',
-      onPress: () => router.push({ pathname: '/people', params: { segment: 'sponsors' } }),
-    },
-    {
-      label: 'Exhibitors',
-      onPress: () => router.push({ pathname: '/people', params: { segment: 'exhibitors' } }),
-    },
-    { label: 'Attendees', onPress: () => router.push('/people') },
-    { label: 'Community', onPress: () => router.push('/community') },
-    { label: 'My schedule', onPress: () => router.push('/me/schedule') },
-    {
-      label: 'Messages',
-      onPress: () => router.push({ pathname: '/messages', params: { from: 'home' } }),
-      badge: unread ? `${unread} unread` : undefined,
-    },
-    { label: 'My profile', onPress: () => router.push('/me/profile') },
-    // Was a `notBuilt` tile saying this lived "on an event document that does
-    // not exist yet — there is no events collection to read it from". Both
-    // halves were false by the time anyone read them: the bag is
-    // `settings/logistics`, it exists, and the dashboard's Emergency Manager
-    // writes it weekly. Same stale-gap-copy defect as the Surveys tile below.
-    { label: 'Logistics', onPress: () => router.push('/home/logistics') },
-    // Was a `notBuilt` tile saying surveys waited on "the organizer console".
-    // The console has authored them since August 2026; the copy outlived the gap
-    // it described by several months, which is the defect class AGENTS.md counts.
-    { label: 'Surveys', onPress: () => router.push('/home/surveys') },
-    // Whova's own tile, back after the rules block that made the collection
-    // readable at all. It is the fourth of the four described in this file's
-    // header, and the only one of them that needed a decision rather than a
-    // capability nobody has.
-    { label: 'Documents', onPress: () => router.push('/home/documents') },
+  const first: Resource[] = [
+    { label: 'Q&A', icon: 'questionmark.circle', onPress: feature('qa') },
+    { label: 'Polls', icon: 'chart.bar', onPress: feature('polls') },
+    { label: 'Speakers', icon: 'mic', onPress: people('speakers') },
+    { label: 'Attendees', icon: 'person.2', onPress: people('attendees') },
+    { label: 'Sponsors', icon: 'star', onPress: people('sponsors') },
+    { label: 'Exhibitors', icon: 'storefront', onPress: people('exhibitors') },
+    { label: 'Documents', icon: 'doc', onPress: () => router.push('/home/documents') },
   ];
+  const rest: Resource[] = [
+    {
+      label: 'Community',
+      icon: 'bubble.left.and.bubble.right',
+      onPress: () => router.push('/community'),
+    },
+    { label: 'My schedule', icon: 'calendar', onPress: () => router.push('/me/schedule') },
+    ...(messagingEnabled
+      ? [
+          {
+            label: 'Messages',
+            icon: 'bubble.left',
+            onPress: () => router.push({ pathname: '/messages', params: { from: 'home' } }),
+            badge: unread ? `${unread} unread` : undefined,
+          } as Resource,
+        ]
+      : []),
+    { label: 'My profile', icon: 'person.crop.circle', onPress: () => router.push('/me/profile') },
+    { label: 'Logistics', icon: 'mappin.and.ellipse', onPress: () => router.push('/home/logistics') },
+    { label: 'Surveys', icon: 'list.bullet.clipboard', onPress: () => router.push('/home/surveys') },
+    { label: 'Watch', icon: 'play.rectangle', onPress: () => router.push('/home/watch') },
+  ];
+  const tiles: Resource[] = more
+    ? [...first, ...rest]
+    : [...first, { label: 'More', icon: 'ellipsis', onPress: () => setMore(true) }];
 
   return (
-    <SectionCard title="Additional Resources" style={FULL_BLEED}>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: GRID_GAP }}>
-        {resources.map((r) => (
+    <View>
+      <Text
+        variant="title2"
+        accessibilityRole="header"
+        style={{ paddingHorizontal: Layout.titleGutter, paddingTop: Layout.sectionTop, paddingBottom: 12 }}>
+        Explore
+      </Text>
+      <View
+        style={{
+          flexDirection: 'row',
+          flexWrap: 'wrap',
+          paddingHorizontal: Layout.cardGutter,
+          rowGap: 16,
+        }}>
+        {tiles.map((r) => (
           <Pressable
             key={r.label}
             onPress={r.onPress}
             accessibilityRole="button"
             accessibilityLabel={r.badge ? `${r.label}, ${r.badge}` : r.label}
-            style={({ pressed }) => ({
-              width: tileWidth,
-              minHeight: TILE_MIN_HEIGHT,
-              alignItems: 'center',
-              justifyContent: 'center',
-              paddingHorizontal: Spacing.sm,
-              paddingVertical: Spacing.sm,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: Radius.sm,
-              backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-            })}>
-            <Text variant="callout" style={{ textAlign: 'center' }}>
-              {r.label}
-            </Text>
-
-            {r.badge ? (
-              <View
-                style={{
-                  position: 'absolute',
-                  top: -BADGE_DOT / 2,
-                  right: -BADGE_DOT / 2,
-                  width: BADGE_DOT,
-                  height: BADGE_DOT,
-                  borderRadius: BADGE_DOT / 2,
-                  backgroundColor: colors.dangerFill,
-                }}
-                {...DECORATIVE}
-              />
-            ) : null}
+            style={{ width: columnWidth, alignItems: 'center', gap: 8 }}>
+            {({ pressed }) => (
+              <>
+                <View
+                  style={{
+                    width: TILE,
+                    height: TILE,
+                    borderRadius: Radius.lg,
+                    borderWidth: HAIRLINE,
+                    borderColor: colors.hairline,
+                    backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}>
+                  <Icon name={r.icon} size={24} weight="regular" color={colors.tint} />
+                  {r.badge ? (
+                    <View
+                      style={{
+                        position: 'absolute',
+                        top: -3,
+                        right: -3,
+                        width: 12,
+                        height: 12,
+                        borderRadius: 6,
+                        backgroundColor: colors.alert,
+                        borderWidth: 2,
+                        borderColor: colors.background,
+                      }}
+                      {...DECORATIVE}
+                    />
+                  ) : null}
+                </View>
+                <Text variant="caption" style={{ textAlign: 'center', paddingHorizontal: 2 }}>
+                  {r.label}
+                </Text>
+              </>
+            )}
           </Pressable>
         ))}
+      </View>
+    </View>
+  );
+}
+
+/**
+ * The event at the foot of Home: name, venue, dates, the organizer's banner
+ * when one is saved on the dashboard's App Branding, and the description
+ * behind See more. Times everywhere are the event's own zone, and the card
+ * says so.
+ */
+function EventCard({ dateRange: agendaDates }: { dateRange: string }) {
+  const { event, branding } = useEventSettings();
+  const [expanded, setExpanded] = useState(false);
+  const dateRange = event.datesSaved ? event.datesShort : agendaDates || event.datesShort;
+
+  return (
+    <SectionCard title={event.name} inset={false} style={{ paddingTop: 8 }}>
+      {branding.bannerUrl ? (
+        <Image
+          source={{ uri: branding.bannerUrl }}
+          style={{ width: '100%', height: BANNER_HEIGHT }}
+          resizeMode="cover"
+          {...DECORATIVE}
+        />
+      ) : null}
+      <View style={{ padding: Spacing.md, gap: Spacing.sm }}>
+        <View style={{ gap: 2 }}>
+          <Text variant="subhead" tone="secondary">
+            {event.venue}
+          </Text>
+          {dateRange ? (
+            <Text variant="subhead" tone="secondary">
+              {dateRange}
+            </Text>
+          ) : null}
+          <Text variant="subhead" tone="secondary">
+            Displaying time in the event’s time zone
+          </Text>
+        </View>
+        <Text
+          variant="paragraph"
+          tone="body"
+          numberOfLines={expanded ? undefined : DESCRIPTION_COLLAPSED_LINES}>
+          {EVENT_DESCRIPTION}
+        </Text>
+        <Pressable
+          onPress={() => setExpanded((v) => !v)}
+          accessibilityRole="button"
+          accessibilityLabel={
+            expanded ? 'See less of the event description' : 'See more of the event description'
+          }
+          accessibilityState={{ expanded }}
+          hitSlop={LINK_SLOP}
+          style={({ pressed }) => ({
+            alignSelf: 'flex-start',
+            justifyContent: 'center',
+            minHeight: LINK_HEIGHT,
+            opacity: pressed ? 0.4 : 1,
+            ...webSlop({}, LINK_SLOP),
+          })}>
+          <Text variant="callout" tone="tint" style={{ fontWeight: '500' }}>
+            {expanded ? 'See less' : 'See more'}
+          </Text>
+        </Pressable>
       </View>
     </SectionCard>
   );

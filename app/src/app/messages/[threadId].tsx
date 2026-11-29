@@ -8,16 +8,24 @@ import {
   View,
 } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/avatar';
 import { DataError } from '@/components/data-error';
+import { Icon } from '@/components/icon';
 import { EmptyState } from '@/components/empty-state';
 import { PushedHeader } from '@/components/pushed-header';
+import { SafetyMenu } from '@/components/safety-sheet';
 import { Text } from '@/components/text';
-import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useDirectory } from '@/lib/data/directory';
+import { useAppAccess } from '@/lib/data/app-access';
 import { markThreadRead, sendMessage, useMessages, useThreads } from '@/lib/data/messages';
+import { useBlocked } from '@/lib/data/safety';
+import { DELETED_USER_ID, DELETED_USER_NAME, WORD_FILTER_MESSAGE, findBlockedWord } from '@kgc/shared';
 
 /**
  * The correspondent's uid, read out of the thread id.
@@ -50,6 +58,9 @@ function otherFromThreadId(threadId?: string, uid?: string): string {
 export default function ThreadScreen() {
   const { threadId, to } = useLocalSearchParams<{ threadId: string; to?: string }>();
   const colors = useTheme();
+  // Android draws edge-to-edge and never resizes for the keyboard.
+  const keyboard = useAndroidKeyboardInset();
+  const insets = useSafeAreaInsets();
   const { user } = useAuth();
   const { people, error: peopleError } = useDirectory();
   const { threads } = useThreads(user?.uid);
@@ -66,7 +77,16 @@ export default function ThreadScreen() {
   // A refused directory read leaves `people` null forever, which held the header
   // title at the empty string permanently — a conversation with nobody. Falling
   // back to "Attendee" is at least a visible placeholder rather than a blank.
-  const name = people
+  // The other person deleted their account: the thread now lists the marker
+  // instead of their uid (the thread id still carries the old one).
+  const otherDeleted = Boolean(
+    threads?.find((t) => t.id === threadId)?.participantIds?.includes(DELETED_USER_ID),
+  );
+  const person = people?.find((p) => p.uid === other);
+  const role = otherDeleted ? '' : [person?.title, person?.company].filter(Boolean).join(', ');
+  const name = otherDeleted
+    ? DELETED_USER_NAME
+    : people
     ? (people.find((p) => p.uid === other)?.name ?? 'Attendee')
     : peopleError
       ? 'Attendee'
@@ -81,6 +101,18 @@ export default function ThreadScreen() {
   const uid = user?.uid;
   const unreadForMe = threads?.find((t) => t.id === threadId)?.unread?.[uid ?? ''] ?? 0;
 
+  // Two organizer settings meet here: the event-wide messaging switch and the
+  // read-only half of the access window. Either one closes the composer, and
+  // neither closes the conversation — what people have already said to each
+  // other stays theirs to read, which is what the rules do too.
+  const { messagingEnabled, writesOpen } = useAppAccess();
+  // A block in either direction closes the composer; the rules refuse the
+  // write anyway, so a box that took the message would only lose it.
+  const { blocked } = useBlocked();
+  const isBlocked = Boolean(other && blocked.has(other));
+  const canSend = messagingEnabled && writesOpen && !isBlocked;
+  const [filterError, setFilterError] = useState<string | null>(null);
+
   // Reading the conversation is what clears the badge. Nothing called
   // `markThreadRead` before this, so the red count on the header icon survived
   // an attendee's first DM for the rest of the week. Guarded on a non-zero
@@ -94,6 +126,11 @@ export default function ThreadScreen() {
   async function send() {
     if (!user || !draft.trim() || !other) return;
     const body = draft.trim();
+    if (findBlockedWord(body)) {
+      setFilterError(WORD_FILTER_MESSAGE);
+      return;
+    }
+    setFilterError(null);
     // Cleared optimistically — the message appears in the list from the local
     // mutation — but put back if the send fails, because silently destroying
     // what someone typed is worse than the failure itself.
@@ -116,89 +153,196 @@ export default function ThreadScreen() {
       {/* `backHref` is the inbox rather than wherever this was opened from: a
           thread reached by link has no history at all, and the inbox is the one
           screen that certainly lists it. */}
-      <PushedHeader title={name} backTitle="Messages" backHref="/messages" />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}>
-        <FlatList
-          ref={listRef}
-          data={messages}
-          keyExtractor={(m) => m.id}
-          contentContainerStyle={{ padding: Spacing.md, gap: Spacing.sm }}
-          renderItem={({ item }) => {
-            const mine = item.senderId === user?.uid;
-            return (
-              <View
-                style={{
-                  alignSelf: mine ? 'flex-end' : 'flex-start',
-                  backgroundColor: mine ? colors.accent : colors.surface,
-                  borderRadius: 18,
-                  paddingHorizontal: 14,
-                  paddingVertical: 9,
-                  maxWidth: '78%',
-                }}>
-                <Text tone={mine ? 'onAccent' : 'primary'}>{item.body}</Text>
-              </View>
-            );
-          }}
-          ListEmptyComponent={
-            // A thread reached from a profile genuinely has no messages, which is
-            // why this screen's empty state is an invitation. Over a refused read
-            // the same invitation appears above a conversation that already
-            // exists, and the reply the other person is waiting for is written as
-            // though it were the first thing ever said.
-            error ? (
-              <DataError error={error} subject="this conversation" onRetry={retry} />
-            ) : (
-              <EmptyState
-                icon="envelope"
-                title={`Say hello to ${name}`}
-                message="Messages are private between the two of you."
-              />
-            )
-          }
-        />
-
-        <View
-          style={{
-            flexDirection: 'row',
-            gap: Spacing.sm,
-            padding: Spacing.md,
-            borderTopWidth: HAIRLINE,
-            borderTopColor: colors.border,
-          }}>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Message"
-            placeholderTextColor={colors.textTertiary}
-            accessibilityLabel="Write a message"
-            multiline
-            style={{
-              flex: 1,
-              backgroundColor: colors.surface,
-              borderRadius: Radius.xl,
-              paddingHorizontal: 14,
-              paddingTop: 10,
-              paddingBottom: 10,
-              maxHeight: 120,
-              fontSize: 17,
-              color: colors.text,
+      <PushedHeader
+        title={name}
+        backTitle="Messages"
+        backHref="/messages"
+        headerTitle={() => <ThreadTitle name={name} role={role} photoURL={person?.photoURL} />}
+        headerRight={() =>
+          threadId && other ? (
+            <SafetyMenu
+              target={{ type: 'message', threadId }}
+              // The rules want the other participant named on a conversation
+              // report as the thread lists them, which for a deleted account is
+              // the marker, not the uid in the thread id. Blocking needs a person.
+              authorId={otherDeleted ? DELETED_USER_ID : other}
+              authorName={name || undefined}
+              subject="this conversation"
+              canBlock={!otherDeleted}
+            />
+          ) : null
+        }
+      />
+      <View
+        ref={keyboard.ref}
+        style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboard.inset }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1, backgroundColor: colors.background }}
+          behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+          keyboardVerticalOffset={90}>
+          <FlatList
+            ref={listRef}
+            data={messages}
+            keyExtractor={(m) => m.id}
+            contentContainerStyle={{ flexGrow: 1, paddingHorizontal: Spacing.md, paddingVertical: 12, gap: 6 }}
+            renderItem={({ item }) => {
+              const mine = item.senderId === user?.uid;
+              return (
+                <View
+                  style={{
+                    alignSelf: mine ? 'flex-end' : 'flex-start',
+                    backgroundColor: mine ? colors.accent : colors.surface,
+                    borderWidth: mine ? 0 : HAIRLINE,
+                    borderColor: colors.hairline,
+                    borderRadius: BUBBLE_RADIUS,
+                    borderBottomLeftRadius: mine ? BUBBLE_RADIUS : BUBBLE_TAIL,
+                    borderBottomRightRadius: mine ? BUBBLE_TAIL : BUBBLE_RADIUS,
+                    paddingHorizontal: 14,
+                    paddingVertical: 10,
+                    maxWidth: BUBBLE_MAX,
+                  }}>
+                  <Text tone={mine ? 'onAccent' : 'primary'}>{item.body}</Text>
+                </View>
+              );
             }}
+            ListEmptyComponent={
+              // A thread reached from a profile genuinely has no messages, which is
+              // why this screen's empty state is an invitation. Over a refused read
+              // the same invitation appears above a conversation that already
+              // exists, and the reply the other person is waiting for is written as
+              // though it were the first thing ever said.
+              error ? (
+                <DataError error={error} subject="this conversation" onRetry={retry} />
+              ) : (
+                <EmptyState
+                  icon="envelope"
+                  title={`Say hello to ${name}`}
+                  message="Messages are private between the two of you."
+                />
+              )
+            }
           />
-          <Pressable
-            disabled={!draft.trim()}
-            onPress={send}
-            accessibilityRole="button"
-            accessibilityLabel="Send"
-            style={{ justifyContent: 'center', opacity: draft.trim() ? 1 : 0.4 }}>
-            <Text variant="heading" tone="tint">
-              Send
+
+          {/*
+            The composer, or one line saying why there is not one.
+            `firestore.rules` refuses the send in both cases, so a box that
+            accepted a message here would take somebody's words and lose them.
+          */}
+          {canSend && !otherDeleted && filterError ? (
+            <Text
+              variant="subhead"
+              tone="danger"
+              accessibilityLiveRegion="polite"
+              style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
+              {filterError}
             </Text>
-          </Pressable>
-        </View>
-      </KeyboardAvoidingView>
+          ) : null}
+          {canSend && !otherDeleted ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'flex-end',
+                gap: Spacing.sm,
+                paddingHorizontal: 12,
+                paddingTop: 8,
+                paddingBottom: 8 + insets.bottom,
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+                backgroundColor: colors.background,
+              }}>
+              <TextInput
+                value={draft}
+                onChangeText={setDraft}
+                placeholder="Message"
+                placeholderTextColor={colors.textTertiary}
+                accessibilityLabel="Write a message"
+                multiline
+                style={{
+                  flex: 1,
+                  minHeight: COMPOSER_HEIGHT,
+                  maxHeight: 120,
+                  backgroundColor: colors.surface,
+                  borderWidth: HAIRLINE,
+                  borderColor: colors.border,
+                  borderRadius: COMPOSER_HEIGHT / 2,
+                  paddingHorizontal: 16,
+                  paddingTop: 9,
+                  paddingBottom: 9,
+                  fontSize: 16,
+                  color: colors.text,
+                }}
+              />
+              <Pressable
+                disabled={!draft.trim()}
+                onPress={send}
+                accessibilityRole="button"
+                accessibilityLabel="Send"
+                accessibilityState={{ disabled: !draft.trim() }}
+                hitSlop={(HIT_TARGET - COMPOSER_HEIGHT) / 2}
+                style={{
+                  width: COMPOSER_HEIGHT,
+                  height: COMPOSER_HEIGHT,
+                  borderRadius: COMPOSER_HEIGHT / 2,
+                  justifyContent: 'center',
+                  alignItems: 'center',
+                  backgroundColor: colors.accent,
+                  opacity: draft.trim() ? 1 : 0.4,
+                }}>
+                <Icon name="arrow.up" size={20} weight="semibold" color={colors.onAccent} />
+              </Pressable>
+            </View>
+          ) : (
+            <View
+              style={{
+                padding: Spacing.md,
+                paddingBottom: Spacing.md + insets.bottom,
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+              }}>
+              <Text variant="subhead" tone="secondary">
+                {otherDeleted
+                  ? 'This person deleted their account. You can still read this conversation.'
+                  : isBlocked
+                  ? `You blocked ${name || 'this person'}. Neither of you can send messages here. Unblock them from the menu above.`
+                  : messagingEnabled
+                  ? 'The event is over. You can still read this conversation.'
+                  : 'Messaging is off for this event. You can still read this conversation.'}
+              </Text>
+            </View>
+          )}
+        </KeyboardAvoidingView>
+      </View>
     </>
+  );
+}
+
+/** Bubble corner radius, and the tighter corner on the sender's side. */
+const BUBBLE_RADIUS = 20;
+const BUBBLE_TAIL = 6;
+/** Widest a bubble may grow, from the design. */
+const BUBBLE_MAX = 272;
+/** The round message field and send button. */
+const COMPOSER_HEIGHT = 40;
+
+/** The thread's title: the other person's avatar, name and role. */
+function ThreadTitle({ name, role, photoURL }: { name: string; role: string; photoURL?: string }) {
+  return (
+    <View
+      accessible
+      accessibilityRole="header"
+      accessibilityLabel={role ? `${name}, ${role}` : name}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 260 }}>
+      <Avatar name={name || ' '} photoURL={photoURL} size={36} />
+      <View style={{ flexShrink: 1 }}>
+        <Text variant="heading" numberOfLines={1}>
+          {name}
+        </Text>
+        {role ? (
+          <Text variant="caption" tone="secondary" numberOfLines={1} style={{ fontWeight: '400' }}>
+            {role}
+          </Text>
+        ) : null}
+      </View>
+    </View>
   );
 }

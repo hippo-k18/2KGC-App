@@ -8,12 +8,11 @@ import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { SponsorLogo } from '@/components/sponsor-logo';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { BUTTON_HEIGHT, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useExhibitor } from '@/lib/data/exhibitors';
 
 const LOGO = 88;
-const BUTTON_HEIGHT = 50;
 
 /**
  * An exhibitor's card, built from the same pieces as the sponsor one.
@@ -78,13 +77,13 @@ export default function ExhibitorScreen() {
         <Screen grouped>
           <SkeletonScreen
             label="this exhibitor"
-            slowNotice="Still loading. The app cannot reach the server.">
+            slowNotice="Still loading. Check your connection.">
             <View style={{ alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.sm }}>
-              <SkeletonBlock width={LOGO} height={LOGO} radius={Radius.pill} />
+              <SkeletonBlock width={LOGO} height={LOGO} radius={Radius.sm} />
               <SkeletonBlock width="45%" height={22} />
               <SkeletonBlock width="30%" height={16} />
             </View>
-            <SkeletonBlock height={BUTTON_HEIGHT} radius={Radius.md} />
+            <SkeletonBlock height={BUTTON_HEIGHT} radius={Radius.button} />
             <SkeletonBlock height={70} radius={Radius.md} />
           </SkeletonScreen>
         </Screen>
@@ -95,40 +94,52 @@ export default function ExhibitorScreen() {
   return (
     <>
       {header}
-      <Screen grouped>
-        <View style={{ alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.sm }}>
-          <SponsorLogo name={exhibitor.name} logoURL={exhibitor.logoURL} size={LOGO} />
-          <Text variant="title3">{exhibitor.name}</Text>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingTop: 8 }}>
+          <View style={{ marginBottom: 8 }}>
+            <SponsorLogo name={exhibitor.name} logoURL={exhibitor.logoURL} size={LOGO} />
+          </View>
+          <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
+            {exhibitor.name}
+          </Text>
           {exhibitor.boothNumber ? (
-            <Text tone="secondary">Booth {exhibitor.boothNumber}</Text>
+            <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
+              Booth {exhibitor.boothNumber}
+            </Text>
           ) : null}
         </View>
 
         {exhibitor.website ? (
-          <Pressable
-            onPress={() => Linking.openURL(exhibitor.website!)}
-            accessibilityRole="link"
-            accessibilityLabel={`Open ${exhibitor.name}'s website`}
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              height: BUTTON_HEIGHT,
-              alignItems: 'center',
-              justifyContent: 'center',
-            })}>
-            <Text variant="heading" tone="onAccent">
-              Visit website
-            </Text>
-          </Pressable>
+          <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 20 }}>
+            <Pressable
+              onPress={() => Linking.openURL(exhibitor.website!)}
+              accessibilityRole="link"
+              accessibilityLabel={`Open ${exhibitor.name}'s website`}
+              style={({ pressed }) => ({
+                backgroundColor: colors.accent,
+                opacity: pressed ? 0.85 : 1,
+                borderRadius: Radius.button,
+                minHeight: BUTTON_HEIGHT,
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                alignItems: 'center',
+                justifyContent: 'center',
+              })}>
+              <Text variant="heading" tone="onAccent" style={{ textAlign: 'center' }}>
+                Visit website
+              </Text>
+            </Pressable>
+          </View>
         ) : null}
 
         {exhibitor.description ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              ABOUT
+          <View style={{ gap: 8, paddingHorizontal: Layout.titleGutter, paddingTop: 24 }}>
+            <Text variant="title3" accessibilityRole="header">
+              About
             </Text>
-            <Text>{exhibitor.description}</Text>
+            <Text variant="paragraph" tone="body">
+              {exhibitor.description}
+            </Text>
           </View>
         ) : null}
       </Screen>
