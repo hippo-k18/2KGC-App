@@ -10,6 +10,7 @@
     "ios": {
       "supportsTablet": false,
       "bundleIdentifier": "tech.knowledgegraph.kgc",
+      "appleTeamId": "2CCJX7WC3H",
       "buildNumber": "1",
       "icon": {
         "light": "./assets/images/icon.png",
