@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, SectionList, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
 import { isGated } from '@kgc/shared';
@@ -12,6 +13,7 @@ import { Icon } from '@/components/icon';
 import { groupEdge } from '@/components/list-row';
 import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
+import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -83,7 +85,11 @@ const MONTHS = [
  *    time labels, and the day picker gives way to a line stating how many
  *    results across how many days, and which narrowing is still in force.
  */
+/** The section list on Reanimated, so its scroll offset reaches the header on the UI thread. */
+const AnimatedSectionList = Animated.createAnimatedComponent(SectionList<Session, { title: string }>);
+
 export default function AgendaScreen() {
+  const collapse = useCollapsingTitle();
   const colors = useTheme();
   const router = useRouter();
   const { sessions, error, loading, retry } = useSessions();
@@ -116,6 +122,7 @@ export default function AgendaScreen() {
 
   const header = (
     <TabHeader
+      collapse={collapse}
       title="Agenda"
       trailing={
         <SegmentedControl
@@ -189,7 +196,8 @@ export default function AgendaScreen() {
         Automatic insets, explicitly: iOS only adjusts the first scroll view
         under the tab bar, and here that is the chip row (T456).
       */}
-      <SectionList
+      <AnimatedSectionList
+        {...collapse.scrollProps}
         sections={sections}
         keyExtractor={(s) => s.id}
         stickySectionHeadersEnabled

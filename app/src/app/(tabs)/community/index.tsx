@@ -9,6 +9,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -23,12 +24,15 @@ import { Chevron, Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
 import { RoundIconButton } from '@/components/round-button';
 import { TabHeader } from '@/components/tab-header';
+import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
 import { useAnnouncements } from '@/lib/data/announcements';
+import { useAnnouncementsSeen } from '@/lib/data/announcements-seen';
+import { countNew, newLabel } from '@/lib/data/announcements-seen-core';
 import { useBlocked } from '@/lib/data/safety';
 import {
   CATEGORIES,
@@ -123,6 +127,7 @@ type SortId = (typeof SORTS)[number]['id'];
  * topics is how these turn into noise by day two.
  */
 export default function CommunityScreen() {
+  const collapse = useCollapsingTitle();
   const colors = useTheme();
   const router = useRouter();
   const { user, profile } = useAuth();
@@ -151,6 +156,12 @@ export default function CommunityScreen() {
     error: announcementsError,
     retry: retryAnnouncements,
   } = useAnnouncements();
+  const { seenUpTo } = useAnnouncementsSeen(user?.uid);
+  // Undefined while the stored mark loads: no count rather than a flash of one.
+  const newCount =
+    seenUpTo === undefined
+      ? 0
+      : countNew(announcements.map((a) => a.createdAt?.toMillis?.() ?? null), seenUpTo);
 
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
@@ -169,6 +180,7 @@ export default function CommunityScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <TabHeader
+        collapse={collapse}
         title="Community"
         trailing={
           user && writesOpen ? (
@@ -218,7 +230,8 @@ export default function CommunityScreen() {
         </ScrollView>
       </TabHeader>
 
-      <FlatList
+      <Animated.FlatList
+        {...collapse.scrollProps}
         ref={listRef}
         data={visible}
         // The tab bar floats over the screen on iOS 26+, and iOS only insets
@@ -241,6 +254,7 @@ export default function CommunityScreen() {
               <OrganizerRow
                 latest={announcements[0].title}
                 count={announcements.length}
+                newCount={newCount}
                 onPress={() => router.push('/community/announcements')}
               />
             ) : null}
@@ -378,18 +392,22 @@ export default function CommunityScreen() {
 function OrganizerRow({
   latest,
   count,
+  newCount,
   onPress,
 }: {
   latest: string;
   count: number;
+  /** Announcements this phone has not listed yet. */
+  newCount: number;
   onPress: () => void;
 }) {
   const colors = useTheme();
+  const fresh = newLabel(newCount);
   return (
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`Pinned. From the organizers. ${latest}. ${count} ${count === 1 ? 'announcement' : 'announcements'}`}
+      accessibilityLabel={`Pinned. From the organizers. ${latest}. ${count} ${count === 1 ? 'announcement' : 'announcements'}${fresh ? `, ${fresh}` : ''}`}
       style={({ pressed }) => ({
         marginHorizontal: Layout.cardGutter,
         flexDirection: 'row',
@@ -421,9 +439,11 @@ function OrganizerRow({
           {latest}
         </Text>
       </View>
-      <Text variant="subhead" tone="tint" style={{ fontWeight: '600' }}>
-        {count}
-      </Text>
+      {fresh ? (
+        <Text variant="subhead" tone="tint" style={{ fontWeight: '600' }}>
+          {fresh}
+        </Text>
+      ) : null}
       <Chevron />
     </Pressable>
   );

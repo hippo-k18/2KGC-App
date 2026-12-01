@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { Image, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import { Image, Pressable, useWindowDimensions, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
@@ -10,6 +11,7 @@ import { MessagesButton } from '@/components/messages-button';
 import { SectionCard } from '@/components/section-card';
 import { SessionCard } from '@/components/session-card';
 import { ProfileButton, TabHeader } from '@/components/tab-header';
+import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
@@ -83,6 +85,7 @@ const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
  * it.
  */
 export default function HomeScreen() {
+  const collapse = useCollapsingTitle();
   const colors = useTheme();
   const router = useRouter();
   const { user, profile } = useAuth();
@@ -127,6 +130,7 @@ export default function HomeScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <TabHeader
+        collapse={collapse}
         title="Today"
         eyebrow={eyebrow}
         trailing={
@@ -146,7 +150,8 @@ export default function HomeScreen() {
         view under the tab bar on its own, and without it "See more" sat under
         the bar (T456).
       */}
-      <ScrollView
+      <Animated.ScrollView
+        {...collapse.scrollProps}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingTop: 10, paddingBottom: Spacing.xxl }}>
         {failure ? <DataErrorBanner {...failure} /> : null}
@@ -240,7 +245,7 @@ export default function HomeScreen() {
         ) : null}
 
         <EventCard dateRange={formatEventDates(days)} />
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }
