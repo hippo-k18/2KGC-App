@@ -43,15 +43,12 @@ export { rankQuestions, tallyState, upvoteScore } from '@/lib/data/qa-core';
 export function useQuestions(sessionId: string | undefined) {
   const { data, error, loading, retry } = useCollection<Question>(
     () =>
-      query(
-        collection(
-          getDb(),
-          COLLECTIONS.sessions,
-          sessionId ?? '_',
-          SUBCOLLECTIONS.questions,
-        ),
-        where('state', 'in', ['approved', 'answered']),
-      ),
+      sessionId
+        ? query(
+            collection(getDb(), COLLECTIONS.sessions, sessionId, SUBCOLLECTIONS.questions),
+            where('state', 'in', ['approved', 'answered']),
+          )
+        : null,
     [sessionId],
     (id, d) => ({ id, ...d }) as Question,
     // The same comparator the screen uses, with nothing counted yet — see

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FlatList,
   KeyboardAvoidingView,
@@ -25,6 +25,7 @@ import { useDirectory } from '@/lib/data/directory';
 import { useAppAccess } from '@/lib/data/app-access';
 import { markThreadRead, sendMessage, useMessages, useThreads } from '@/lib/data/messages';
 import { useBlocked } from '@/lib/data/safety';
+import { withDayStamps, type ThreadRow } from '@/lib/data/thread-stamps';
 import { DELETED_USER_ID, DELETED_USER_NAME, WORD_FILTER_MESSAGE, findBlockedWord } from '@kgc/shared';
 
 /**
@@ -66,7 +67,15 @@ export default function ThreadScreen() {
   const { threads } = useThreads(user?.uid);
   const { messages, error, retry } = useMessages(threadId);
   const [draft, setDraft] = useState('');
-  const listRef = useRef<FlatList>(null);
+  const listRef = useRef<FlatList<ThreadRow<(typeof messages)[number]>>>(null);
+
+  // A caption over each day's first message, and over one that follows an
+  // hour's quiet: "Today 8:12 AM". `now` is read per render, which a new
+  // message or a reopened thread is enough to refresh.
+  const rows = useMemo(
+    () => withDayStamps(messages, (m) => m.sentAt?.toMillis?.() ?? null, Date.now()),
+    [messages],
+  );
 
   // Derive the other participant from the id when it was not passed in.
   const other = to ?? otherFromThreadId(threadId, user?.uid);
@@ -182,10 +191,22 @@ export default function ThreadScreen() {
           keyboardVerticalOffset={90}>
           <FlatList
             ref={listRef}
-            data={messages}
-            keyExtractor={(m) => m.id}
+            data={rows}
+            keyExtractor={(row) => row.key}
             contentContainerStyle={{ flexGrow: 1, paddingHorizontal: Spacing.md, paddingVertical: 12, gap: 6 }}
-            renderItem={({ item }) => {
+            renderItem={({ item: row }) => {
+              if (row.kind === 'stamp') {
+                return (
+                  <Text
+                    variant="caption"
+                    tone="tertiary"
+                    accessibilityRole="header"
+                    style={{ alignSelf: 'center', paddingVertical: 6 }}>
+                    {row.label}
+                  </Text>
+                );
+              }
+              const item = row.message;
               const mine = item.senderId === user?.uid;
               return (
                 <View

@@ -319,7 +319,8 @@ export default function LoginScreen() {
               ) : null}
               {step === 'email' ? (
                 <Text variant="paragraph" tone="secondary" style={{ lineHeight: 22 }}>
-                  {event.datesLong}, {event.venue}. Use the email on your ticket and we&apos;ll
+                  {/* "3 to 7 May 2027", as the design writes the range, not "3–7". */}
+                  {event.datesLong.replace(/\s*[–-]\s*/, ' to ')}, {event.venue}. Use the email on your ticket and we&apos;ll
                   send you a {CODE_LENGTH}-digit code.
                 </Text>
               ) : null}

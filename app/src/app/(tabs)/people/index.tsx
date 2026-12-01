@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { FlatList, Platform, Pressable, ScrollView, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { groupSponsorsByTier, threadIdFor } from '@kgc/shared';
@@ -15,6 +16,7 @@ import { Text } from '@/components/text';
 import { groupEdge } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
 import { TabHeader } from '@/components/tab-header';
+import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -170,6 +172,7 @@ type Row =
  * attendee, whose id is derived from the two uids and needs no lookup.
  */
 export default function PeopleScreen() {
+  const collapse = useCollapsingTitle();
   const colors = useTheme();
   const router = useRouter();
   const { user, profile } = useAuth();
@@ -349,6 +352,7 @@ export default function PeopleScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <TabHeader
+        collapse={collapse}
         title="People"
         trailing={messagingEnabled ? <MessagesButton from="people" /> : null}
         segments={{
@@ -417,7 +421,8 @@ export default function PeopleScreen() {
       </TabHeader>
 
       <View style={{ flex: 1 }}>
-        <FlatList
+        <Animated.FlatList
+          {...collapse.scrollProps}
           ref={listRef}
           data={rows}
           // The tab bar floats over the screen on iOS 26+, and iOS only insets

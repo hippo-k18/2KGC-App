@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, ScrollView, Switch, View } from 'react-native';
+import { Linking, Pressable, Switch, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
@@ -11,6 +12,7 @@ import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { ICON_TILE, IconTile, ListRow, SectionHeader } from '@/components/list-row';
 import { Icon } from '@/components/icon';
 import { TabHeader } from '@/components/tab-header';
+import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { Brand, HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -33,6 +35,7 @@ import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
  * have nowhere to live.
  */
 export default function MeScreen() {
+  const collapse = useCollapsingTitle();
   const colors = useTheme();
   const { event, branding } = useEventSettings();
   const router = useRouter();
@@ -132,12 +135,13 @@ export default function MeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <TabHeader title="Me" />
+      <TabHeader title="Me" collapse={collapse} />
       {/*
         Automatic insets: without them Terms, the last row, sat under the iOS
         tab bar (T456).
       */}
-      <ScrollView
+      <Animated.ScrollView
+        {...collapse.scrollProps}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingBottom: Spacing.xxl }}>
         {failure ? (
@@ -306,7 +310,7 @@ export default function MeScreen() {
           />
           <ListRow title="Terms" last onPress={() => void Linking.openURL(TERMS_URL)} chevron />
         </View>
-      </ScrollView>
+      </Animated.ScrollView>
     </View>
   );
 }

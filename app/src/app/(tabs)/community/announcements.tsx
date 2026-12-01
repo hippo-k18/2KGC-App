@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { FlatList, View } from 'react-native';
 
 import { CATEGORY_TILE, CategoryTile } from '@/components/category-tile';
@@ -8,7 +9,9 @@ import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth/auth-provider';
 import { useAnnouncements } from '@/lib/data/announcements';
+import { useAnnouncementsSeen } from '@/lib/data/announcements-seen';
 
 import { relative } from './index';
 
@@ -30,6 +33,15 @@ import { relative } from './index';
 export default function AnnouncementsScreen() {
   const colors = useTheme();
   const { announcements, error, retry } = useAnnouncements();
+  const { user } = useAuth();
+  const { seenUpTo, markSeen } = useAnnouncementsSeen(user?.uid);
+
+  // Opening the list is reading it: the "N new" on Community's row clears,
+  // and one that arrives while the list is open counts as seen too.
+  useEffect(() => {
+    if (seenUpTo === undefined || !announcements.length) return;
+    markSeen(announcements.map((a) => a.createdAt?.toMillis?.() ?? null));
+  }, [announcements, seenUpTo, markSeen]);
 
   return (
     <>

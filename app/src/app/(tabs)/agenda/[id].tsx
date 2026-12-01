@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Modal, Pressable, View } from 'react-native';
+import { Linking, Modal, Pressable, Share, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useLocalSearchParams } from 'expo-router';
 import {
@@ -39,7 +39,10 @@ import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme
 import { useTheme } from '@/hooks/use-theme';
 import { kindLabel, linkHost, openable, useDocuments } from '@/lib/data/documents';
 import { formatDayLong, formatTimeRange } from '@/lib/data/sessions';
+import { sessionShareContent } from '@/lib/data/session-share';
+import { useEventSettings } from '@/lib/data/event-settings';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
+import { useQuestions } from '@/lib/data/qa';
 import { useSessionSeat } from '@/lib/data/session-seats';
 import { refreshCredentials } from '@/lib/data/errors';
 import { getDb } from '@/lib/firebase/client';
@@ -307,6 +310,10 @@ export default function SessionDetailScreen() {
   // the section simply does not appear, and the session's own detail, which is
   // what the reader came for, is unaffected.
   const { documents } = useDocuments();
+  const { branding } = useEventSettings();
+  // The count beside the Q&A tab, as the design has it ("Q&A 14"). The same
+  // query the Q&A tab itself listens to, so the SDK shares one listener.
+  const { questions: tabQuestions } = useQuestions(session?.qaEnabled ? id : undefined);
   const sessionMaterials = (documents ?? []).filter((d) => d.sessionId === id && openable(d));
 
   useEffect(() => {
@@ -399,7 +406,13 @@ export default function SessionDetailScreen() {
   // A link opened cold spends a second or two in `!session` and a removed
   // session stays in `missing` for good; drawn only on success, the back
   // button was missing in exactly the two states you most need it.
-  const header = <PushedHeader backTitle="Agenda" backHref="/agenda" />;
+  const header = (
+    <PushedHeader
+      backTitle="Agenda"
+      backHref="/agenda"
+      headerRight={() => (session ? <ShareButton session={session} agendaPublic={branding.showAgenda} /> : null)}
+    />
+  );
 
   // Before the error branch: "Session not found — it may have been removed from
   // the programme" is a specific and reassuring account of a refused read, and it
@@ -477,9 +490,11 @@ export default function SessionDetailScreen() {
     setSeatMessage(result.ok ? null : result.message);
     setSeatBusy(false);
   };
-  const tabs: { key: SessionTab; label: string }[] = [
+  const tabs: { key: SessionTab; label: string; count?: number }[] = [
     { key: 'about', label: 'About' },
-    ...(session.qaEnabled ? [{ key: 'qa' as const, label: 'Q&A' }] : []),
+    ...(session.qaEnabled
+      ? [{ key: 'qa' as const, label: 'Q&A', count: tabQuestions?.length || undefined }]
+      : []),
     ...(session.pollsEnabled ? [{ key: 'poll' as const, label: 'Poll' }] : []),
   ];
   const current = tabs.some((t) => t.key === tab) ? tab : 'about';
@@ -666,7 +681,7 @@ function UnderlineTabs({
   value,
   onChange,
 }: {
-  tabs: { key: SessionTab; label: string }[];
+  tabs: { key: SessionTab; label: string; count?: number }[];
   value: SessionTab;
   onChange: (next: SessionTab) => void;
 }) {
@@ -690,7 +705,9 @@ function UnderlineTabs({
             onPress={() => onChange(t.key)}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
-            accessibilityLabel={t.label}
+            accessibilityLabel={
+              t.count ? `${t.label}, ${t.count} ${t.count === 1 ? 'question' : 'questions'}` : t.label
+            }
             // Drawn 36 high and as wide as the label ("Poll" is 26pt). The
             // slop takes every tab to 44 by at least 44: 4 above and below,
             // and half of the 24pt gap on each side, so neighbours never
@@ -712,6 +729,7 @@ function UnderlineTabs({
                 color: selected ? colors.text : colors.textSecondary,
               }}>
               {t.label}
+              {t.count ? <Text variant="callout" tone="tertiary">{` ${t.count}`}</Text> : null}
             </Text>
           </Pressable>
         );
@@ -763,6 +781,48 @@ function SpeakerRow({ speaker }: { speaker: Speaker }) {
       accessibilityRole="button"
       accessibilityLabel={line ? `${speaker.name}, ${line}` : speaker.name}>
       {({ pressed }) => body(pressed)}
+    </Pressable>
+  );
+}
+
+/**
+ * Share, in the session header as the design has it: the system share sheet
+ * with the title, the day and time in the event's zone, the room and a link to
+ * the session on the website. Cancelling the sheet is not an error.
+ */
+function ShareButton({ session, agendaPublic }: { session: Session; agendaPublic: boolean }) {
+  const colors = useTheme();
+  const onPress = () => {
+    const content = sessionShareContent(
+      {
+        id: session.id,
+        title: session.title,
+        day: session.day,
+        startsAtLocal: session.startsAtLocal,
+        endsAtLocal: session.endsAtLocal,
+        timeZone: session.timeZone,
+        roomName: session.roomName,
+        startsAtMs: session.startsAt?.toMillis?.() ?? null,
+      },
+      SITE_ORIGIN,
+      agendaPublic,
+    );
+    void Share.share({ title: content.title, message: content.message }).catch(() => undefined);
+  };
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Share"
+      accessibilityHint="Opens the share sheet for this session"
+      style={({ pressed }) => ({
+        minWidth: HIT_TARGET,
+        minHeight: HIT_TARGET,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: pressed ? 0.5 : 1,
+      })}>
+      <Icon name="square.and.arrow.up" size={22} color={colors.tint} />
     </Pressable>
   );
 }
