@@ -7,6 +7,7 @@ import Animated, {
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
+  useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -85,15 +86,22 @@ export function TabHeader({
   const [expanded, setExpanded] = useState(0);
   const [trailingWidth, setTrailingWidth] = useState(0);
 
+  // Worklets copy what they close over to the UI thread, and the scroll
+  // handler inside `collapse` cannot be copied. So they close over the three
+  // shared values alone, with stand-ins for a header that does not collapse.
+  const still = useSharedValue(0);
+  const offset = collapse?.offset ?? still;
+  const distance = collapse?.distance ?? still;
+  const enabled = collapse?.enabled ?? still;
+  const collapsing = Boolean(collapse);
+
   const progress = useDerivedValue(() =>
-    collapse
-      ? collapseProgress(collapse.offset.value, collapse.distance.value, collapse.enabled.value === 1)
-      : 0,
+    collapseProgress(offset.value, distance.value, enabled.value === 1),
   );
 
   const blockStyle = useAnimatedStyle(() => {
-    if (!collapse || !expanded) return {};
-    return { height: expanded - progress.value * collapse.distance.value };
+    if (!collapsing || !expanded) return {};
+    return { height: expanded - progress.value * distance.value };
   });
   const largeStyle = useAnimatedStyle(() => {
     const p = progress.value;
