@@ -42,6 +42,7 @@ import { formatDayLong, formatTimeRange } from '@/lib/data/sessions';
 import { sessionShareContent } from '@/lib/data/session-share';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
+import { useQuestions } from '@/lib/data/qa';
 import { useSessionSeat } from '@/lib/data/session-seats';
 import { refreshCredentials } from '@/lib/data/errors';
 import { getDb } from '@/lib/firebase/client';
@@ -310,6 +311,9 @@ export default function SessionDetailScreen() {
   // what the reader came for, is unaffected.
   const { documents } = useDocuments();
   const { branding } = useEventSettings();
+  // The count beside the Q&A tab, as the design has it ("Q&A 14"). The same
+  // query the Q&A tab itself listens to, so the SDK shares one listener.
+  const { questions: tabQuestions } = useQuestions(session?.qaEnabled ? id : undefined);
   const sessionMaterials = (documents ?? []).filter((d) => d.sessionId === id && openable(d));
 
   useEffect(() => {
@@ -486,9 +490,11 @@ export default function SessionDetailScreen() {
     setSeatMessage(result.ok ? null : result.message);
     setSeatBusy(false);
   };
-  const tabs: { key: SessionTab; label: string }[] = [
+  const tabs: { key: SessionTab; label: string; count?: number }[] = [
     { key: 'about', label: 'About' },
-    ...(session.qaEnabled ? [{ key: 'qa' as const, label: 'Q&A' }] : []),
+    ...(session.qaEnabled
+      ? [{ key: 'qa' as const, label: 'Q&A', count: tabQuestions?.length || undefined }]
+      : []),
     ...(session.pollsEnabled ? [{ key: 'poll' as const, label: 'Poll' }] : []),
   ];
   const current = tabs.some((t) => t.key === tab) ? tab : 'about';
@@ -675,7 +681,7 @@ function UnderlineTabs({
   value,
   onChange,
 }: {
-  tabs: { key: SessionTab; label: string }[];
+  tabs: { key: SessionTab; label: string; count?: number }[];
   value: SessionTab;
   onChange: (next: SessionTab) => void;
 }) {
@@ -699,7 +705,9 @@ function UnderlineTabs({
             onPress={() => onChange(t.key)}
             accessibilityRole="tab"
             accessibilityState={{ selected }}
-            accessibilityLabel={t.label}
+            accessibilityLabel={
+              t.count ? `${t.label}, ${t.count} ${t.count === 1 ? 'question' : 'questions'}` : t.label
+            }
             // Drawn 36 high and as wide as the label ("Poll" is 26pt). The
             // slop takes every tab to 44 by at least 44: 4 above and below,
             // and half of the 24pt gap on each side, so neighbours never
@@ -721,6 +729,7 @@ function UnderlineTabs({
                 color: selected ? colors.text : colors.textSecondary,
               }}>
               {t.label}
+              {t.count ? <Text variant="callout" tone="tertiary">{` ${t.count}`}</Text> : null}
             </Text>
           </Pressable>
         );
