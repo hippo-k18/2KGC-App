@@ -30,6 +30,7 @@ export function collapseDistance(expandedHeight: number, compact = COMPACT_BAR):
  * a list that qualified still has a full `distance` of travel and stays on.
  */
 export function canCollapse(wasEnabled: boolean, scrollRange: number, distance: number): boolean {
+  'worklet';
   if (!(distance > 0) || !Number.isFinite(scrollRange)) return false;
   return wasEnabled ? scrollRange >= distance : scrollRange >= distance * 2;
 }

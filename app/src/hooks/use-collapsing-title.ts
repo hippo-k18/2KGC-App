@@ -34,21 +34,25 @@ export function useCollapsingTitle(): CollapsingTitle {
   const offset = useSharedValue(0);
   const enabled = useSharedValue(0);
   const distance = useSharedValue(0);
-  const sizes = useRef({ content: 0, viewport: 0, distance: 0, enabled: false });
+  const sizes = useRef({ content: 0, viewport: 0, distance: 0 });
 
   const decide = useCallback(() => {
     const s = sizes.current;
     if (!s.content || !s.viewport) return;
-    const next = canCollapse(s.enabled, s.content - s.viewport, s.distance);
-    if (next !== s.enabled) {
-      s.enabled = next;
-      enabled.value = next ? 1 : 0;
-    }
+    const was = enabled.value === 1;
+    const next = canCollapse(was, s.content - s.viewport, s.distance);
+    if (next !== was) enabled.value = next ? 1 : 0;
   }, [enabled]);
 
   const onScroll = useAnimatedScrollHandler({
     onScroll: (event) => {
       offset.value = event.contentOffset.y;
+      // Every scroll event carries the sizes too, so the decision is checked
+      // again here rather than trusted from the last layout callback, which
+      // can be stale after the screen has sat behind a pushed one.
+      const range = event.contentSize.height - event.layoutMeasurement.height;
+      const on = canCollapse(enabled.value === 1, range, distance.value);
+      enabled.value = on ? 1 : 0;
     },
   });
 
