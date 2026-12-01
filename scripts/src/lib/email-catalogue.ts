@@ -361,6 +361,13 @@ export const EMAIL_FORMATS: EmailFormat[] = [
           null,
         ),
       ),
+      v('note', 'With your message and button', () =>
+        purchaseConfirmationMessage(purchase(), null, {
+          message: 'This is a sample message. You set it on 1.3 Confirmation Emails.\n\nBlank lines become new paragraphs.',
+          buttonLabel: 'Shop KGC merch',
+          buttonUrl: '/tickets/merch',
+        }),
+      ),
     ],
   },
   {

@@ -14,6 +14,13 @@ import {
   type EmailLogDoc,
   type MerchLine,
 } from '@kgc/shared';
+import {
+  CONFIRMATION_NOTE_DOC,
+  activeConfirmationNote,
+  noteButtonHref,
+  usableNote,
+  type ConfirmationNote,
+} from './confirmation-note.js';
 import { storedBody, type CaptureInput } from './email-capture.js';
 import { contactId } from './ids.js';
 import { ensureReferralCode, firstNameOf, inviteMailto, personalInviteUrl } from './referrals.js';
@@ -742,6 +749,73 @@ export interface PurchaseEmailInput {
   addedExtra?: string;
   /** Merch bought on the same order, listed under the ticket (T380). */
   merch?: MerchLine[];
+  /**
+   * The organizer's note block (T474). Left out, it is read from
+   * `settings/confirmationNote`; `null` sends none. Only the dashboard's
+   * Send me a test passes it, so the test shows the words on the form.
+   */
+  note?: ConfirmationNote | null;
+  /** Send me a test from 1.3 Confirmation Emails: `[Test]` in the subject. */
+  test?: boolean;
+  /** Who pressed Send me a test. */
+  actor?: string;
+}
+
+/**
+ * The organizer's note, as saved on 1.3 Confirmation Emails, or null when it
+ * is off, empty or cannot be read. A failed read never stops the receipt: it
+ * goes out as it always did, without the block.
+ */
+export async function savedConfirmationNote(store: Firestore): Promise<ConfirmationNote | null> {
+  try {
+    const snap = await store.collection(COLLECTIONS.settings).doc(CONFIRMATION_NOTE_DOC).get();
+    return activeConfirmationNote(snap.data());
+  } catch (err) {
+    console.error('[email] could not read the confirmation note, sending without it', err);
+    return null;
+  }
+}
+
+/** The site a relative button link resolves against: the ticket link's, as for the invite link. */
+function noteOrigin(orderUrl: string): string {
+  try {
+    return new URL(orderUrl).origin;
+  } catch {
+    return publicSiteOrigin();
+  }
+}
+
+/** The note as HTML: a tinted block of escaped paragraphs and an optional button. Empty for none. */
+function organizerNoteHtml(note: ConfirmationNote | null, orderUrl: string): string {
+  const n = note ? usableNote(note) : null;
+  if (!n) return '';
+  const href = n.buttonLabel ? noteButtonHref(n.buttonUrl, noteOrigin(orderUrl)) : null;
+  const paras = n.message
+    .split(/\n\s*\n/)
+    .map((para) => para.trim())
+    .filter(Boolean);
+  if (!paras.length && !href) return '';
+  const html = paras
+    .map((para, i) => {
+      const last = i === paras.length - 1 && !href;
+      return `<p style="margin:0 0 ${last ? '0' : '12px'};font-size:15px;line-height:1.6;">${esc(para).replace(/\n/g, '<br>')}</p>`;
+    })
+    .join('');
+  const cta = href
+    ? `<p style="margin:${paras.length ? '4px' : '0'} 0 0;"><a href="${esc(href)}" style="display:inline-block;background:${BRAND};color:#ffffff;text-decoration:none;padding:11px 22px;border-radius:4px;font-size:15px;font-weight:600;">${esc(n.buttonLabel)}</a></p>`
+    : '';
+  return `
+     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:24px 0 0;"><tr><td style="padding:18px 20px;background:#f4f6fa;border-left:3px solid ${BRAND};">${html}${cta}</td></tr></table>`;
+}
+
+/** The note as plain text, between blank lines, the button as "Label: link". Empty for none. */
+function organizerNoteText(note: ConfirmationNote | null, orderUrl: string): string {
+  const n = note ? usableNote(note) : null;
+  if (!n) return '';
+  const href = n.buttonLabel ? noteButtonHref(n.buttonUrl, noteOrigin(orderUrl)) : null;
+  const parts = [n.message, href ? `${n.buttonLabel}: ${href}` : ''].filter(Boolean);
+  if (!parts.length) return '';
+  return `\n${parts.join('\n\n')}\n`;
 }
 
 /** "KGC socks × 2, T-shirt (Et al., L) × 1", one per line. */
@@ -807,24 +881,30 @@ const BRING_YOUR_TEAM =
  */
 export async function sendPurchaseConfirmation(store: Firestore, input: PurchaseEmailInput): Promise<SendOutcome> {
   if (input.addedExtra) return sendExtraAdded(store, { ...input, addedExtra: input.addedExtra });
-  const message = purchaseConfirmationMessage(input, await inviteFor(store, input));
+  const note = input.note !== undefined ? input.note : await savedConfirmationNote(store);
+  const message = purchaseConfirmationMessage(input, await inviteFor(store, input), note);
   return send(store, {
     to: input.to,
     ...message,
+    subject: input.test ? `[Test] ${message.subject}` : message.subject,
     template: 'purchase-confirmation',
     orderId: input.orderId,
     registrationId: input.registrationId,
+    actor: input.actor,
   });
 }
 
 /**
  * The ticket confirmation, built and not sent. Pure, so the dashboard's Email
  * Log can re-create the preview of one sent before bodies were stored (T274).
- * `invite` is the "Bring your team" block, or null to leave it out.
+ * `invite` is the "Bring your team" block, or null to leave it out. `note` is
+ * the organizer's block from 1.3 Confirmation Emails (T474): with none, the
+ * email is exactly what it was before that block existed.
  */
 export function purchaseConfirmationMessage(
   input: Pick<PurchaseEmailInput, 'to' | 'name' | 'ticketType' | 'amountCents' | 'currency' | 'orderUrl' | 'merch'>,
   invite: { link: string; mailto: string } | null,
+  note: ConfirmationNote | null = null,
 ): { subject: string; html: string; text: string } {
   const price = formatPrice(input.amountCents, input.currency);
   const merch = merchHtml(input.merch);
@@ -840,7 +920,7 @@ export function purchaseConfirmationMessage(
        ${row('Paid', price)}
      </table>${merch.note}
      ${button(input.orderUrl, 'View your ticket')}
-     <p style="margin:16px 0 0;font-size:13px;color:#6b7280;line-height:1.6;">Your badge QR code is in the KGC app. If you don't have the app, give your name at the registration desk. Keep this link private: anyone with it can see your ticket.</p>${
+     <p style="margin:16px 0 0;font-size:13px;color:#6b7280;line-height:1.6;">Your badge QR code is in the KGC app. If you don't have the app, give your name at the registration desk. Keep this link private: anyone with it can see your ticket.</p>${organizerNoteHtml(note, input.orderUrl)}${
        invite
          ? `
      <h2 style="margin:28px 0 8px;padding-top:22px;border-top:1px solid #e3e5e8;font-size:17px;line-height:1.3;color:${BRAND};">Bring your team</h2>
@@ -868,7 +948,7 @@ View your ticket: ${input.orderUrl}
 Your badge QR code is in the KGC app. If you don't have the app, give your
 name at the registration desk. Keep the link private: anyone with it can see
 your ticket.
-${
+${organizerNoteText(note, input.orderUrl)}${
   invite
     ? `
 Bring your team

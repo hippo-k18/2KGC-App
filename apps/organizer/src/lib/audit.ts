@@ -523,7 +523,10 @@ export interface AuditEntry {
      * stamps `enabledAt`), and every Send me a test.
      */
     | 'checkoutReminder.settings'
-    | 'checkoutReminder.test';
+    | 'checkoutReminder.test'
+    /** The organizer's message and button on the ticket confirmation (T474), and its Send me a test. */
+    | 'confirmationNote.settings'
+    | 'confirmationNote.test';
   /**
    * Which screen made the change, where more than one can. Only the blog
    * access list sets it today: `dashboard` for Admin Settings, `blog` for the
