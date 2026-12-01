@@ -134,11 +134,16 @@ export function TabHeader({
         <View
           onLayout={(e) => {
             const height = Math.round(e.nativeEvent.layout.height);
-            if (height === expanded) return;
+            if (height <= expanded) return;
             setExpanded(height);
             collapse?.setDistance(collapseDistance(height, COMPACT_BAR));
           }}
+          // This view's height is the open height. The shrinking block
+          // around it still squeezes it on iOS, so onLayout above only ever
+          // takes a larger reading: a smaller one, fed back as the distance,
+          // shrank the distance every frame until nothing collapsed.
           style={{
+            flexShrink: 0,
             flexDirection: 'row',
             alignItems: 'flex-end',
             gap: 12,
