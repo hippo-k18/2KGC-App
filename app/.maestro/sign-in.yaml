@@ -1,7 +1,7 @@
 # Sign in with email and password, from a fresh install.
 # Run (MAESTRO_PASSWORD exported first; see scripts/preview/config.sh):
 #   maestro test -e EMAIL=preview@kgc.test app/.maestro/sign-in.yaml
-appId: tech.knowledgegraph.kgc
+appId: tech.knowledgegraph.kgc.preview
 ---
 - launchApp:
     clearState: true

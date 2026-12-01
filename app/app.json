@@ -9,7 +9,7 @@
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": false,
-      "bundleIdentifier": "tech.knowledgegraph.kgc",
+      "bundleIdentifier": "tech.knowledgegraph.kgc.preview",
       "appleTeamId": "2CCJX7WC3H",
       "buildNumber": "1",
       "icon": {
@@ -19,6 +19,9 @@
       },
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "CFBundleDisplayName": "KGC Preview"
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -94,7 +97,7 @@
       }
     },
     "android": {
-      "package": "tech.knowledgegraph.kgc",
+      "package": "tech.knowledgegraph.kgc.preview",
       "versionCode": 1,
       "permissions": [],
       "blockedPermissions": [
@@ -128,7 +131,11 @@
       ],
       "expo-font",
       "expo-status-bar",
-      "./plugins/with-ios-scene-lifecycle"
+      "./plugins/with-ios-scene-lifecycle",
+      [
+        "./plugins/with-android-label",
+        "KGC Preview"
+      ]
     ],
     "experiments": {
       "typedRoutes": true,

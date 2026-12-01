@@ -31,7 +31,7 @@ if [[ -z "${PREVIEW_PASSWORD:-}" ]]; then
   PREVIEW_PASSWORD="$(cat "$OUT_DIR/.preview-password")"
 fi
 export MAESTRO_PASSWORD="$PREVIEW_PASSWORD"
-BUNDLE_ID="tech.knowledgegraph.kgc"
+BUNDLE_ID="tech.knowledgegraph.kgc.preview"
 
 # cmux injects a --require for a preload file that is not always there; npm and
 # node then die before running anything. Keep only the heap size.

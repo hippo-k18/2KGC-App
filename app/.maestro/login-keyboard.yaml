@@ -1,7 +1,7 @@
 # Screenshot both sign-in panels with the keyboard up, to check it does not
 # cover the fields or the button (T208 found it did on an iPhone SE).
 # Run: maestro --device <udid> test app/.maestro/login-keyboard.yaml
-appId: tech.knowledgegraph.kgc
+appId: tech.knowledgegraph.kgc.preview
 ---
 - launchApp:
     clearState: true
