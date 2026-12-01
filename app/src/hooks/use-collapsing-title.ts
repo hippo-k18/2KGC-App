@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef } from 'react';
-import type { LayoutChangeEvent } from 'react-native';
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import {
   useAnimatedScrollHandler,
   useSharedValue,
@@ -27,6 +27,8 @@ export interface CollapsingTitle {
     scrollEventThrottle: number;
     onContentSizeChange: (width: number, height: number) => void;
     onLayout: (event: LayoutChangeEvent) => void;
+    onScrollEndDrag: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
+    onMomentumScrollEnd: (event: NativeSyntheticEvent<NativeScrollEvent>) => void;
   };
 }
 
@@ -56,6 +58,21 @@ export function useCollapsingTitle(): CollapsingTitle {
     },
   });
 
+  // The same update from JavaScript when a drag or a fling ends. In the T469
+  // tour, Me came back from four pushed screens with its title open over a
+  // scrolled list, and further swipes did not close it; the UI-thread values
+  // had gone stale. These ordinary callbacks set the offset and the decision
+  // again from the event itself.
+  const settle = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const e = event.nativeEvent;
+      offset.value = e.contentOffset.y;
+      const range = e.contentSize.height - e.layoutMeasurement.height;
+      enabled.value = canCollapse(enabled.value === 1, range, distance.value) ? 1 : 0;
+    },
+    [offset, enabled, distance],
+  );
+
   const setDistance = useCallback(
     (next: number) => {
       sizes.current.distance = next;
@@ -82,8 +99,10 @@ export function useCollapsingTitle(): CollapsingTitle {
           sizes.current.viewport = event.nativeEvent.layout.height;
           decide();
         },
+        onScrollEndDrag: settle,
+        onMomentumScrollEnd: settle,
       },
     }),
-    [offset, enabled, distance, setDistance, onScroll, decide],
+    [offset, enabled, distance, setDistance, onScroll, decide, settle],
   );
 }
