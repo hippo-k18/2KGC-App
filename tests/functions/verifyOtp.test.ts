@@ -6,10 +6,9 @@
  * Covers the two protections added on top of the bare SPEC.md row: brute
  * force (`otpCodes/{id}.attempts` caps at 5, and the call *after* the fifth
  * wrong guess is dead even if it finally submits the right code) and the
- * Phase 0 role decision (a ticket in `registrations` is required for a
- * first sign-in to mint `registered: true`, and a *returning* account's
- * claims — which may by then include a hand-granted role — are never
- * touched here).
+ * claims policy: since T477 any correct code mints `registered: true` on a
+ * first sign-in, ticket or not, and a *returning* account's claims — which
+ * may by then include a hand-granted role — are never touched here.
  *
  * Run with: npm run test:functions
  */
@@ -170,17 +169,17 @@ describe('verifyOtp', () => {
     expect(res.result?.token.length).toBeGreaterThan(0);
   }, 20_000);
 
-  it('rejects a correct code with no active registration, without creating an Auth account', async () => {
+  it('signs in a correct code with no ticket into a normal attendee account (T477)', async () => {
     expect((await callCallable('requestOtp', { email: EMAIL_NO_TICKET })).status).toBe(200);
     const code = await codeFor(EMAIL_NO_TICKET);
 
-    const res = await callCallable('verifyOtp', { email: EMAIL_NO_TICKET, code });
-    expect(res.status).toBe(403);
-    expect(res.error?.status).toBe('PERMISSION_DENIED');
+    const res = await callCallable<{ token: string }>('verifyOtp', { email: EMAIL_NO_TICKET, code });
+    expect(res.status).toBe(200);
+    expect(res.result?.token.length).toBeGreaterThan(0);
 
-    // The code was correct, so it's consumed even though the ticket check failed.
     expect(await otpDocExists(EMAIL_NO_TICKET)).toBe(false);
-    await expect(auth.getUserByEmail(EMAIL_NO_TICKET)).rejects.toMatchObject({ code: 'auth/user-not-found' });
+    const user = await auth.getUserByEmail(EMAIL_NO_TICKET);
+    expect(user.customClaims).toEqual({ registered: true, roles: ['attendee'], eventId: EVENT_ID });
   }, 20_000);
 
   it('tolerates 5 wrong guesses but invalidates the code on the 6th call, even with the right code', async () => {

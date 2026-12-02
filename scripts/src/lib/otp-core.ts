@@ -1,12 +1,12 @@
 import { randomInt } from 'node:crypto';
 
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
-import type { OtpCodeDoc, RateLimitDoc, RegistrationDoc } from '@kgc/shared';
+import type { OtpCodeDoc, RateLimitDoc } from '@kgc/shared';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 
+import { ensureAppAccount } from './app-sign-in.js';
 import { emailEnabled, sendSignInCode } from './email.js';
-import { registrationId } from './ids.js';
 import { normaliseEmail, otpDocId } from './otp-ids.js';
 import { ipCounterId, tickWindow, toMillis, type WindowCounterDoc } from './rate-limit.js';
 
@@ -97,7 +97,6 @@ export const IP_VERIFY_MAX = 600;
 const DAILY_MAX_REQUESTS = 15;
 
 const MAX_ATTEMPTS = 5;
-const ALT_EMAIL_QUERY_LIMIT = 5;
 
 export const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const CODE_SHAPE = /^\d{6}$/;
@@ -120,8 +119,7 @@ export type VerifyOutcome =
         | 'no-code'
         | 'expired'
         | 'exhausted'
-        | 'resource-exhausted'
-        | 'no-registration';
+        | 'resource-exhausted';
     };
 
 /**
@@ -284,41 +282,6 @@ export async function requestSignInCode(
   return { ok: true };
 }
 
-async function findActiveRegistration(
-  db: Firestore,
-  email: string,
-): Promise<RegistrationDoc | undefined> {
-  const primary = await db.collection(COLLECTIONS.registrations).doc(registrationId(email)).get();
-  if (primary.exists) {
-    const data = primary.data() as RegistrationDoc;
-    if (data.status === 'active') return data;
-  }
-
-  // Any other ticket on this address. A second purchase, a comp pass or a
-  // group seat is stored under its own id, not `registrationId(email)`, so the
-  // lookup above misses it: somebody whose first order was refunded and whose
-  // second is paid was told they had no ticket (T259 #7). Two equality filters,
-  // served by the automatic single-field indexes.
-  const byEmail = await db
-    .collection(COLLECTIONS.registrations)
-    .where('email', '==', email)
-    .where('status', '==', 'active')
-    .limit(ALT_EMAIL_QUERY_LIMIT)
-    .get();
-  const other = byEmail.docs.find((d) => (d.data() as RegistrationDoc).eventId === EVENT_ID);
-  if (other) return other.data() as RegistrationDoc;
-
-  const altSnap = await db
-    .collection(COLLECTIONS.registrations)
-    .where('altEmails', 'array-contains', email)
-    .limit(ALT_EMAIL_QUERY_LIMIT)
-    .get();
-  const active = altSnap.docs.find((d) => {
-    const data = d.data() as RegistrationDoc;
-    return data.status === 'active' && data.eventId === EVENT_ID;
-  });
-  return active?.data() as RegistrationDoc | undefined;
-}
 
 /**
  * One fixed-window counter keyed on the caller's IP, consumed before anything
@@ -424,19 +387,11 @@ export async function consumeSignInCode(
  * the same attempt. It returns an outcome tag instead, and the caller maps it
  * once the mutation has committed.
  *
- * ROLES: a successful redemption checks `registrations` for an active ticket
- * (primary email or `altEmails`) and refuses outright if there is none — this
- * is the only gate between "correct code" and "attendee of a ticketed
- * conference", now that `requestSignInCode` deliberately never looks. Claims
- * are minted ONLY when the Auth account is created, always as
- * `{ registered: true, roles: ['attendee'], eventId }`. A *returning* account's
- * claims are left alone as long as `registered` is already set: `roles` may by
- * then include `organizer`/`speaker`, granted by hand via `npm run claims`, and
- * re-deriving `['attendee']` on every sign-in would silently erase that grant.
- * The one exception is an account missing `registered` entirely — only possible
- * if a prior verify created the user but crashed before its own
- * `setCustomUserClaims` — which is repaired using whatever `roles` it already
- * has, never reset to attendee-only.
+ * ACCOUNTS (T477, owner 2026-12-01): a correct code signs anybody in, ticket
+ * or not, into the one account for that address. The lookup, the claims and
+ * the profile are `ensureAppAccount` in `app-sign-in.ts`, shared with Sign in
+ * with Google. Claims are stamped only when `registered` is missing, and keep
+ * any roles already granted by hand (`npm run claims`).
  */
 export async function verifySignInCode(
   db: Firestore,
@@ -447,91 +402,10 @@ export async function verifySignInCode(
 ): Promise<VerifyOutcome> {
   const consumed = await consumeSignInCode(db, rawEmail, rawCode, ip);
   if (!consumed.ok) return { ok: false, reason: consumed.reason };
-  const email = consumed.email;
 
-  const registration = await findActiveRegistration(db, email);
-  if (!registration) return { ok: false, reason: 'no-registration' };
-
-  const existing = await auth.getUserByEmail(email).catch((err: { code?: string }) => {
-    if (err.code === 'auth/user-not-found') return undefined;
-    throw err;
-  });
-
-  let uid: string;
-  if (existing) {
-    uid = existing.uid;
-    if (!existing.customClaims?.registered) {
-      await auth.setCustomUserClaims(uid, {
-        registered: true,
-        roles: existing.customClaims?.roles ?? ['attendee'],
-        eventId: EVENT_ID,
-      });
-    }
-  } else {
-    const created = await auth.createUser({ email, emailVerified: true });
-    uid = created.uid;
-    await auth.setCustomUserClaims(uid, {
-      registered: true,
-      roles: ['attendee'],
-      eventId: EVENT_ID,
-    });
-
-    /**
-     * The profile, created here and nowhere else on this path.
-     *
-     * Two things depend on it. AGENTS.md records that **nothing creates
-     * `users/{uid}`** — a real attendee signing in has no profile document, so
-     * their name and privacy switches fall back to defaults; this closes that
-     * gap for every account the code flow mints. And `mustSetPassword` is what
-     * tells `/change-password` that there is no existing password to
-     * reauthenticate against, because an account created from an email code has
-     * an address and no credential.
-     *
-     * `merge: true` rather than a bare `set`: an account can be *created* here
-     * while a profile already exists, if a purchase wrote one before the
-     * attendee ever signed in. Overwriting it would discard their name.
-     *
-     * ⚠️ A plain `Date`, not `FieldValue.serverTimestamp()`. AGENTS.md gotcha 8:
-     * three copies of `firebase-admin` exist in this repo, sentinels are class
-     * instances validated with `instanceof`, and one constructed inside
-     * `@kgc/scripts` and handed to a store created in `apps/web` fails the
-     * entire write. This module runs under both.
-     */
-    await db
-      .collection(COLLECTIONS.users)
-      .doc(uid)
-      .set(
-        {
-          eventId: EVENT_ID,
-          email,
-          name: registration.name ?? email,
-          interests: [],
-          // `onboarded: false` so the app can still ask for a name and a photo.
-          // The registration carries a name, which is enough to render a row —
-          // it is not enough to call the profile finished.
-          onboarded: false,
-          /**
-           * ⚠️ Opt-**out** of the directory, deliberately, even though it makes
-           * a new attendee invisible under People until they choose otherwise.
-           *
-           * The alternative — defaulting to visible — publishes somebody's name
-           * and company to every other delegate as a side effect of signing in,
-           * which is not a thing they agreed to at a checkout. The seed sets
-           * this per-attendee because it is inventing consent for fixtures; a
-           * real account has nobody to invent it on behalf of.
-           */
-          visibleInDirectory: false,
-          messagingEnabled: true,
-          notificationPrefs: { announcements: true, messages: true, sessionReminders: true },
-          roles: ['attendee'],
-          mustChangePassword: true,
-          mustSetPassword: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        { merge: true },
-      );
-  }
-
+  // Since T477 a correct code is enough: every app account is the same,
+  // ticket or not. `ensureAppAccount` holds the lookup, the claims and the
+  // profile, shared with Sign in with Google.
+  const { uid } = await ensureAppAccount(db, auth, { email: consumed.email, method: 'code' });
   return { ok: true, token: await auth.createCustomToken(uid) };
 }

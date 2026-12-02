@@ -160,7 +160,10 @@ service cloud.firestore {
     }
 
     // Being signed in is not enough — anyone can create a Firebase account.
-    // `registered` is set by the sign-in function only for ticket holders.
+    // `registered` is set only by trusted server code: ticket provisioning, and
+    // since T477 (owner, 2026-12-01) every app sign-in through the website's
+    // Google or emailed-code endpoints, ticket or not. Every app account is the
+    // same; a client can never set it.
     //
     // The window is folded in here rather than repeated on a hundred rules
     // below, which is the same argument `requireAccess()` makes in the
