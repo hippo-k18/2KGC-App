@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Image,
   Keyboard,
   Linking,
@@ -30,11 +31,21 @@ import {
   signInWithCode,
 } from '@/lib/auth/otp';
 import { getFirebaseAuth } from '@/lib/firebase/client';
+import { googleMode, signInWithGoogle, signInWithGoogleStandIn } from '@/lib/auth/google';
 
 /**
- * Sign-in. Two ways in, and the emailed code comes first.
+ * Sign-in. Sign in with Google first (T477), then an emailed code, then a
+ * password.
  *
- * ── The two paths ──────────────────────────────────────────────────────────
+ * ── Google ─────────────────────────────────────────────────────────────────
+ *
+ *   **Sign in with Google** is the big button when the build has Google client
+ *   ids (`lib/auth/google.ts`). Google's sheet opens, the server checks the
+ *   token and signs the person in to the one account for that address, the
+ *   same one a ticket purchase made. Without client ids the button is not
+ *   shown and the emailed code is the primary button again.
+ *
+ * ── The other two paths ────────────────────────────────────────────────────
  *
  *   **Email me a sign-in code** (the default panel). Every real ticket holder
  *   signs in this way: accounts made from a purchase have no password. The
@@ -46,11 +57,10 @@ import { getFirebaseAuth } from '@/lib/firebase/client';
  *   a password to, such as the shared demo login, or an attendee who chose one
  *   on `/change-password`.
  *
- * There is no "Create account" (owner decision, 2026-10-12): no app account
- * without a ticket. The code path already holds to that. `verifySignInCode`
- * mints an account only after the code is redeemed *and* an active
- * `registrations` document is found for the address, so somebody with no
- * ticket who types a correct code is refused and gets nothing.
+ * There is still no "Create account" button, and since T477 (owner,
+ * 2026-12-01) none is needed: anybody who signs in with Google or redeems a
+ * code gets a normal app account, ticket or not. Every app account is the
+ * same.
  *
  * ── The property this screen must not break ────────────────────────────────
  *
@@ -61,8 +71,8 @@ import { getFirebaseAuth } from '@/lib/firebase/client';
  * destination, not the shape of a failure. See the header of `lib/auth/otp.ts`
  * for the three ways a UI can undo it.
  *
- * Ticket status is disclosed exactly once, on a *failed verify*, and that is
- * safe: by then the caller has proved they read the mailbox.
+ * Ticket status is never disclosed here at all since T477: a correct code
+ * signs in any address.
  *
  * ── The keyboard ───────────────────────────────────────────────────────────
  *
@@ -122,7 +132,9 @@ export default function LoginScreen() {
    * known". A code box shown after a failed request is a screen that says a
    * code was sent when none was.
    */
-  const [step, setStep] = useState<'email' | 'code' | 'password'>('email');
+  const [step, setStep] = useState<'email' | 'code' | 'password' | 'stand-in'>('email');
+  /** Google's button, or `'off'` when this build has no client ids. */
+  const google = googleMode();
   /**
    * The address the code was requested for, frozen at the moment of the
    * request. Read back on screen so an attendee who mistyped can see it, and
@@ -195,6 +207,34 @@ export default function LoginScreen() {
       const result = await signInWithCode(codeFor, code);
       if (!result.ok) setError(result.message);
       // No navigation on success: `useAuth` flips and the redirect above fires.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function continueWithGoogle() {
+    setError(null);
+    setNotice(null);
+    if (google === 'stand-in') {
+      setStep('stand-in');
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await signInWithGoogle();
+      if (!result.ok && !result.cancelled) setError(result.message);
+      // No navigation on success: `useAuth` flips and the redirect above fires.
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function submitStandIn() {
+    setError(null);
+    setBusy(true);
+    try {
+      const result = await signInWithGoogleStandIn(email);
+      if (!result.ok) setError(result.message);
     } finally {
       setBusy(false);
     }
@@ -319,8 +359,10 @@ export default function LoginScreen() {
               ) : null}
               {step === 'email' ? (
                 <Text variant="paragraph" tone="secondary" style={{ lineHeight: 22 }}>
-                  {event.datesLong}, {event.venue}. Use the email on your ticket and we&apos;ll
-                  send you a {CODE_LENGTH}-digit code.
+                  {event.datesLong}, {event.venue}.{' '}
+                  {google === 'off'
+                    ? `Use the email on your ticket and we'll send you a ${CODE_LENGTH}-digit code.`
+                    : 'If you have a ticket, use the same email address.'}
                 </Text>
               ) : null}
             </View>
@@ -395,6 +437,45 @@ export default function LoginScreen() {
               </Pressable>
             </View>
           </>
+        ) : step === 'stand-in' ? (
+          <>
+            {/* Emulator builds only (EXPO_PUBLIC_GOOGLE_STAND_IN). Stands in for
+                Google's account sheet, which a simulator cannot show. */}
+            <Text variant="heading" style={{ fontSize: 17 }}>
+              Test Google account
+            </Text>
+            <Text variant="callout" tone="secondary">
+              This test build has no Google sheet. Type the Google address to sign in as.
+            </Text>
+            <TextInput
+              value={email}
+              onChangeText={setEmail}
+              style={field}
+              placeholder="you@gmail.com"
+              placeholderTextColor={colors.textTertiary}
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="email-address"
+              accessibilityLabel="Google address"
+              onSubmitEditing={() => {
+                if (emailLooksValid) void submitStandIn();
+              }}
+              returnKeyType="go"
+            />
+            {error ? (
+              <Text tone="danger" accessibilityLiveRegion="polite">
+                {error}
+              </Text>
+            ) : null}
+            <Button
+              label="Continue"
+              large
+              busy={busy}
+              disabled={!emailLooksValid}
+              onPress={submitStandIn}
+            />
+            <Button label="Back" variant="text" disabled={busy} onPress={() => show('email')} />
+          </>
         ) : step === 'password' ? (
           <>
             {label('Email')}
@@ -447,6 +528,12 @@ export default function LoginScreen() {
           </>
         ) : (
           <>
+            {google !== 'off' ? (
+              <>
+                <GoogleButton busy={busy} onPress={continueWithGoogle} />
+                <OrRule />
+              </>
+            ) : null}
             {label('Email')}
             <TextInput
               value={email}
@@ -474,8 +561,9 @@ export default function LoginScreen() {
             <Button
               label="Email me a code"
               accessibilityLabel="Email me a sign-in code"
+              variant={google === 'off' ? 'primary' : 'secondary'}
               large
-              busy={busy}
+              busy={busy && google === 'off'}
               disabled={!emailLooksValid}
               onPress={() => sendCode()}
               style={{ marginTop: 4 }}
@@ -547,4 +635,60 @@ function useIosKeyboardHeight(): number {
     };
   }, []);
   return height;
+}
+
+
+/**
+ * Google's button, drawn to its branding rules: the four-colour G on a plain
+ * white (or, in dark mode, near-black) face with a hairline border, and the
+ * words "Sign in with Google".
+ */
+function GoogleButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+  const colors = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={busy}
+      accessibilityRole="button"
+      accessibilityLabel="Sign in with Google"
+      accessibilityState={{ disabled: busy, busy }}
+      style={({ pressed }) => ({
+        minHeight: 52,
+        borderRadius: Radius.button,
+        borderWidth: 1,
+        borderColor: colors.googleBorder,
+        backgroundColor: colors.googleFace,
+        flexDirection: 'row',
+        alignItems: 'center',
+        justifyContent: 'center',
+        gap: 12,
+        paddingHorizontal: 16,
+        opacity: pressed ? 0.85 : 1,
+      })}>
+      {busy ? (
+        <ActivityIndicator color={colors.googleText} />
+      ) : (
+        <Image source={require('@/assets/images/google-g.png')} style={{ width: 20, height: 20 }} {...DECORATIVE} />
+      )}
+      <Text
+        variant="heading"
+        style={{ fontSize: 17, fontWeight: '600', color: colors.googleText }}>
+        Sign in with Google
+      </Text>
+    </Pressable>
+  );
+}
+
+/** A thin rule with "or" in the middle, between Google and the email box. */
+function OrRule() {
+  const colors = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginVertical: 4 }} {...DECORATIVE}>
+      <View style={{ flex: 1, height: HAIRLINE, backgroundColor: colors.border }} />
+      <Text variant="subhead" tone="tertiary">
+        or
+      </Text>
+      <View style={{ flex: 1, height: HAIRLINE, backgroundColor: colors.border }} />
+    </View>
+  );
 }

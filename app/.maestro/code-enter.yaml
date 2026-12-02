@@ -1,0 +1,14 @@
+# The emailed-code path, part two: type the code read from the emulator.
+appId: tech.knowledgegraph.kgc
+---
+- tapOn: "6-digit sign-in code"
+- inputText: ${CODE}
+- pressKey: Enter
+# A brand new account made by a code is asked for a password first, as before
+# T477; an existing one lands on Home.
+- extendedWaitUntil:
+    visible:
+      text: "Agenda|Save my new password"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: c2-after-code

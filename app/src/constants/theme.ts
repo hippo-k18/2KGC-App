@@ -113,6 +113,10 @@ export const Colors = {
      * brand mark is not ours to re-tint.
      */
     logoPlate: '#FFFFFF',
+    /** Sign in with Google: Google's own button colours (branding rules). */
+    googleFace: '#FFFFFF',
+    googleBorder: '#747775',
+    googleText: '#1F1F1F',
     /** The wash behind a modal sheet, identical in both schemes. */
     scrim: '#00000066',
     /** The selected segment's lift. The only shadow in the app. */
@@ -160,6 +164,9 @@ export const Colors = {
     success: '#4ADE80',
     warning: '#F5B65A',
     logoPlate: '#FFFFFF',
+    googleFace: '#131314',
+    googleBorder: '#8E918F',
+    googleText: '#E3E3E3',
     scrim: '#00000066',
     shadow: '#000000',
   },

@@ -36,11 +36,8 @@ import { getFirebaseAuth } from '@/lib/firebase/client';
  *      thing a caller can learn is whether they typed an `@`, which they can
  *      see for themselves.
  *
- * Ticket status is checked exactly once, in `verifyOtp`, *after* the caller has
- * proved they read the mailbox. That is why `permission-denied` below is
- * allowed to be specific where nothing above it is: by then the answer is about
- * an address its owner controls, so telling them plainly that it holds no ticket
- * costs no enumeration and saves a support conversation.
+ * Since T477 a correct code signs anybody in, ticket or not: every app account
+ * is the same (owner, 2026-12-01). The old "no active ticket" refusal is gone.
  *
  * ── ★ This no longer calls a Cloud Function ─────────────────────────────────
  *
@@ -114,7 +111,7 @@ export type OtpResult = { ok: true } | { ok: false; message: string };
  * no" need different words on screen, and collapsing them is how a screen ends
  * up claiming a code was sent when the request never landed.
  */
-async function post<T>(
+export async function post<T>(
   path: string,
   body: Record<string, string>,
 ): Promise<{ ok: true; data: T } | { ok: false; tag: string }> {
@@ -230,15 +227,6 @@ export async function signInWithCode(email: string, code: string): Promise<OtpRe
     case 'resource-exhausted':
       // Attempts exhausted, or the per-IP cap. One message, same reason as above.
       return { ok: false, message: 'Too many attempts. Send a new code and try again shortly.' };
-    case 'no-registration':
-      // The only place ticket status is ever disclosed, and it is safe here:
-      // the caller has just proved they read this mailbox. See the header.
-      return {
-        ok: false,
-        message:
-          'That address has no active ticket for this event. If you bought one under a ' +
-          'different address, try that one.',
-      };
     default:
       return { ok: false, message: 'Could not reach the sign-in service. You are not signed in.' };
   }

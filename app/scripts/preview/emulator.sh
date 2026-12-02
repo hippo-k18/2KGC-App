@@ -18,7 +18,7 @@ if [[ "${1:-}" == "stop" ]]; then
   # npx hands off to Java children, so the saved pid is not enough. These ports
   # belong to this preview alone (config.sh, firebase.preview.json).
   [[ -f "$PIDFILE" ]] && kill "$(cat "$PIDFILE")" 2>/dev/null || true
-  for port in "$PREVIEW_FIRESTORE_PORT" "$PREVIEW_AUTH_PORT" 4408 4508 9308; do
+  for port in "$PREVIEW_FIRESTORE_PORT" "$PREVIEW_AUTH_PORT" $PREVIEW_EXTRA_PORTS; do
     lsof -ti "tcp:$port" -sTCP:LISTEN | xargs kill 2>/dev/null || true
   done
   rm -f "$PIDFILE"
@@ -33,7 +33,7 @@ if ! up; then
   # Detached from this shell's stdout and stdin, so a caller that pipes this
   # script's output is not held open by the emulator for as long as it runs.
   ( cd "$REPO_DIR" && nohup npx firebase emulators:start \
-      --config firebase.preview.json --project "$PREVIEW_PROJECT" --only firestore,auth \
+      --config "$PREVIEW_FIREBASE_CONFIG" --project "$PREVIEW_PROJECT" --only firestore,auth \
       > "$OUT_DIR/emulator.log" 2>&1 < /dev/null & echo $! > "$PIDFILE"; disown ) > /dev/null 2>&1
   for _ in $(seq 1 90); do up && break; sleep 1; done
   up || { echo "emulator did not start; see $OUT_DIR/emulator.log"; exit 1; }

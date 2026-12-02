@@ -1,0 +1,43 @@
+# Sign in with Google on an emulator build (EXPO_PUBLIC_GOOGLE_STAND_IN=1),
+# where an address box stands in for Google's account sheet. From a fresh install.
+#   maestro test -e EMAIL=someone@gmail.com app/.maestro/google-stand-in.yaml
+appId: tech.knowledgegraph.kgc
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Cancel"
+    optional: true
+- extendedWaitUntil:
+    visible: "Sign in with Google"
+    timeout: 30000
+- takeScreenshot: g1-login
+- tapOn: "Sign in with Google"
+- extendedWaitUntil:
+    visible: "Test Google account"
+    timeout: 10000
+- tapOn: "Google address"
+- inputText: ${EMAIL}
+- takeScreenshot: g2-stand-in
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Agenda"
+    timeout: 30000
+- waitForAnimationToEnd
+- takeScreenshot: g3-home
+- openLink: kgc://people
+# iOS asks "Open in “KGC”?" for a custom-scheme link.
+- tapOn:
+    text: "Open"
+    optional: true
+- waitForAnimationToEnd
+- extendedWaitUntil:
+    visible: "Attendees"
+    timeout: 15000
+- takeScreenshot: g4-people
+- openLink: kgc://me
+- tapOn:
+    text: "Open"
+    optional: true
+- waitForAnimationToEnd
+- takeScreenshot: g5-me
