@@ -107,6 +107,8 @@ describe('Sign in with Google', () => {
     const profile = (await db.collection(COLLECTIONS.users).doc(r.uid).get()).data()!;
     expect(profile.name).toBe('Google Name');
     expect(profile.visibleInDirectory).toBe(false);
+    // Not an attendee on organizer lists until there is a ticket (T478).
+    expect(profile.appOnly).toBe(true);
     // Nothing to set: no password prompt after a Google sign-in.
     expect(profile.mustChangePassword).toBeUndefined();
     expect(profile.mustSetPassword).toBeUndefined();
@@ -164,18 +166,21 @@ describe('Sign in with Google', () => {
     const provisioned = await provisionAttendeeAccount(auth, db, { email: 'cy@example.com', name: 'Cy' });
     expect(provisioned.status).toBe('existing');
     expect(r.ok && r.uid).toBe(provisioned.uid);
+    // The purchase makes the app account an attendee on organizer lists.
+    expect((await db.collection(COLLECTIONS.users).doc(provisioned.uid!).get()).get('appOnly')).toBe(false);
   });
 
   it('keeps roles and flags already on the account', async () => {
-    const u = await auth.createUser({ uid: uidForEmail('org@example.com'), email: 'org@example.com' });
+    const u = await auth.createUser({ uid: uidForEmail('org@gmail.com'), email: 'org@gmail.com' });
     await auth.setCustomUserClaims(u.uid, { registered: true, roles: ['attendee', 'organizer'], eventId: EVENT_ID });
-    await google(googleToken('org@example.com'));
+    await google(googleToken('org@gmail.com'));
     expect((await auth.getUser(u.uid)).customClaims?.roles).toEqual(['attendee', 'organizer']);
 
     // A refunded ticket's revoked claim is restored, other claims kept.
-    const d = await auth.createUser({ email: 'demo@example.com' });
+    // (A Gmail address: a non-Gmail one is refused for a flagged account, below.)
+    const d = await auth.createUser({ email: 'demo.person@gmail.com' });
     await auth.setCustomUserClaims(d.uid, { registered: false, roles: ['attendee'], demo: true, eventId: EVENT_ID });
-    await google(googleToken('demo@example.com'));
+    await google(googleToken('demo.person@gmail.com'));
     expect((await auth.getUser(d.uid)).customClaims).toEqual({ ...ATTENDEE, demo: true });
   });
 
@@ -225,6 +230,7 @@ describe('the emailed code, same account step', () => {
     const user = await auth.getUserByEmail('nobody@example.com');
     expect(user.customClaims).toEqual(ATTENDEE);
     const profile = (await db.collection(COLLECTIONS.users).doc(user.uid).get()).data()!;
+    expect(profile.appOnly).toBe(true);
     expect(profile.mustSetPassword).toBe(true);
   });
 
@@ -237,6 +243,7 @@ describe('the emailed code, same account step', () => {
     expect(r.ok && r.uid).toBe(before.uid);
     const profile = (await db.collection(COLLECTIONS.users).doc(before.uid).get()).data()!;
     expect(profile.name).toBe('Ticket Name');
+    expect(profile.appOnly).toBeUndefined();
   });
 
   it('ensureAppAccount reports the ticket for logs only; the claims are the same either way', async () => {
@@ -248,5 +255,156 @@ describe('the emailed code, same account step', () => {
     expect((await auth.getUser(withTicket.uid)).customClaims).toEqual(
       (await auth.getUser(without.uid)).customClaims,
     );
+  });
+});
+
+/**
+ * T478 blocker 1. An organizer corrects a ticket from a mistyped address to the
+ * real one; the dashboard's `moveAppAccount` moves the Auth account to the new
+ * address and it KEEPS the uid derived from the old one. Whoever controls the
+ * old address must not get that account, by code, by Google or by buying.
+ */
+describe('after an organizer corrects a ticket address', () => {
+  const OLD = 'rob.real@gmial.com';
+  const NEW = 'rob.real@example.com';
+
+  /** The dashboard's moveAppAccount, reduced to its two writes. */
+  async function correct(): Promise<string> {
+    await ticket(OLD);
+    const p = await provisionAttendeeAccount(auth, db, { email: OLD, name: 'Rob Real' });
+    expect(p.uid).toBe(uidForEmail(OLD));
+    await auth.updateUser(p.uid!, { email: NEW, emailVerified: true });
+    await db.collection(COLLECTIONS.users).doc(p.uid!).update({ email: NEW });
+    await db.collection(COLLECTIONS.registrations).doc(registrationId(OLD)).update({ email: NEW });
+    return p.uid!;
+  }
+
+  async function issueCode(email: string) {
+    await db.doc(`${COLLECTIONS.otpCodes}/${otpDocId(email)}`).set({
+      eventId: EVENT_ID,
+      email,
+      code: '123456',
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 600_000),
+      createdAt: new Date(),
+    });
+  }
+
+  async function uidOfToken(token: string): Promise<string> {
+    // A custom token's payload names the uid it signs in as.
+    return JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()).uid;
+  }
+
+  it('a code for the old address gets a new account, not the corrected one', async () => {
+    const moved = await correct();
+    await issueCode(OLD);
+    const r = await verifySignInCode(db, auth, OLD, '123456', undefined);
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const uid = await uidOfToken(r.token);
+    expect(uid).not.toBe(moved);
+    expect((await auth.getUser(uid)).email).toBe(OLD);
+    // The corrected account is untouched.
+    const victim = await auth.getUser(moved);
+    expect(victim.email).toBe(NEW);
+    expect((await db.collection(COLLECTIONS.users).doc(moved).get()).get('email')).toBe(NEW);
+  });
+
+  it('Google for the old address gets a new account, not the corrected one', async () => {
+    const moved = await correct();
+    const r = await google(googleToken(OLD));
+    expect(r.ok).toBe(true);
+    expect(r.ok && r.uid).not.toBe(moved);
+    expect(r.ok && (await auth.getUser(r.uid)).email).toBe(OLD);
+  });
+
+  it('the corrected person still signs in to their own account', async () => {
+    const moved = await correct();
+    const r = await google(googleToken(NEW));
+    expect(r.ok && r.uid).toBe(moved);
+  });
+
+  it('a later purchase by the old address does not merge into the corrected account', async () => {
+    const moved = await correct();
+    const p = await provisionAttendeeAccount(auth, db, { email: OLD, name: 'Someone Else' });
+    expect(p.status).toBe('created');
+    expect(p.uid).not.toBe(moved);
+    expect((await auth.getUser(p.uid!)).email).toBe(OLD);
+    expect((await auth.getUser(moved)).email).toBe(NEW);
+  });
+
+  it('two simultaneous first sign-ins by the old address still make one new account', async () => {
+    const moved = await correct();
+    const [a, b] = await Promise.all([google(googleToken(OLD)), google(googleToken(OLD))]);
+    expect(a.ok && b.ok && a.uid === b.uid && a.uid !== moved).toBe(true);
+    expect((await auth.listUsers(1000)).users.filter((u) => u.email === OLD)).toHaveLength(1);
+  });
+});
+
+/**
+ * T478 item 5. Google says a non-Gmail address was verified at some point, not
+ * that this person holds it today. An account with more than attendee access
+ * is not handed over on that alone.
+ */
+describe('Google into an account with more than attendee access', () => {
+  async function account(email: string, claims: Record<string, unknown>, uid = uidForEmail(email)) {
+    const u = await auth.createUser({ uid, email });
+    await auth.setCustomUserClaims(u.uid, claims);
+    return u.uid;
+  }
+
+  it('refuses a non-Gmail Google sign-in into an organizer account, creating and changing nothing', async () => {
+    const uid = await account('org@company.example', { registered: true, roles: ['attendee', 'organizer'], eventId: EVENT_ID });
+    expect(await google(googleToken('org@company.example'))).toEqual({ ok: false, reason: 'use-code' });
+    expect((await auth.getUser(uid)).providerData.some((p) => p.providerId === 'google.com')).toBe(false);
+    expect((await auth.listUsers(1000)).users).toHaveLength(1);
+  });
+
+  it('refuses it into the demo login', async () => {
+    await account('demo@knowledgegraph.example', { registered: true, roles: ['attendee'], demo: true, eventId: EVENT_ID }, 'demoUid1');
+    expect(await google(googleToken('demo@knowledgegraph.example'))).toEqual({ ok: false, reason: 'use-code' });
+  });
+
+  it('allows it for a Gmail address', async () => {
+    const uid = await account('boss@gmail.com', { registered: true, roles: ['attendee', 'organizer'], eventId: EVENT_ID });
+    const r = await google(googleToken('boss@gmail.com'));
+    expect(r.ok && r.uid).toBe(uid);
+  });
+
+  it('allows it when that Google identity is already linked to the account', async () => {
+    const uid = await account('org2@company.example', { registered: true, roles: ['organizer'], eventId: EVENT_ID });
+    await auth.updateUser(uid, {
+      providerToLink: { providerId: 'google.com', uid: 'g-org2@company.example', email: 'org2@company.example' },
+    });
+    const r = await google(googleToken('org2@company.example'));
+    expect(r.ok && r.uid).toBe(uid);
+    // A different Google identity for the same address is still refused.
+    expect(await google(googleToken('org2@company.example', { sub: 'someone-else' }))).toEqual({
+      ok: false,
+      reason: 'use-code',
+    });
+  });
+
+  it('a plain attendee account with a non-Gmail address is unaffected, and gets the Google link', async () => {
+    const uid = await account('pat@company.example', ATTENDEE);
+    const r = await google(googleToken('pat@company.example'));
+    expect(r.ok && r.uid).toBe(uid);
+    const linked = (await auth.getUser(uid)).providerData.find((p) => p.providerId === 'google.com');
+    expect(linked?.uid).toBe('g-pat@company.example');
+  });
+
+  it('the emailed code still works for the organizer', async () => {
+    const uid = await account('org3@company.example', { registered: true, roles: ['organizer'], eventId: EVENT_ID });
+    await db.doc(`${COLLECTIONS.otpCodes}/${otpDocId('org3@company.example')}`).set({
+      eventId: EVENT_ID,
+      email: 'org3@company.example',
+      code: '123456',
+      attempts: 0,
+      expiresAt: new Date(Date.now() + 600_000),
+      createdAt: new Date(),
+    });
+    const r = await verifySignInCode(db, auth, 'org3@company.example', '123456', undefined);
+    expect(r.ok).toBe(true);
+    expect((await auth.getUser(uid)).customClaims?.roles).toEqual(['organizer']);
   });
 });

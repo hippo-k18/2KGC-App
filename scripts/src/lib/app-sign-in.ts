@@ -99,11 +99,43 @@ const notFound = (err: { code?: string }) => {
   throw err;
 };
 
-/** The existing account for an address: derived uid first, then by email. */
+/**
+ * The existing account for an address: derived uid first, then by email.
+ *
+ * ⚠️ The derived-uid match counts only while that account still HOLDS the
+ * address (T478). When an organizer corrects a ticket's email, the dashboard
+ * moves the Auth account to the new address and it keeps the uid derived from
+ * the old one. Trusting the uid alone handed the corrected person's account to
+ * whoever controls the old, wrong address.
+ */
 export async function findAppAccount(auth: Auth, email: string): Promise<UserRecord | null> {
-  const byUid = await auth.getUser(registrationId(email)).catch(notFound);
-  if (byUid) return byUid;
-  return auth.getUserByEmail(email).catch(notFound);
+  const address = normaliseEmail(email);
+  const byUid = await auth.getUser(registrationId(address)).catch(notFound);
+  if (byUid && normaliseEmail(byUid.email ?? '') === address) return byUid;
+  return auth.getUserByEmail(address).catch(notFound);
+}
+
+/**
+ * Make the account for an address that has none. Under the derived uid when it
+ * is free; under an automatic one when the derived uid belongs to an account
+ * that has since moved to another address. Never adopts that moved account.
+ */
+async function createAppAccount(auth: Auth, email: string, name?: string): Promise<UserRecord | null> {
+  const derived = registrationId(email);
+  const holder = await auth.getUser(derived).catch(notFound);
+  const base = { email, emailVerified: true, ...(name ? { displayName: name } : {}) };
+  try {
+    return await auth.createUser(holder ? base : { uid: derived, ...base });
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code === 'auth/email-already-exists') return null; // a concurrent sign-in won
+    if (code !== 'auth/uid-already-exists') throw err;
+    // The derived uid was taken between the check and the create. If it went
+    // to this address, the caller adopts it; if not, an automatic uid.
+    const now = await auth.getUser(derived).catch(notFound);
+    if (now && normaliseEmail(now.email ?? '') === email) return null;
+    return auth.createUser(base);
+  }
 }
 
 export async function ensureAppAccount(
@@ -117,21 +149,14 @@ export async function ensureAppAccount(
   let user = await findAppAccount(auth, email);
   let created = false;
   if (!user) {
-    try {
-      user = await auth.createUser({
-        uid: registrationId(email),
-        email,
-        emailVerified: true,
-        ...(input.name ? { displayName: input.name } : {}),
-      });
+    user = await createAppAccount(auth, email, input.name);
+    if (user) {
       created = true;
-    } catch (err) {
+    } else {
       // Two sign-ins for one new address at once: the other one won the
       // create. Adopt its account rather than fail or make a second.
-      const code = (err as { code?: string }).code;
-      if (code !== 'auth/uid-already-exists' && code !== 'auth/email-already-exists') throw err;
       user = await findAppAccount(auth, email);
-      if (!user) throw err;
+      if (!user) throw new Error(`ensureAppAccount: no account for ${email} after a lost create race`);
     }
   } else if (!user.emailVerified) {
     // The caller just proved the address, which is what this flag means.
@@ -168,6 +193,11 @@ export async function ensureAppAccount(
     await userRef.update({ mustChangePassword: false, mustSetPassword: false, updatedAt: new Date() });
   }
 
+  // The address has a ticket now: it is an attendee on organizer lists.
+  if (profileSnap.exists && registration && profileSnap.get('appOnly') === true) {
+    await userRef.update({ appOnly: false, updatedAt: new Date() });
+  }
+
   if (!profileSnap.exists) {
     const now = new Date();
     await userRef.set(
@@ -181,6 +211,9 @@ export async function ensureAppAccount(
         messagingEnabled: true,
         notificationPrefs: { announcements: true, messages: true, sessionReminders: true },
         roles: ['attendee'],
+        // No ticket on this address: an app account, not an attendee, as far
+        // as organizer lists and mailings go (UserDoc.appOnly).
+        ...(registration ? {} : { appOnly: true }),
         // A code sign-in on a brand new account asks for a password next, as it
         // always has. Somebody who signed in with Google has nothing to set.
         ...(created && input.method === 'code' ? { mustChangePassword: true, mustSetPassword: true } : {}),
