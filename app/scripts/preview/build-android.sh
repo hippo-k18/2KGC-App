@@ -23,6 +23,11 @@ MANIFEST=android/app/src/main/AndroidManifest.xml
 grep -q 'usesCleartextTraffic="true"' "$MANIFEST" || \
   sed -i '' 's/<application /<application android:usesCleartextTraffic="true" /' "$MANIFEST"
 
+# Gradle does not treat EXPO_PUBLIC_* values as inputs to the JS bundle, so a
+# rebuild after changing only those reused the old bundle (T478). Drop the
+# generated bundle and its assets so every build re-bundles.
+rm -rf android/app/build/generated/assets android/app/build/generated/res/createBundleReleaseJsAndAssets \
+  android/app/build/intermediates/assets/release
 echo "==> gradle assembleRelease"
 start=$(date +%s)
 (cd android && ./gradlew --no-daemon assembleRelease -PreactNativeArchitectures=arm64-v8a) \
