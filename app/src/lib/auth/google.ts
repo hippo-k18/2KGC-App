@@ -91,6 +91,8 @@ async function redeem(idToken: string): Promise<GoogleResult> {
       return { ok: false, message: 'Google sign-in is not available yet. Use an emailed code instead.' };
     case 'resource-exhausted':
       return { ok: false, message: 'Too many attempts. Try again in a few minutes.' };
+    case 'use-code':
+      return { ok: false, message: 'This account signs in with an emailed code. Enter your email below.' };
     case 'invalid-token':
       return { ok: false, message: 'Google sign-in did not work. Try again, or use an emailed code.' };
     default:

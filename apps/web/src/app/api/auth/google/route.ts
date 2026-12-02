@@ -27,6 +27,7 @@ const FAILURES: Record<
   'email-unverified': { status: 403, message: 'This Google account has no verified email address.' },
   'not-configured': { status: 503, message: 'Google sign-in is not set up on this server.' },
   'resource-exhausted': { status: 429, message: 'Too many attempts. Try again later.' },
+  'use-code': { status: 403, message: 'This account signs in with an emailed code.' },
 };
 
 export async function OPTIONS(req: NextRequest) {
