@@ -105,6 +105,16 @@ export type PublishStatus = "draft" | "published" | "cancelled";
 export interface UserDoc extends BaseDoc {
   email: string;
   name: string;
+  /**
+   * Made by an app sign-in (Google or emailed code) for an address with no
+   * ticket (T477/T478). Written by the server only; no client may set or clear
+   * it (it is not on the `users` update allowlist). Organizer attendee views
+   * leave such a profile out unless a registration exists for its address, so
+   * the attendee list, segments, exports and "all attendees" mail stay ticket
+   * holders plus the staff and speaker profiles they always included. Cleared
+   * when the address gets a ticket.
+   */
+  appOnly?: boolean;
   photoURL?: string;
   title?: string;
   company?: string;

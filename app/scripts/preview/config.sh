@@ -6,9 +6,14 @@
 # fails empty instead. The ports are not 8080/9099 because other agents on this
 # Mac share that emulator and seed or wipe it (memory: shared-emulator-collisions).
 
-PREVIEW_PROJECT="demo-kgc-preview"
-PREVIEW_FIRESTORE_PORT=8208
-PREVIEW_AUTH_PORT=9208
+# Each may be overridden from the environment, so a task can run its own copy
+# on its own ports (PREVIEW_FIREBASE_CONFIG must then name a config that
+# listens on them, plus PREVIEW_EXTRA_PORTS for its hub/logging/websocket).
+PREVIEW_PROJECT="${PREVIEW_PROJECT:-demo-kgc-preview}"
+PREVIEW_FIRESTORE_PORT="${PREVIEW_FIRESTORE_PORT:-8208}"
+PREVIEW_AUTH_PORT="${PREVIEW_AUTH_PORT:-9208}"
+PREVIEW_FIREBASE_CONFIG="${PREVIEW_FIREBASE_CONFIG:-firebase.preview.json}"
+PREVIEW_EXTRA_PORTS="${PREVIEW_EXTRA_PORTS:-4408 4508 9308}"
 
 # The attendee the shots and the Maestro flow sign in as. Emulator-only.
 PREVIEW_EMAIL="preview@kgc.test"
@@ -52,6 +57,13 @@ preview_build_env() {
   export EXPO_PUBLIC_EMULATOR_HOST="${1:-localhost}"
   export EXPO_PUBLIC_EMULATOR_FIRESTORE_PORT="$PREVIEW_FIRESTORE_PORT"
   export EXPO_PUBLIC_EMULATOR_AUTH_PORT="$PREVIEW_AUTH_PORT"
+  # The website the app asks for sign-in codes and Google sign-in. Unset, the
+  # build uses the live site, which cannot redeem an emulator account.
+  if [[ -n "${PREVIEW_SITE_PORT:-}" ]]; then
+    export EXPO_PUBLIC_SITE_ORIGIN="http://${1:-localhost}:$PREVIEW_SITE_PORT"
+  fi
+  # Simulators have no Google account; the stand-in replaces Google's sheet.
+  export EXPO_PUBLIC_GOOGLE_STAND_IN="${PREVIEW_GOOGLE_STAND_IN:-0}"
 }
 
 # Android SDK in ~/Library/Android/sdk, installed with the sdkmanager from

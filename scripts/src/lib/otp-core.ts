@@ -1,12 +1,12 @@
 import { randomInt } from 'node:crypto';
 
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
-import type { OtpCodeDoc, RateLimitDoc, RegistrationDoc } from '@kgc/shared';
+import type { OtpCodeDoc, RateLimitDoc } from '@kgc/shared';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 
+import { ensureAppAccount } from './app-sign-in.js';
 import { emailEnabled, sendSignInCode } from './email.js';
-import { registrationId } from './ids.js';
 import { normaliseEmail, otpDocId } from './otp-ids.js';
 import { ipCounterId, tickWindow, toMillis, type WindowCounterDoc } from './rate-limit.js';
 
@@ -78,14 +78,35 @@ export const RATE_LIMIT_MAX_REQUESTS = 5;
  */
 export const IP_RATE_LIMIT_WINDOW_MINUTES = 15;
 /**
- * 600 per 15 minutes, raised from 120 for KGC 2027 (T459). The venue wifi puts
- * the whole room behind one public IP, and 120 was about 480 sign-ins an hour
- * at the desk on day-one morning, which a 1,000-person registration line
- * passes. 600 is still a bound on one runaway script (2,400 mails an hour at
- * most, which Resend's own cap would stop first); the per-address caps below
- * are unchanged and remain the guard on any one inbox.
+ * Code REQUESTS per IP per 15 minutes: 10 by default since T478, down from
+ * 600 (T459). Each request is an email, and one IP sending 600 used up the
+ * 100-a-day Resend plan in two seconds, which also stops ticket receipts.
+ * Sign in with Google is now the first way in, so the code is the fallback and
+ * the venue-wifi argument for 600 is weaker. If a room behind one IP does trip
+ * it, raise `SIGN_IN_CODE_IP_MAX` on the server; do not remove the limit.
+ * Verifying (below) keeps 600: it sends nothing.
  */
-export const IP_REQUEST_MAX = 600;
+export const IP_REQUEST_MAX = 10;
+export function ipRequestMax(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.SIGN_IN_CODE_IP_MAX);
+  return Number.isInteger(n) && n > 0 ? n : IP_REQUEST_MAX;
+}
+
+/**
+ * Sign-in code EMAILS per day across everybody, 40 by default (T478). The
+ * Resend plan sends 100 a day and ticket confirmations share it; this leaves
+ * 60 for receipts whatever happens to the code endpoint. Only this function
+ * counts against it, so a receipt is never refused by it. When it is reached a
+ * request gets the same "too many" answer as any other limit, which says
+ * nothing about the address. Raise `SIGN_IN_CODE_DAILY_MAX` with the plan.
+ */
+export const SIGN_IN_CODE_DAILY_MAX = 40;
+export function signInCodeDailyMax(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.SIGN_IN_CODE_DAILY_MAX);
+  return Number.isInteger(n) && n > 0 ? n : SIGN_IN_CODE_DAILY_MAX;
+}
+/** The one document counting every code email, in `rateLimits`. */
+export const GLOBAL_CODE_COUNTER_ID = 'global_signInCodeEmails';
 /** Raised with the request cap: every sign-in in the room is also a verify. */
 export const IP_VERIFY_MAX = 600;
 
@@ -97,7 +118,6 @@ export const IP_VERIFY_MAX = 600;
 const DAILY_MAX_REQUESTS = 15;
 
 const MAX_ATTEMPTS = 5;
-const ALT_EMAIL_QUERY_LIMIT = 5;
 
 export const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const CODE_SHAPE = /^\d{6}$/;
@@ -120,8 +140,7 @@ export type VerifyOutcome =
         | 'no-code'
         | 'expired'
         | 'exhausted'
-        | 'resource-exhausted'
-        | 'no-registration';
+        | 'resource-exhausted';
     };
 
 /**
@@ -180,8 +199,12 @@ export async function requestSignInCode(
   const code = generateCode();
 
   let limited = false;
+  let globalCapHit = false;
 
   await db.runTransaction(async (tx) => {
+    limited = false;
+    globalCapHit = false;
+    const globalRef = db.collection(COLLECTIONS.rateLimits).doc(GLOBAL_CODE_COUNTER_ID);
     const rateLimitRef = db.collection(COLLECTIONS.rateLimits).doc(id);
     const ipRef = ip
       ? db.collection(COLLECTIONS.rateLimits).doc(ipCounterId('requestOtp', ip))
@@ -193,6 +216,7 @@ export async function requestSignInCode(
     const rateSnap = await tx.get(rateLimitRef);
     const ipSnap = ipRef ? await tx.get(ipRef) : undefined;
     const daySnap = await tx.get(dayRef);
+    const globalSnap = await tx.get(globalRef);
 
     const rateData = rateSnap.data() as RateLimitDoc | undefined;
     const windowMs = RATE_LIMIT_WINDOW_MINUTES * 60_000;
@@ -216,13 +240,14 @@ export async function requestSignInCode(
       return;
     }
 
+    let nextIpWindow: ReturnType<typeof tickWindow> = null;
     if (ipRef) {
-      const nextIpWindow = tickWindow(
+      nextIpWindow = tickWindow(
         ipSnap!.data() as WindowCounterDoc | undefined,
         'requestOtp-ip',
         now,
         IP_RATE_LIMIT_WINDOW_MINUTES * 60_000,
-        IP_REQUEST_MAX,
+        ipRequestMax(),
       );
       if (!nextIpWindow) {
         // Same reason tag as the per-email cap. A caller learns "too many",
@@ -231,8 +256,25 @@ export async function requestSignInCode(
         limited = true;
         return;
       }
-      tx.set(ipRef, nextIpWindow);
     }
+
+    // Last, so a request refused above does not use up the day's emails. No
+    // write is queued before this point: returning from a transaction commits
+    // whatever was queued.
+    const nextGlobal = tickWindow(
+      globalSnap.data() as WindowCounterDoc | undefined,
+      'requestOtp-global',
+      now,
+      24 * 60 * 60_000,
+      signInCodeDailyMax(),
+    );
+    if (!nextGlobal) {
+      limited = true;
+      globalCapHit = true;
+      return;
+    }
+    if (ipRef && nextIpWindow) tx.set(ipRef, nextIpWindow);
+    tx.set(globalRef, nextGlobal);
     tx.set(dayRef, nextDay);
 
     /*
@@ -261,6 +303,13 @@ export async function requestSignInCode(
     });
   });
 
+  if (globalCapHit) {
+    // Loud: every code request is being refused until the window rolls over.
+    console.error(
+      `[requestSignInCode] daily cap of ${signInCodeDailyMax()} sign-in code emails reached; ` +
+        'refusing code requests until the window resets. Ticket emails are not affected.',
+    );
+  }
   if (limited) return { ok: false, reason: 'resource-exhausted' };
 
   // Loud, because this is the one skip in the project that breaks a flow rather
@@ -284,41 +333,6 @@ export async function requestSignInCode(
   return { ok: true };
 }
 
-async function findActiveRegistration(
-  db: Firestore,
-  email: string,
-): Promise<RegistrationDoc | undefined> {
-  const primary = await db.collection(COLLECTIONS.registrations).doc(registrationId(email)).get();
-  if (primary.exists) {
-    const data = primary.data() as RegistrationDoc;
-    if (data.status === 'active') return data;
-  }
-
-  // Any other ticket on this address. A second purchase, a comp pass or a
-  // group seat is stored under its own id, not `registrationId(email)`, so the
-  // lookup above misses it: somebody whose first order was refunded and whose
-  // second is paid was told they had no ticket (T259 #7). Two equality filters,
-  // served by the automatic single-field indexes.
-  const byEmail = await db
-    .collection(COLLECTIONS.registrations)
-    .where('email', '==', email)
-    .where('status', '==', 'active')
-    .limit(ALT_EMAIL_QUERY_LIMIT)
-    .get();
-  const other = byEmail.docs.find((d) => (d.data() as RegistrationDoc).eventId === EVENT_ID);
-  if (other) return other.data() as RegistrationDoc;
-
-  const altSnap = await db
-    .collection(COLLECTIONS.registrations)
-    .where('altEmails', 'array-contains', email)
-    .limit(ALT_EMAIL_QUERY_LIMIT)
-    .get();
-  const active = altSnap.docs.find((d) => {
-    const data = d.data() as RegistrationDoc;
-    return data.status === 'active' && data.eventId === EVENT_ID;
-  });
-  return active?.data() as RegistrationDoc | undefined;
-}
 
 /**
  * One fixed-window counter keyed on the caller's IP, consumed before anything
@@ -424,19 +438,11 @@ export async function consumeSignInCode(
  * the same attempt. It returns an outcome tag instead, and the caller maps it
  * once the mutation has committed.
  *
- * ROLES: a successful redemption checks `registrations` for an active ticket
- * (primary email or `altEmails`) and refuses outright if there is none — this
- * is the only gate between "correct code" and "attendee of a ticketed
- * conference", now that `requestSignInCode` deliberately never looks. Claims
- * are minted ONLY when the Auth account is created, always as
- * `{ registered: true, roles: ['attendee'], eventId }`. A *returning* account's
- * claims are left alone as long as `registered` is already set: `roles` may by
- * then include `organizer`/`speaker`, granted by hand via `npm run claims`, and
- * re-deriving `['attendee']` on every sign-in would silently erase that grant.
- * The one exception is an account missing `registered` entirely — only possible
- * if a prior verify created the user but crashed before its own
- * `setCustomUserClaims` — which is repaired using whatever `roles` it already
- * has, never reset to attendee-only.
+ * ACCOUNTS (T477, owner 2026-12-01): a correct code signs anybody in, ticket
+ * or not, into the one account for that address. The lookup, the claims and
+ * the profile are `ensureAppAccount` in `app-sign-in.ts`, shared with Sign in
+ * with Google. Claims are stamped only when `registered` is missing, and keep
+ * any roles already granted by hand (`npm run claims`).
  */
 export async function verifySignInCode(
   db: Firestore,
@@ -447,91 +453,10 @@ export async function verifySignInCode(
 ): Promise<VerifyOutcome> {
   const consumed = await consumeSignInCode(db, rawEmail, rawCode, ip);
   if (!consumed.ok) return { ok: false, reason: consumed.reason };
-  const email = consumed.email;
 
-  const registration = await findActiveRegistration(db, email);
-  if (!registration) return { ok: false, reason: 'no-registration' };
-
-  const existing = await auth.getUserByEmail(email).catch((err: { code?: string }) => {
-    if (err.code === 'auth/user-not-found') return undefined;
-    throw err;
-  });
-
-  let uid: string;
-  if (existing) {
-    uid = existing.uid;
-    if (!existing.customClaims?.registered) {
-      await auth.setCustomUserClaims(uid, {
-        registered: true,
-        roles: existing.customClaims?.roles ?? ['attendee'],
-        eventId: EVENT_ID,
-      });
-    }
-  } else {
-    const created = await auth.createUser({ email, emailVerified: true });
-    uid = created.uid;
-    await auth.setCustomUserClaims(uid, {
-      registered: true,
-      roles: ['attendee'],
-      eventId: EVENT_ID,
-    });
-
-    /**
-     * The profile, created here and nowhere else on this path.
-     *
-     * Two things depend on it. AGENTS.md records that **nothing creates
-     * `users/{uid}`** — a real attendee signing in has no profile document, so
-     * their name and privacy switches fall back to defaults; this closes that
-     * gap for every account the code flow mints. And `mustSetPassword` is what
-     * tells `/change-password` that there is no existing password to
-     * reauthenticate against, because an account created from an email code has
-     * an address and no credential.
-     *
-     * `merge: true` rather than a bare `set`: an account can be *created* here
-     * while a profile already exists, if a purchase wrote one before the
-     * attendee ever signed in. Overwriting it would discard their name.
-     *
-     * ⚠️ A plain `Date`, not `FieldValue.serverTimestamp()`. AGENTS.md gotcha 8:
-     * three copies of `firebase-admin` exist in this repo, sentinels are class
-     * instances validated with `instanceof`, and one constructed inside
-     * `@kgc/scripts` and handed to a store created in `apps/web` fails the
-     * entire write. This module runs under both.
-     */
-    await db
-      .collection(COLLECTIONS.users)
-      .doc(uid)
-      .set(
-        {
-          eventId: EVENT_ID,
-          email,
-          name: registration.name ?? email,
-          interests: [],
-          // `onboarded: false` so the app can still ask for a name and a photo.
-          // The registration carries a name, which is enough to render a row —
-          // it is not enough to call the profile finished.
-          onboarded: false,
-          /**
-           * ⚠️ Opt-**out** of the directory, deliberately, even though it makes
-           * a new attendee invisible under People until they choose otherwise.
-           *
-           * The alternative — defaulting to visible — publishes somebody's name
-           * and company to every other delegate as a side effect of signing in,
-           * which is not a thing they agreed to at a checkout. The seed sets
-           * this per-attendee because it is inventing consent for fixtures; a
-           * real account has nobody to invent it on behalf of.
-           */
-          visibleInDirectory: false,
-          messagingEnabled: true,
-          notificationPrefs: { announcements: true, messages: true, sessionReminders: true },
-          roles: ['attendee'],
-          mustChangePassword: true,
-          mustSetPassword: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        { merge: true },
-      );
-  }
-
+  // Since T477 a correct code is enough: every app account is the same,
+  // ticket or not. `ensureAppAccount` holds the lookup, the claims and the
+  // profile, shared with Sign in with Google.
+  const { uid } = await ensureAppAccount(db, auth, { email: consumed.email, method: 'code' });
   return { ok: true, token: await auth.createCustomToken(uid) };
 }

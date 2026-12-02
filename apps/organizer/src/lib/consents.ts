@@ -36,6 +36,7 @@ import {
   type SignatureRecord,
 } from './consents-core';
 import { appendAudit } from './audit';
+import { attendeeProfiles } from './attendees-core';
 import { speakerContacts } from './speaker-contacts';
 import { db } from './firestore';
 import { recordError } from './errors';
@@ -197,7 +198,12 @@ async function attendeeSubjects(): Promise<ConsentSubject[]> {
 
   const byEmail = new Map<string, ConsentSubject>();
 
-  for (const d of userSnap.docs) {
+  // App accounts with no ticket are not attendees here (T478).
+  const ticketed = attendeeProfiles(
+    userSnap.docs.map((d) => ({ d, data: d.data() as UserDoc })),
+    regSnap.docs.map((d) => ({ data: d.data() as RegistrationDoc })),
+  );
+  for (const { d } of ticketed) {
     const u = d.data() as UserDoc;
     byEmail.set(emailKey(u.email) || d.id, {
       key: d.id,

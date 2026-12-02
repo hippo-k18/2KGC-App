@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import type { RegistrationDoc } from '@kgc/shared';
 
-import { attendeeListStats, cancelledOrTransferred, countsAsAttendee, mergeAttendees, ticketRows } from './attendees-core';
+import {
+  attendeeListStats,
+  attendeeProfiles,
+  cancelledOrTransferred,
+  countsAsAttendee,
+  mergeAttendees,
+  ticketRows,
+} from './attendees-core';
 
 const user = (id: string, extra: Record<string, unknown> = {}) => ({
   id, data: { email: `${id}@example.com`, name: id, visibleInDirectory: true, ...extra },
@@ -120,5 +128,57 @@ describe('ticketRows, one row per ticket (T262)', () => {
     const stats = attendeeListStats(rows);
     expect(stats.ticketHolders).toBe(3);
     expect(stats.multiHolders).toBe(1);
+  });
+});
+
+// T478: since T477 anybody can make an app account, ticket or not. Those
+// accounts are not attendees for organizer purposes.
+describe('app accounts with no ticket', () => {
+  const user = (id: string, email: string, extra: Record<string, unknown> = {}) => ({
+    id,
+    data: { email, name: id, ...extra },
+  });
+  const reg = (
+    id: string,
+    email: string,
+    status: RegistrationDoc['status'] = 'active',
+    extra: Partial<RegistrationDoc> = {},
+  ): { id: string; data: Partial<RegistrationDoc> } => ({
+    id,
+    data: { email, name: id, status, ticketType: 'Main', ...extra },
+  });
+
+  const users = [
+    user('holder', 'holder@example.com'),
+    user('staff', 'staff@example.com'), // a pre-T477 profile with no ticket: kept
+    user('stranger', 'stranger@gmail.com', { appOnly: true }),
+    user('bought-later', 'later@example.com', { appOnly: true }),
+    user('alt', 'alt@example.com', { appOnly: true }),
+    user('refunded', 'refunded@example.com', { appOnly: true }),
+  ];
+  const regs = [
+    reg('r1', 'holder@example.com'),
+    reg('r2', 'later@example.com'),
+    reg('r3', 'primary@example.com', 'active', { altEmails: ['alt@example.com'] }),
+    reg('r4', 'refunded@example.com', 'cancelled'),
+  ];
+
+  it('leaves out an app-only profile with no registration, from the list and the ticket rows', () => {
+    const merged = mergeAttendees(users, regs).map((r) => r.email);
+    expect(merged).not.toContain('stranger@gmail.com');
+    expect(ticketRows(users, regs).map((r) => r.email)).not.toContain('stranger@gmail.com');
+  });
+
+  it('keeps everyone else: ticket holders, pre-T477 profiles, and app accounts that later got a ticket', () => {
+    const merged = mergeAttendees(users, regs).map((r) => r.email);
+    for (const e of ['holder@example.com', 'staff@example.com', 'later@example.com', 'refunded@example.com']) {
+      expect(merged).toContain(e);
+    }
+    expect(attendeeProfiles(users, regs).map((u) => u.id)).toContain('alt');
+  });
+
+  it('only app-only profiles: nobody on the list', () => {
+    expect(mergeAttendees([user('x', 'x@gmail.com', { appOnly: true })], [])).toEqual([]);
+    expect(ticketRows([user('x', 'x@gmail.com', { appOnly: true })], [])).toEqual([]);
   });
 });

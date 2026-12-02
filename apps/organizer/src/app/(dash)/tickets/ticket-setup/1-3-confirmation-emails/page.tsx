@@ -1,8 +1,14 @@
 import Link from 'next/link';
-import { requireOrganizer } from '@/lib/auth';
+import { senderIdentity } from '@kgc/scripts/src/lib/email';
+import { currentAccess, requireOrganizer } from '@/lib/auth';
 import { recentEmails } from '@/lib/commerce';
+import { previewConfirmation, readConfirmationNote, type ConfirmationNoteView } from '@/lib/confirmation-note';
+import { recordError } from '@/lib/errors';
 import { ROUTES } from '@/lib/nav';
+import { stampOfInstant } from '@/lib/time';
+import { EmailFrame } from '../../../tools/email-log/email-frame';
 import { Banner, GapPanel, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../../ui';
+import { NoteForm } from './note-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -24,6 +30,13 @@ export const dynamic = 'force-dynamic';
  * file and deploying.
  *
  * That is a real limitation, not a virtue, and it is stated as one below.
+ *
+ * ── The one editable part (T474) ────────────────────────────────────────────
+ *
+ * Organizers can add a message and a button to the ticket confirmation, in
+ * its own block under the order details, and switch it on and off. The rest
+ * of the email (order details, price, the ticket link, the footer) stays
+ * code. The rules and rendering are in `@kgc/scripts/src/lib/confirmation-note.ts`.
  */
 /** The mail service answers in JSON. Show its message, not the envelope. */
 function errorText(raw: string): string {
@@ -37,9 +50,22 @@ function errorText(raw: string): string {
   }
 }
 
-export default async function ConfirmationEmailsPage() {
+export default async function ConfirmationEmailsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   await requireOrganizer();
+  const access = await currentAccess();
+  const sp = await searchParams;
+  const part = sp.part === 'text' ? 'text' : 'html';
   const emails = await recentEmails(200);
+  let note: ConfirmationNoteView | null = null;
+  try {
+    note = await readConfirmationNote();
+  } catch (err) {
+    recordError('confirmation-note.read', err);
+  }
 
   const transactional = emails.filter((e) => e.template !== 'bulk-message');
   const failed = transactional.filter((e) => e.status === 'failed');
@@ -54,7 +80,8 @@ export default async function ConfirmationEmailsPage() {
             <strong>Three emails, sent for you</strong>
             <p>
               Buyers get an email when they pay, when an invoice is raised and when a refund is
-              issued. The wording cannot be edited here yet.
+              issued. You can add a message and a button to the ticket confirmation below. The
+              rest of the wording is fixed.
             </p>
           </>
         }
@@ -96,7 +123,9 @@ export default async function ConfirmationEmailsPage() {
         ]}
       />
 
-      <Panel>
+      <NotePanel note={note} testTo={access?.email.includes('@') ? access.email : ''} part={part} />
+
+      <Panel style={{ marginTop: 16 }}>
         <h2 style={{ fontSize: 15, marginTop: 0 }}>The three emails</h2>
         <Table
           stackSm
@@ -165,9 +194,9 @@ export default async function ConfirmationEmailsPage() {
         <h2 style={{ fontSize: 15, marginTop: 0 }}>Not built here</h2>
         <ul className="muted" style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 0 }}>
           <li>
-            <strong>No template editor, no preview, no test send.</strong> A preview is the one of
-            those three worth building, and it is cheap: the templates are pure functions returning
-            HTML.
+            <strong>No template editor.</strong> Only the message and button on the ticket
+            confirmation can be changed here, with a preview and a test send. The rest of each
+            email is code.
           </li>
           <li>
             <strong>No per-ticket-type confirmation.</strong> Whova sends different copy per tier —
@@ -186,5 +215,63 @@ export default async function ConfirmationEmailsPage() {
         </ul>
       </GapPanel>
     </>
+  );
+}
+
+/**
+ * The organizer's message and button (T474): the form, then the whole ticket
+ * confirmation as it looks with what is saved, on sample order details.
+ */
+function NotePanel({ note, testTo, part }: { note: ConfirmationNoteView | null; testTo: string; part: 'html' | 'text' }) {
+  if (!note) {
+    return (
+      <Panel>
+        <h2 style={{ fontSize: 15, marginTop: 0 }}>Message and button</h2>
+        <Banner kind="danger">The message settings could not be read just now. Reload the page to try again.</Banner>
+      </Panel>
+    );
+  }
+  const preview = previewConfirmation(note);
+  const sender = senderIdentity();
+  const hasContent = Boolean(note.message || note.buttonLabel);
+  return (
+    <Panel>
+      <h2 style={{ fontSize: 15, marginTop: 0 }}>
+        Ticket confirmation: message and button{' '}
+        <Tag color={note.enabled ? 'green' : 'grey'} small>
+          {note.enabled ? 'On' : 'Off'}
+        </Tag>
+      </h2>
+      <p className="body-2" style={{ marginTop: 0 }}>
+        Shown in its own box under the order details, in every ticket confirmation sent while it is
+        on. Order details, the price and the ticket link stay as they are.
+        {note.updatedAtMs
+          ? ` Last saved ${stampOfInstant(new Date(note.updatedAtMs).toISOString())}${note.updatedBy ? ` by ${note.updatedBy}` : ''}.`
+          : ''}
+      </p>
+      <NoteForm
+        testTo={testTo}
+        values={{ enabled: note.enabled, message: note.message, buttonLabel: note.buttonLabel, buttonUrl: note.buttonUrl }}
+      />
+
+      <h3 id="preview" style={{ fontSize: 14, margin: '22px 0 4px' }}>Preview</h3>
+      <p className="muted" style={{ fontSize: 12, margin: '0 0 10px' }}>
+        {hasContent
+          ? note.enabled
+            ? 'What is saved, on sample order details. Save to update it.'
+            : 'What is saved, on sample order details. It is off, so buyers do not see the box yet. Save to update it.'
+          : 'Nothing is saved yet, so this is the email as it goes out today.'}
+      </p>
+      <EmailFrame
+        from={sender.from}
+        to="sample@example.com"
+        subject={preview.subject}
+        when="Preview"
+        html={preview.html}
+        text={preview.text}
+        part={part}
+        partHref={(p) => (p === 'text' ? '?part=text#preview' : '?part=html#preview')}
+      />
+    </Panel>
   );
 }

@@ -145,11 +145,35 @@ export function attendeeListStats(all: AttendeeRow[]): {
 
 export const emailKey = (e: string | undefined) => (e ?? '').trim().toLowerCase();
 
+/**
+ * The profiles that count as attendees for organizer purposes (T478).
+ *
+ * Since T477 anybody can make an app account with Google or an emailed code,
+ * ticket or not. Such a profile carries `appOnly: true`, and it is left out of
+ * every attendee view (list, exports, segments, categories, consents, the
+ * "attendees" mail audience) unless a registration exists for its address.
+ * Profiles without the flag (staff, comped speakers, the demo login, everyone
+ * from before T477) are kept exactly as before.
+ */
+export function attendeeProfiles<T extends { data: Partial<UserDoc> }>(
+  users: T[],
+  registrations: { data: Partial<RegistrationDoc> }[],
+): T[] {
+  const ticketed = new Set<string>();
+  for (const r of registrations) {
+    const k = emailKey(r.data.email);
+    if (k) ticketed.add(k);
+    for (const alt of r.data.altEmails ?? []) if (emailKey(alt)) ticketed.add(emailKey(alt));
+  }
+  return users.filter((u) => u.data.appOnly !== true || ticketed.has(emailKey(u.data.email)));
+}
+
 export function mergeAttendees(
-  users: { id: string; data: Partial<UserDoc> }[],
+  allUsers: { id: string; data: Partial<UserDoc> }[],
   registrations: { id: string; data: Partial<RegistrationDoc> }[],
 ): AttendeeRow[] {
   const rows = new Map<string, AttendeeRow>();
+  const users = attendeeProfiles(allUsers, registrations);
 
   // Users first, so their profile fields are the richer starting point.
   for (const { id, data: u } of users) {
@@ -266,9 +290,10 @@ export function mergeAttendees(
  * per ticket there would mail one address twice.
  */
 export function ticketRows(
-  users: { id: string; data: Partial<UserDoc> }[],
+  allUsers: { id: string; data: Partial<UserDoc> }[],
   registrations: { id: string; data: Partial<RegistrationDoc> }[],
 ): AttendeeRow[] {
+  const users = attendeeProfiles(allUsers, registrations);
   const byEmail = new Map<string, { id: string; data: Partial<RegistrationDoc> }[]>();
   for (const r of registrations) {
     const k = emailKey(r.data.email) || r.id;

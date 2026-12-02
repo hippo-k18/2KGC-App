@@ -152,7 +152,16 @@ export async function provisionAttendeeAccount(
     // already, in which case the account exists under a *different* uid and
     // creating one here would fail on the duplicate address — after having
     // already decided the account did not exist.
-    let existing = await auth.getUser(derivedUid).catch(() => null);
+    //
+    // ⚠️ The derived-uid match counts only while that account still holds this
+    // address (T478). An organizer's email correction moves the account to the
+    // new address and it keeps the old address's uid; adopting it here would
+    // merge a later purchase by the old address into the corrected person's
+    // account. When the derived uid belongs to a moved account, the new account
+    // gets an automatic uid instead.
+    const byUid = await auth.getUser(derivedUid).catch(() => null);
+    const uidMovedAway = Boolean(byUid) && normaliseEmail(byUid!.email ?? '') !== email;
+    let existing = byUid && !uidMovedAway ? byUid : null;
     if (!existing) existing = await auth.getUserByEmail(email).catch(() => null);
 
     /**
@@ -178,7 +187,7 @@ export async function provisionAttendeeAccount(
     let created = false;
     if (!existing) {
       existing = await auth.createUser({
-        uid: derivedUid,
+        ...(uidMovedAway ? {} : { uid: derivedUid }),
         email,
         displayName: input.name || undefined,
         ...(temporaryPassword ? { password: temporaryPassword } : {}),
@@ -231,6 +240,13 @@ export async function provisionAttendeeAccount(
      */
     const userRef = db.collection(COLLECTIONS.users).doc(uid);
     const already = await userRef.get();
+
+    // A ticketless app account that has just bought a ticket becomes an
+    // attendee on organizer lists (UserDoc.appOnly). Only this one field; the
+    // rest of the profile is still never merged over.
+    if (already.exists && already.get('appOnly') === true) {
+      await userRef.update({ appOnly: false, updatedAt: new Date() });
+    }
 
     let profileCreated = false;
     if (!already.exists) {

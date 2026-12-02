@@ -249,8 +249,8 @@ app/
     app/
       _layout.tsx            root stack, theme, auth providers, splash
       index.tsx              routes to /login or /home
-      login.tsx              sign-in: an emailed six-digit code first, email +
-                             password second; no Create account (owner, 2026-10-12)
+      login.tsx              sign-in: Sign in with Google first (T477), then an
+                             emailed six-digit code, then email + password
       +not-found.tsx
       (tabs)/
         _layout.tsx          Home · Agenda · People · Community · Me
@@ -646,7 +646,9 @@ the derived id would need no `list` rule at all.
 
 The gate is `isRegistered()`, which checks the **`registered` custom claim** on
 the ID token. Being signed in is not sufficient — anyone can create a Firebase
-account, but the claim is minted only for ticket holders. `roles` is a claim too,
+account, but the claim is minted only by trusted server code. Since T477
+(2026-12-01) that is every app sign-in through the website (Sign in with Google
+or an emailed code), ticket or not: every app account is the same. `roles` is a claim too,
 and it is a **list**, because a speaker is also an attendee.
 
 Nothing in the file reads a document to decide who you are. An earlier version

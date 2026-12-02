@@ -73,12 +73,14 @@ describe('sign-in finds any active ticket on the address', () => {
     expect(result.ok).toBe(true);
   });
 
-  it('still refuses an address whose only tickets are cancelled', async () => {
+  // Until T477 this was refused. Every app account is now the same, ticket or
+  // not (owner, 2026-12-01), so a correct code signs in regardless.
+  it('signs in an address whose only tickets are cancelled, as it would any address', async () => {
     await reg(registrationId('bo@example.com'), 'bo@example.com', 'cancelled');
     await reg('reg_bo_second', 'bo@example.com', 'transferred');
     await issueCode('bo@example.com');
 
     const result = await verifySignInCode(db, auth, 'bo@example.com', '123456', undefined);
-    expect(result).toEqual({ ok: false, reason: 'no-registration' });
+    expect(result.ok).toBe(true);
   });
 });
