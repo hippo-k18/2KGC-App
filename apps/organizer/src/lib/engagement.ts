@@ -8,9 +8,11 @@ import {
   type CommunityCategory,
   type CommunityPostDoc,
   type CommunityReplyDoc,
+  type RegistrationDoc,
   type UserDoc,
   nameOrId,
 } from '@kgc/shared';
+import { attendeeProfiles } from './attendees-core';
 import { db } from './firestore';
 
 /**
@@ -282,9 +284,17 @@ const MAX_PAIRS = 60;
  * passed on to another attendee.
  */
 export async function readMatchmaking(): Promise<MatchmakingRead> {
-  const snap = await db().collection(COLLECTIONS.users).where('eventId', '==', EVENT_ID).get();
+  const [snap, regSnap] = await Promise.all([
+    db().collection(COLLECTIONS.users).where('eventId', '==', EVENT_ID).get(),
+    db().collection(COLLECTIONS.registrations).where('eventId', '==', EVENT_ID).select('email', 'altEmails').get(),
+  ]);
 
-  const people = snap.docs.map((d) => {
+  // App accounts with no ticket are not part of attendee matchmaking (T478).
+  const attendees = attendeeProfiles(
+    snap.docs.map((d) => ({ d, data: d.data() as UserDoc })),
+    regSnap.docs.map((d) => ({ data: d.data() as RegistrationDoc })),
+  );
+  const people = attendees.map(({ d }) => {
     const u = d.data() as UserDoc;
     return {
       member: {

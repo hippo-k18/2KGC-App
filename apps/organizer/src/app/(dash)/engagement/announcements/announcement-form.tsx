@@ -51,7 +51,7 @@ export function AnnouncementForm({ recipientCount }: { recipientCount: number })
               value="all"
               defaultChecked
             />
-            <span>All attendees ({recipientCount})</span>
+            <span>Everyone in the app ({recipientCount})</span>
           </label>
         </div>
       </div>

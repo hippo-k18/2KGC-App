@@ -65,8 +65,8 @@ export default async function AnnouncementsPage({
           <>
             <strong>One audience, sent now</strong>
             <p>
-              Every announcement goes to all attendees in the app. Sending to a smaller group and
-              scheduling are not available yet.
+              Every announcement goes to everyone with an app account, including people without a
+              ticket. Sending to a smaller group and scheduling are not available yet.
             </p>
             <p>Announcements are not emailed.</p>
           </>
@@ -101,7 +101,7 @@ export default async function AnnouncementsPage({
           about *how* the push is sent moved into the header's "i".
         */}
         <Banner kind="warning">
-          <strong>This reaches all {attendees} attendees and cannot be recalled.</strong> It appears
+          <strong>This reaches all {attendees} app accounts and cannot be recalled.</strong> It appears
           on their home screen right away. There are no drafts and no scheduling.
         </Banner>
 
@@ -132,7 +132,7 @@ export default async function AnnouncementsPage({
             <span key="b" style={{ display: 'block', fontSize: 13, maxWidth: 'calc(100vw - 84px)' }}>
               {a.body}
             </span>,
-            'All attendees',
+            'Everyone in the app',
             <span key="c" style={{ whiteSpace: 'nowrap' }}>
               {a.createdAt ? formatSent(a.createdAt) : '—'}
             </span>,
