@@ -1,7 +1,7 @@
 # Sign in with Google on an emulator build (EXPO_PUBLIC_GOOGLE_STAND_IN=1),
 # where an address box stands in for Google's account sheet. From a fresh install.
 #   maestro test -e EMAIL=someone@gmail.com app/.maestro/google-stand-in.yaml
-appId: tech.knowledgegraph.kgc
+appId: tech.knowledgegraph.kgc.preview
 ---
 - launchApp:
     clearState: true

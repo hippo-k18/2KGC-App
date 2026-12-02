@@ -1,6 +1,6 @@
 # The emailed-code path, part one: ask for a code. The code is read from the
 # emulator between the two flows. Part two is code-enter.yaml.
-appId: tech.knowledgegraph.kgc
+appId: tech.knowledgegraph.kgc.preview
 ---
 - launchApp:
     clearState: true

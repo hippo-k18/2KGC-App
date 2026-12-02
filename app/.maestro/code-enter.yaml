@@ -1,5 +1,5 @@
 # The emailed-code path, part two: type the code read from the emulator.
-appId: tech.knowledgegraph.kgc
+appId: tech.knowledgegraph.kgc.preview
 ---
 - tapOn: "6-digit sign-in code"
 - inputText: ${CODE}
