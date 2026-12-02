@@ -122,6 +122,8 @@ export default function LoginScreen() {
    */
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** Google's sheet is open or its token is being redeemed. Its own spinner. */
+  const [googleBusy, setGoogleBusy] = useState(false);
 
   /**
    * Which panel is on screen: `'email'` asks for the address, `'code'` takes
@@ -219,13 +221,13 @@ export default function LoginScreen() {
       setStep('stand-in');
       return;
     }
-    setBusy(true);
+    setGoogleBusy(true);
     try {
       const result = await signInWithGoogle();
       if (!result.ok && !result.cancelled) setError(result.message);
       // No navigation on success: `useAuth` flips and the redirect above fires.
     } finally {
-      setBusy(false);
+      setGoogleBusy(false);
     }
   }
 
@@ -530,7 +532,7 @@ export default function LoginScreen() {
           <>
             {google !== 'off' ? (
               <>
-                <GoogleButton busy={busy} onPress={continueWithGoogle} />
+                <GoogleButton busy={googleBusy} disabled={busy} onPress={continueWithGoogle} />
                 <OrRule />
               </>
             ) : null}
@@ -563,8 +565,8 @@ export default function LoginScreen() {
               accessibilityLabel="Email me a sign-in code"
               variant={google === 'off' ? 'primary' : 'secondary'}
               large
-              busy={busy && google === 'off'}
-              disabled={!emailLooksValid}
+              busy={busy}
+              disabled={!emailLooksValid || googleBusy}
               onPress={() => sendCode()}
               style={{ marginTop: 4 }}
             />
@@ -643,15 +645,23 @@ function useIosKeyboardHeight(): number {
  * white (or, in dark mode, near-black) face with a hairline border, and the
  * words "Sign in with Google".
  */
-function GoogleButton({ busy, onPress }: { busy: boolean; onPress: () => void }) {
+function GoogleButton({
+  busy,
+  disabled,
+  onPress,
+}: {
+  busy: boolean;
+  disabled: boolean;
+  onPress: () => void;
+}) {
   const colors = useTheme();
   return (
     <Pressable
       onPress={onPress}
-      disabled={busy}
+      disabled={busy || disabled}
       accessibilityRole="button"
       accessibilityLabel="Sign in with Google"
-      accessibilityState={{ disabled: busy, busy }}
+      accessibilityState={{ disabled: busy || disabled, busy }}
       style={({ pressed }) => ({
         minHeight: 52,
         borderRadius: Radius.button,
