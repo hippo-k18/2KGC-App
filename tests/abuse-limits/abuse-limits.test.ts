@@ -52,11 +52,14 @@ import type { Firestore } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
 import {
   consumeSignInCode,
+  GLOBAL_CODE_COUNTER_ID,
   IP_RATE_LIMIT_WINDOW_MINUTES,
   IP_REQUEST_MAX,
   IP_VERIFY_MAX,
+  SIGN_IN_CODE_DAILY_MAX,
   requestSignInCode as requestOtp,
 } from '@kgc/scripts/src/lib/otp-core';
+import { sendTicketWithdrawn } from '@kgc/scripts/src/lib/email';
 import { ipCounterId } from '@kgc/scripts/src/lib/rate-limit';
 import { db as webDb } from '../../apps/web/src/lib/firestore';
 import * as dash from '../../apps/organizer/src/lib/auth';
@@ -321,24 +324,86 @@ describe('app sign-in code', () => {
     });
   }
 
-  // T459: a venue's whole wifi is one public IP.
-  it('lets one IP ask for 600 codes per 15 minutes, venue wifi, then refuses the 601st', async () => {
-    expect(IP_REQUEST_MAX).toBe(600);
-    const venue = '198.51.100.7';
-    await fillIp('requestOtp', venue, IP_REQUEST_MAX - 1);
-    expect(await requestOtp(db, 'number600@example.com', venue)).toEqual({ ok: true });
-    expect(await requestOtp(db, 'number601@example.com', venue)).toEqual({ ok: false, reason: 'resource-exhausted' });
+  // T478: one IP sending 600 code emails used up the 100-a-day Resend plan.
+  it('lets one IP ask for 10 codes per 15 minutes, then refuses the 11th', async () => {
+    expect(IP_REQUEST_MAX).toBe(10);
+    const ip = '198.51.100.7';
+    await fillIp('requestOtp', ip, IP_REQUEST_MAX - 1);
+    expect(await requestOtp(db, 'number10@example.com', ip)).toEqual({ ok: true });
+    expect(await requestOtp(db, 'number11@example.com', ip)).toEqual({ ok: false, reason: 'resource-exhausted' });
     // Nothing stored for the refused address, and another IP is unaffected.
     expect((await db.collection(COLLECTIONS.otpCodes).get()).docs.map((d) => d.data().email)).toEqual([
-      'number600@example.com',
+      'number10@example.com',
     ]);
     expect(await requestOtp(db, 'elsewhere@example.com', '198.51.100.8')).toEqual({ ok: true });
   });
 
-  it('an IP past the old cap of 120 is no longer refused', async () => {
-    const venue = '198.51.100.9';
-    await fillIp('requestOtp', venue, 120);
-    expect(await requestOtp(db, 'attendee121@example.com', venue)).toEqual({ ok: true });
+  it('a burst of distinct addresses from one IP sends at most 10 emails', async () => {
+    let ok = 0;
+    for (let i = 0; i < 30; i += 1) {
+      if ((await requestOtp(db, `burst${i}@example.com`, '198.51.100.20')).ok) ok += 1;
+    }
+    expect(ok).toBe(10);
+    expect(sent.filter((m) => m.to.startsWith('burst'))).toHaveLength(10);
+  });
+
+  it('SIGN_IN_CODE_IP_MAX raises the per-IP cap for a venue', async () => {
+    process.env.SIGN_IN_CODE_IP_MAX = '600';
+    try {
+      await fillIp('requestOtp', '198.51.100.9', 120);
+      expect(await requestOtp(db, 'attendee121@example.com', '198.51.100.9')).toEqual({ ok: true });
+    } finally {
+      delete process.env.SIGN_IN_CODE_IP_MAX;
+    }
+  });
+
+  async function fillGlobal(count: number) {
+    const now = new Date();
+    await db.collection(COLLECTIONS.rateLimits).doc(GLOBAL_CODE_COUNTER_ID).set({
+      kind: 'requestOtp-global',
+      count,
+      windowStart: now,
+      updatedAt: now,
+      expiresAt: new Date(now.getTime() + 24 * 60 * 60_000),
+    });
+  }
+
+  it('stops sending code emails at 40 a day across all IPs, with the usual answer, and logs it', async () => {
+    expect(SIGN_IN_CODE_DAILY_MAX).toBe(40);
+    await fillGlobal(SIGN_IN_CODE_DAILY_MAX - 1);
+    expect(await requestOtp(db, 'fortieth@example.com', '192.0.2.50')).toEqual({ ok: true });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await requestOtp(db, 'fortyfirst@example.com', '192.0.2.51')).toEqual({
+        ok: false,
+        reason: 'resource-exhausted',
+      });
+      expect(log.mock.calls.some((c) => String(c[0]).includes('daily cap'))).toBe(true);
+    } finally {
+      log.mockRestore();
+    }
+    expect(sent.map((m) => m.to)).toEqual(['fortieth@example.com']);
+    // The refusal used up nothing: neither the IP's nor the address's budget.
+    const ipDoc = await db.collection(COLLECTIONS.rateLimits).doc(ipCounterId('requestOtp', '192.0.2.51')).get();
+    expect(ipDoc.exists).toBe(false);
+  });
+
+  it('the daily code cap answers the same for a ticket holder and a stranger', async () => {
+    await fillGlobal(SIGN_IN_CODE_DAILY_MAX);
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const a = await requestOtp(db, 'holder@example.com', '192.0.2.60');
+      const b = await requestOtp(db, 'nobody-at-all@example.com', '192.0.2.61');
+      expect(a).toEqual(b);
+    } finally {
+      log.mockRestore();
+    }
+  });
+
+  it('never blocks a ticket email, even with the code cap used up', async () => {
+    await fillGlobal(SIGN_IN_CODE_DAILY_MAX + 100);
+    await sendTicketWithdrawn(db, { to: 'holder@example.com', name: 'Holder' });
+    expect(sent.map((m) => m.to)).toContain('holder@example.com');
   });
 
   it('still caps codes per address at five an hour, from any number of IPs', async () => {
@@ -375,8 +440,9 @@ describe('app sign-in code', () => {
       ...(await db.collection(COLLECTIONS.rateLimits).get()).docs,
       ...(await db.collection(COLLECTIONS.otpCodes).get()).docs,
     ];
-    // Per-address hour and day, the request IP, the verify IP, and the code.
-    expect(docs.length).toBe(5);
+    // Per-address hour and day, the request IP, the verify IP, the global
+    // daily code-email counter (T478), and the code.
+    expect(docs.length).toBe(6);
     for (const d of docs) {
       const at = d.get('expiresAt') as { toMillis(): number } | undefined;
       expect(at, d.ref.path).toBeDefined();

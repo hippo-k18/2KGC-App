@@ -78,14 +78,35 @@ export const RATE_LIMIT_MAX_REQUESTS = 5;
  */
 export const IP_RATE_LIMIT_WINDOW_MINUTES = 15;
 /**
- * 600 per 15 minutes, raised from 120 for KGC 2027 (T459). The venue wifi puts
- * the whole room behind one public IP, and 120 was about 480 sign-ins an hour
- * at the desk on day-one morning, which a 1,000-person registration line
- * passes. 600 is still a bound on one runaway script (2,400 mails an hour at
- * most, which Resend's own cap would stop first); the per-address caps below
- * are unchanged and remain the guard on any one inbox.
+ * Code REQUESTS per IP per 15 minutes: 10 by default since T478, down from
+ * 600 (T459). Each request is an email, and one IP sending 600 used up the
+ * 100-a-day Resend plan in two seconds, which also stops ticket receipts.
+ * Sign in with Google is now the first way in, so the code is the fallback and
+ * the venue-wifi argument for 600 is weaker. If a room behind one IP does trip
+ * it, raise `SIGN_IN_CODE_IP_MAX` on the server; do not remove the limit.
+ * Verifying (below) keeps 600: it sends nothing.
  */
-export const IP_REQUEST_MAX = 600;
+export const IP_REQUEST_MAX = 10;
+export function ipRequestMax(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.SIGN_IN_CODE_IP_MAX);
+  return Number.isInteger(n) && n > 0 ? n : IP_REQUEST_MAX;
+}
+
+/**
+ * Sign-in code EMAILS per day across everybody, 40 by default (T478). The
+ * Resend plan sends 100 a day and ticket confirmations share it; this leaves
+ * 60 for receipts whatever happens to the code endpoint. Only this function
+ * counts against it, so a receipt is never refused by it. When it is reached a
+ * request gets the same "too many" answer as any other limit, which says
+ * nothing about the address. Raise `SIGN_IN_CODE_DAILY_MAX` with the plan.
+ */
+export const SIGN_IN_CODE_DAILY_MAX = 40;
+export function signInCodeDailyMax(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.SIGN_IN_CODE_DAILY_MAX);
+  return Number.isInteger(n) && n > 0 ? n : SIGN_IN_CODE_DAILY_MAX;
+}
+/** The one document counting every code email, in `rateLimits`. */
+export const GLOBAL_CODE_COUNTER_ID = 'global_signInCodeEmails';
 /** Raised with the request cap: every sign-in in the room is also a verify. */
 export const IP_VERIFY_MAX = 600;
 
@@ -178,8 +199,12 @@ export async function requestSignInCode(
   const code = generateCode();
 
   let limited = false;
+  let globalCapHit = false;
 
   await db.runTransaction(async (tx) => {
+    limited = false;
+    globalCapHit = false;
+    const globalRef = db.collection(COLLECTIONS.rateLimits).doc(GLOBAL_CODE_COUNTER_ID);
     const rateLimitRef = db.collection(COLLECTIONS.rateLimits).doc(id);
     const ipRef = ip
       ? db.collection(COLLECTIONS.rateLimits).doc(ipCounterId('requestOtp', ip))
@@ -191,6 +216,7 @@ export async function requestSignInCode(
     const rateSnap = await tx.get(rateLimitRef);
     const ipSnap = ipRef ? await tx.get(ipRef) : undefined;
     const daySnap = await tx.get(dayRef);
+    const globalSnap = await tx.get(globalRef);
 
     const rateData = rateSnap.data() as RateLimitDoc | undefined;
     const windowMs = RATE_LIMIT_WINDOW_MINUTES * 60_000;
@@ -214,13 +240,14 @@ export async function requestSignInCode(
       return;
     }
 
+    let nextIpWindow: ReturnType<typeof tickWindow> = null;
     if (ipRef) {
-      const nextIpWindow = tickWindow(
+      nextIpWindow = tickWindow(
         ipSnap!.data() as WindowCounterDoc | undefined,
         'requestOtp-ip',
         now,
         IP_RATE_LIMIT_WINDOW_MINUTES * 60_000,
-        IP_REQUEST_MAX,
+        ipRequestMax(),
       );
       if (!nextIpWindow) {
         // Same reason tag as the per-email cap. A caller learns "too many",
@@ -229,8 +256,25 @@ export async function requestSignInCode(
         limited = true;
         return;
       }
-      tx.set(ipRef, nextIpWindow);
     }
+
+    // Last, so a request refused above does not use up the day's emails. No
+    // write is queued before this point: returning from a transaction commits
+    // whatever was queued.
+    const nextGlobal = tickWindow(
+      globalSnap.data() as WindowCounterDoc | undefined,
+      'requestOtp-global',
+      now,
+      24 * 60 * 60_000,
+      signInCodeDailyMax(),
+    );
+    if (!nextGlobal) {
+      limited = true;
+      globalCapHit = true;
+      return;
+    }
+    if (ipRef && nextIpWindow) tx.set(ipRef, nextIpWindow);
+    tx.set(globalRef, nextGlobal);
     tx.set(dayRef, nextDay);
 
     /*
@@ -259,6 +303,13 @@ export async function requestSignInCode(
     });
   });
 
+  if (globalCapHit) {
+    // Loud: every code request is being refused until the window rolls over.
+    console.error(
+      `[requestSignInCode] daily cap of ${signInCodeDailyMax()} sign-in code emails reached; ` +
+        'refusing code requests until the window resets. Ticket emails are not affected.',
+    );
+  }
   if (limited) return { ok: false, reason: 'resource-exhausted' };
 
   // Loud, because this is the one skip in the project that breaks a flow rather
