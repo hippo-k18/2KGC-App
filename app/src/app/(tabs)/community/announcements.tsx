@@ -124,9 +124,6 @@ export default function AnnouncementsScreen() {
             <EmptyState
               icon="megaphone"
               title="Not inputted yet"
-              message={
-                'Organizer notices about room changes, wifi and timings appear here.'
-              }
             />
           )
         }

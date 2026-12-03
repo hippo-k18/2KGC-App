@@ -99,16 +99,16 @@ export default function DeleteAccountScreen() {
               Kept
             </Text>
             <Text variant="paragraph" tone="body">
-              Your posts, replies, questions and messages stay so other people&apos;s conversations still make sense. They show as written by &ldquo;Deleted user&rdquo;.
+              Your posts, replies, questions and messages, shown as written by &ldquo;Deleted user&rdquo;.
             </Text>
-            <Text variant="paragraph" tone="body">Your ticket and payment record are kept. Your ticket still works at the door.</Text>
+            <Text variant="paragraph" tone="body">Your ticket and payment record. Your ticket still works at the door.</Text>
           </View>
 
           <Text
             variant="paragraph"
             tone="secondary"
             style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
-            You cannot undo this. If you buy a ticket again later with the same email, you get a new, empty account.
+            You cannot undo this.
           </Text>
 
           <View style={{ gap: Spacing.sm }}>

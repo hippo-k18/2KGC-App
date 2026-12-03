@@ -219,7 +219,6 @@ export default function MessagesScreen() {
  */
 function DeliveryNotice({ onDismiss }: { onDismiss: () => void }) {
   const colors = useTheme();
-  const { event } = useEventSettings();
 
   return (
     <View
@@ -240,11 +239,10 @@ function DeliveryNotice({ onDismiss }: { onDismiss: () => void }) {
       />
       <View style={{ flex: 1, gap: Spacing.xs }}>
         <Text variant="heading" style={{ color: colors.onBanner }}>
-          New messages only appear here, in the app.
+          No push notifications yet
         </Text>
         <Text variant="subhead" style={{ color: colors.onBanner }}>
-          {event.shortName} does not send push notifications yet, so check
-          Messages between sessions.
+          Check Messages between sessions.
         </Text>
         <Pressable
           onPress={onDismiss}
@@ -293,9 +291,6 @@ function MessagingOffNotice() {
       <View style={{ flex: 1, gap: Spacing.xs }}>
         <Text variant="heading" style={{ color: colors.onBanner }}>
           Messaging is off for this event.
-        </Text>
-        <Text variant="subhead" style={{ color: colors.onBanner }}>
-          You can still read what has already been sent.
         </Text>
       </View>
     </View>

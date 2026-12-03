@@ -63,7 +63,7 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
       setDraft('');
       // Say so plainly. A question that vanishes into moderation with no word
       // reads as a bug, and the attendee asks it again.
-      setNotice('Sent to the moderator. It appears here once approved.');
+      setNotice('Sent. It appears here once approved.');
     } else {
       setNotice('Could not send that. Check your connection.');
     }
@@ -144,7 +144,7 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
         <DataErrorBanner error={error} subject="the questions for this session" onRetry={retry} />
       ) : loading ? null : !questions?.length ? (
         <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: 4 }}>
-          No questions yet. Be the first.
+          No questions yet.
         </Text>
       ) : (
         <View

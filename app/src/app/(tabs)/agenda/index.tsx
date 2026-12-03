@@ -434,7 +434,7 @@ function SearchScope({
       <Pressable
         onPress={onClear}
         accessibilityRole="button"
-        accessibilityLabel="Clear the search and go back to the day you were on"
+        accessibilityLabel="Clear search"
         hitSlop={Spacing.sm}
         style={({ pressed }) => ({
           justifyContent: 'center',
@@ -672,17 +672,14 @@ function AgendaEmpty({
   // empty when they have in fact just typed something with no match.
   if (query) {
     const where = mine
-      ? 'in your agenda'
-      : `across all ${programmeDays} ${programmeDays === 1 ? 'day' : 'days'}`;
+      ? 'your agenda'
+      : `all ${programmeDays} ${programmeDays === 1 ? 'day' : 'days'}`;
     return (
       <EmptyState
         icon="magnifyingglass"
         title={`No sessions match “${query}”`}
         message={
-          `Searched session titles, locations and speaker names ${where}` +
-          (trackName
-            ? `, in the ${trackName} track. Clearing the track filter may find it.`
-            : '. Check the spelling, or try part of a name.')
+          `Searched ${where}.` + (trackName ? ' Try clearing the track filter.' : '')
         }
       />
     );
@@ -693,7 +690,7 @@ function AgendaEmpty({
       <EmptyState
         icon="calendar.badge.plus"
         title="Nothing in your agenda yet"
-        message="Add a session with its plus button and it appears here, on the day it runs."
+        message="Tap + on a session to add it."
       />
     );
   }
@@ -703,7 +700,7 @@ function AgendaEmpty({
       <EmptyState
         icon="slider.horizontal.3"
         title={`Nothing in ${trackName} today`}
-        message="That track has no sessions on this day. Try another day, or clear the track filter."
+        message="Try another day."
       />
     );
   }
@@ -712,7 +709,6 @@ function AgendaEmpty({
     <EmptyState
       icon="calendar"
       title="Not inputted yet"
-      message="No sessions have been entered for this event yet."
     />
   );
 }

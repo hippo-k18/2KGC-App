@@ -116,9 +116,7 @@ function SafetySheet({
       res.ok
         ? {
             title: 'Thanks for telling us',
-            body: canBlock
-              ? 'The organizers will look at it. You can also block this person from the same menu.'
-              : 'The organizers will look at it.',
+            body: 'The organizers will look at it.',
           }
         : {
             title: 'Not sent',
@@ -136,12 +134,12 @@ function SafetySheet({
     setOutcome(
       res.ok
         ? isBlocked
-          ? { title: `${who} is unblocked`, body: 'You will see their posts and messages again.' }
+          ? { title: `${who} is unblocked`, body: 'Their posts and messages show again.' }
           : {
               title: `${who} is blocked`,
-              body: "You won't see their posts, replies or messages, and neither of you can message the other. They aren't told. You can unblock them from their profile.",
+              body: "They aren't told. Unblock them from their profile.",
             }
-        : { title: 'That did not work', body: 'Check your connection and try again.' },
+        : { title: 'That did not work', body: 'Check your connection.' },
     );
     setStep('done');
   }
@@ -247,7 +245,7 @@ function SafetySheet({
               <TextInput
                 value={note}
                 onChangeText={setNote}
-                placeholder="Anything the organizers should know (optional)"
+                placeholder="Note (optional)"
                 placeholderTextColor={colors.textTertiary}
                 maxLength={REPORT_NOTE_MAX}
                 multiline
@@ -290,8 +288,8 @@ function SafetySheet({
               </Text>
               <Text variant="callout" tone="secondary">
                 {isBlocked
-                  ? 'Their posts, replies and messages will show again, and you can message each other.'
-                  : "Their posts, replies and messages will be hidden from you, and neither of you can message the other. They aren't told."}
+                  ? 'Their posts and messages will show again.'
+                  : "You won't see their posts or messages, and neither of you can message the other. They aren't told."}
               </Text>
               <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: Spacing.lg }}>
                 <Pressable onPress={onClose} accessibilityRole="button" style={{ minHeight: HIT_TARGET, justifyContent: 'center' }}>

@@ -53,14 +53,9 @@ const PILL_HEIGHT = 36;
  * becomes `event.description` and this constant goes away.
  */
 const EVENT_DESCRIPTION =
-  'Knowledge Graphs for AI in the Enterprise: exploring how knowledge graphs ' +
-  'unlock the potential of AI in real-world enterprise applications, driving ' +
-  'scalable systems and trusted outcomes.\n\n' +
-  'Five days at Cornell Tech on Roosevelt Island bring together the people ' +
-  'building enterprise knowledge graphs: practitioners, researchers, vendors ' +
-  'and the teams putting graphs into production behind retrieval, reasoning and ' +
-  'data governance. Expect workshops and case studies from the companies running ' +
-  'these systems.';
+  'Knowledge Graphs for AI in the Enterprise.\n\n' +
+  'Five days of workshops and talks from the people building enterprise ' +
+  'knowledge graphs and the teams running them in production.';
 
 const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
@@ -615,13 +610,13 @@ function formatEventDates(days: string[]): string {
     return `${MONTHS[first.m - 1]} ${first.d}, ${first.y}`;
   }
   if (first.y === last.y && first.m === last.m) {
-    return `${MONTHS[first.m - 1]} ${first.d} – ${last.d}, ${first.y}`;
+    return `${MONTHS[first.m - 1]} ${first.d} to ${last.d}, ${first.y}`;
   }
   if (first.y === last.y) {
-    return `${MONTHS[first.m - 1]} ${first.d} – ${MONTHS[last.m - 1]} ${last.d}, ${first.y}`;
+    return `${MONTHS[first.m - 1]} ${first.d} to ${MONTHS[last.m - 1]} ${last.d}, ${first.y}`;
   }
   return (
-    `${MONTHS[first.m - 1]} ${first.d}, ${first.y} – ` +
+    `${MONTHS[first.m - 1]} ${first.d}, ${first.y} to ` +
     `${MONTHS[last.m - 1]} ${last.d}, ${last.y}`
   );
 }

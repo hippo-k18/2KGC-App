@@ -238,7 +238,6 @@ export default function ThreadScreen() {
                 <EmptyState
                   icon="envelope"
                   title={`Say hello to ${name}`}
-                  message="Messages are private between the two of you."
                 />
               )
             }
@@ -322,12 +321,12 @@ export default function ThreadScreen() {
               }}>
               <Text variant="subhead" tone="secondary">
                 {otherDeleted
-                  ? 'This person deleted their account. You can still read this conversation.'
+                  ? 'This person deleted their account.'
                   : isBlocked
-                  ? `You blocked ${name || 'this person'}. Neither of you can send messages here. Unblock them from the menu above.`
+                  ? `You blocked ${name || 'this person'}. Unblock them from the menu above.`
                   : messagingEnabled
-                  ? 'The event is over. You can still read this conversation.'
-                  : 'Messaging is off for this event. You can still read this conversation.'}
+                  ? 'The event is over.'
+                  : 'Messaging is off for this event.'}
               </Text>
             </View>
           )}

@@ -196,7 +196,7 @@ export default function LoginScreen() {
       setCodeFor(address);
       setCode('');
       setStep('code');
-      setNotice(resend ? 'Another code has been requested. Use the most recent one.' : null);
+      setNotice(resend ? 'New code sent. Use the latest one.' : null);
     } finally {
       setBusy(false);
     }
@@ -266,7 +266,7 @@ export default function LoginScreen() {
           ? 'That email and password do not match an account.'
           : code.includes('network')
             ? 'Cannot reach the server. Check your connection.'
-            : 'Could not sign in. Please try again.',
+            : 'Could not sign in. Try again.',
       );
     } finally {
       setBusy(false);
@@ -363,9 +363,7 @@ export default function LoginScreen() {
                 <Text variant="paragraph" tone="secondary" style={{ lineHeight: 22 }}>
                   {/* "3 to 7 May 2027", as the design writes the range, not "3–7". */}
                   {event.datesLong.replace(/\s*[–-]\s*/, ' to ')}, {event.venue}.{' '}
-                  {google === 'off'
-                    ? `Use the email on your ticket and we'll send you a ${CODE_LENGTH}-digit code.`
-                    : 'If you have a ticket, use the same email address.'}
+                  Use the email on your ticket.
                 </Text>
               ) : null}
             </View>
@@ -386,8 +384,7 @@ export default function LoginScreen() {
               </Text>
               {/* Whether this address has a ticket is never confirmed here. */}
               <Text variant="callout" tone="secondary">
-                A code was requested for {codeFor}. Codes expire after {CODE_TTL_MINUTES} minutes. If
-                one does not arrive, send another.
+                Sent to {codeFor}. Code expires in {CODE_TTL_MINUTES} minutes.
               </Text>
             </View>
             <TextInput
@@ -448,7 +445,7 @@ export default function LoginScreen() {
               Test Google account
             </Text>
             <Text variant="callout" tone="secondary">
-              This test build has no Google sheet. Type the Google address to sign in as.
+              Type the Google address to sign in as.
             </Text>
             <TextInput
               value={email}

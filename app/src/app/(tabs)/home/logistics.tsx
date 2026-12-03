@@ -80,8 +80,7 @@ export default function LogisticsScreen() {
             icon="exclamationmark.triangle"
             title="No emergency plan published"
             message={
-              'The organizers have not marked this event’s emergency information as ready ' +
-              'to publish. In an emergency, follow the instructions of venue staff.'
+              'In an emergency, follow venue staff.'
             }
           />
         </Screen>
@@ -113,9 +112,6 @@ export default function LogisticsScreen() {
         <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
           <Text variant="title" accessibilityRole="header">
             Logistics
-          </Text>
-          <Text variant="subhead" tone="secondary">
-            Published by the organizers for KGC 2027.
           </Text>
         </View>
 

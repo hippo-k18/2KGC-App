@@ -83,10 +83,10 @@ const SEGMENT_FOR_PARAM: Record<string, number> = {
  * "not projected", never "no exhibitors booked".
  */
 const EMPTY = [
-  'No attendees have opted into the directory yet.',
-  'No speakers have been entered on the programme yet.',
-  'No sponsors have been entered for this event yet.',
-  'No exhibitor listings have been published yet.',
+  'No attendees in the directory yet.',
+  'No speakers yet.',
+  'No sponsors yet.',
+  'No exhibitor listings yet.',
 ] as const;
 
 /**
@@ -580,7 +580,7 @@ export default function PeopleScreen() {
                 title={search || interest ? 'No matches' : 'Not inputted yet'}
                 message={
                   search || interest
-                    ? 'Try a different name, company or category.'
+                    ? 'Try another search.'
                     : EMPTY[segment]
                 }
               />
@@ -718,7 +718,6 @@ function DirectoryRow({
               onPress={onSayHi}
               accessibilityRole="button"
               accessibilityLabel={sayHiName ? `Say hi to ${sayHiName}` : 'Say hi'}
-              accessibilityHint="Opens a message thread"
               hitSlop={{ top: slop, bottom: slop, left: 4, right: 4 }}
               style={({ pressed: down }) => ({
                 minHeight: SAY_HI_HEIGHT,

@@ -193,7 +193,7 @@ export default function PostScreen() {
         <EmptyState
           icon="person.slash"
           title="You blocked this person"
-          message="Their posts are hidden from you. You can unblock them from their profile."
+          message="Unblock them from their profile."
         />
       </>
     );
@@ -393,7 +393,7 @@ export default function PostScreen() {
                 variant="callout"
                 tone="secondary"
                 style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
-                {writesOpen ? 'No replies yet. Be the first.' : 'No replies.'}
+                {writesOpen ? 'No replies yet.' : 'No replies.'}
               </Text>
             ) : null}
 
@@ -516,7 +516,7 @@ export default function PostScreen() {
                 backgroundColor: colors.background,
               }}>
               <Text variant="subhead" tone="secondary">
-                The event is over. The board is still here to read.
+                The event is over.
               </Text>
             </View>
           )}

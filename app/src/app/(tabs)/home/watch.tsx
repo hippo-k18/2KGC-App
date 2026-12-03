@@ -84,11 +84,6 @@ export default function WatchScreen() {
           <Text variant="title" accessibilityRole="header">
             Watch
           </Text>
-          <Text variant="subhead" tone="secondary">
-            {anything
-              ? 'Sessions you can watch online. Open one to play it.'
-              : 'Sessions you can watch online.'}
-          </Text>
         </View>
 
         {anything ? null : (
@@ -97,26 +92,25 @@ export default function WatchScreen() {
           <EmptyState
             icon="video.fill"
             title="Nothing online yet"
-            message="When the organizers put a session online it appears here. Everything on the agenda is running in a room."
           />
         )}
 
         <WatchSection
           heading="Live now"
           rows={live}
-          empty={anything ? 'Nothing is streaming at the moment.' : ''}
+          empty={anything ? 'Nothing streaming now.' : ''}
           onOpen={open}
         />
         <WatchSection
           heading="Coming up"
           rows={upcoming}
-          empty={anything ? 'Nothing else is scheduled to stream.' : ''}
+          empty={anything ? 'Nothing scheduled.' : ''}
           onOpen={open}
         />
         <WatchSection
           heading="Recordings"
           rows={recordings}
-          empty={anything ? 'No recordings have been posted yet.' : ''}
+          empty={anything ? 'No recordings yet.' : ''}
           onOpen={open}
         />
       </Screen>

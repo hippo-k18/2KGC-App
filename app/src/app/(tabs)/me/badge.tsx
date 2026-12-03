@@ -107,7 +107,7 @@ export default function BadgeScreen() {
                 variant="callout"
                 tone="secondary"
                 style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
-                This address holds {badges.length} tickets. Each one has its own code.
+                You have {badges.length} tickets.
               </Text>
             ) : null}
 
@@ -115,16 +115,14 @@ export default function BadgeScreen() {
               <BadgeCard key={badge.registrationId} badge={badge} plate={plate} />
             ))}
 
-            <Text
-              variant="subhead"
-              tone="secondary"
-              style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
-              Works offline. Do not share a photo of this code.
-              {'\n\n'}
-              If the desk says you are already checked in and you are not, someone else used your
-              code. Tell the desk and they can issue a new one.
-              {brightness === 'unavailable' ? '\n\nTurn your screen brightness up before you scan.' : ''}
-            </Text>
+            {brightness === 'unavailable' ? (
+              <Text
+                variant="subhead"
+                tone="secondary"
+                style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+                Turn your screen brightness up.
+              </Text>
+            ) : null}
           </>
         )}
       </ScrollView>
@@ -175,7 +173,7 @@ function BadgeCard({ badge, plate }: { badge: Badge; plate: number }) {
             <QrCode
               value={badgePayload(badge)}
               size={plate}
-              accessibilityLabel={`Check-in QR code for ${badge.name}. Show this at the door.`}
+              accessibilityLabel={`Check-in QR code for ${badge.name}`}
             />
           </View>
         ) : (
@@ -222,8 +220,8 @@ function CheckInBanner({
         ink: colors.textSecondary,
         label: loading ? 'Checking…' : 'Check-in status unavailable',
         detail: loading
-          ? 'Checking with the registration desk.'
-          : 'This needs a connection. The QR above works either way.',
+          ? 'Checking with the desk.'
+          : 'Needs a connection. The QR code still works.',
       }
     : checkedInAt
       ? {
@@ -234,7 +232,7 @@ function CheckInBanner({
       : {
           ink: colors.text,
           label: 'Not checked in yet',
-          detail: 'Show the QR above at the registration desk.',
+          detail: 'Show this code at the desk.',
         };
 
   return (
@@ -270,7 +268,7 @@ function CancelledTicket({ status }: { status: string }) {
       }}>
       <Text variant="heading">No badge for this ticket</Text>
       <Text variant="callout" tone="secondary">
-        This registration is {status}, so there is no badge to scan. Ask at the registration desk.
+        This registration is {status}. Ask at the registration desk.
       </Text>
     </View>
   );
@@ -304,8 +302,7 @@ function BadgeUnavailable({ onRetry }: { onRetry: () => void }) {
       }}>
       <Text variant="heading">Could not load your badge</Text>
       <Text variant="callout" tone="secondary">
-        This device could not read your ticket. At the door, the registration desk can find you by
-        name or email address.
+        The registration desk can find you by name or email.
       </Text>
       <Button
         variant="secondary"
@@ -338,12 +335,8 @@ function NoTicket({ email }: { email: string | null }) {
       }}>
       <Text variant="heading">No ticket on this account</Text>
       <Text variant="callout" tone="secondary">
-        We could not find a registration for {email ?? 'this account'}. Tickets are matched by
-        email address. If you registered with a different one, sign in with that instead.
-      </Text>
-      <Text variant="subhead" tone="tertiary">
-        The registration desk can attach your ticket to this account using the email address you
-        bought it with.
+        No ticket matches {email ?? 'this email'}. Sign in with the email you bought it with, or
+        ask the registration desk.
       </Text>
     </View>
   );

@@ -250,7 +250,6 @@ export function ProfileButton({
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={`${name}, profile`}
-      accessibilityHint="Opens your profile"
       hitSlop={slop}
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
       <Avatar name={name} photoURL={photoURL} size={ROUND_BUTTON} self />

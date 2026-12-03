@@ -45,7 +45,7 @@ export function EventClosedScreen() {
           {event.name} has ended
         </Text>
         <Text variant="body" tone="secondary">
-          The app is closed now. Thank you for coming.
+          Thank you for coming.
         </Text>
         {/*
           The support address, where there is one. Somebody who needs a receipt
@@ -53,8 +53,8 @@ export function EventClosedScreen() {
         */}
         <Text variant="subhead" tone="secondary">
           {branding.supportEmail
-            ? `If you need anything, write to ${branding.supportEmail}.`
-            : 'If you need anything, contact the organizers.'}
+            ? `For help, write to ${branding.supportEmail}.`
+            : 'For help, contact the organizers.'}
         </Text>
       </View>
 
@@ -170,7 +170,7 @@ export function JoinCodeScreen({ uid }: { uid: string }) {
             Welcome to {event.shortName}
           </Text>
           <Text variant="callout" tone="secondary">
-            Enter the event code to join. The organizers give it out at the event.
+            Enter the event code from the organizers.
           </Text>
         </View>
 

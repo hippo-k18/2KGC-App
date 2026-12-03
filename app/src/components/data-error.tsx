@@ -81,10 +81,8 @@ function copyFor(error: unknown, subject: string): Copy {
       return {
         icon: 'lock',
         title: 'Your pass has not reached this device',
-        message:
-          `Could not load ${subject}. Try again, or sign out and sign in again. If it ` +
-          'still fails, see the registration desk.',
-        short: `Could not load ${subject}. Try again, or sign out and sign in again.`,
+        message: `Could not load ${subject}. If it keeps failing, see the registration desk.`,
+        short: `Could not load ${subject}.`,
         retryLabel: 'Try again',
         offerSignOut: true,
       };
@@ -101,8 +99,8 @@ function copyFor(error: unknown, subject: string): Copy {
       return {
         icon: 'wifi.slash',
         title: 'No connection',
-        message: `Could not load ${subject}. It will load once you are back online.`,
-        short: `Could not load ${subject}. It will load once you are back online.`,
+        message: `Could not load ${subject}.`,
+        short: `Could not load ${subject}.`,
         retryLabel: 'Try again',
         offerSignOut: false,
       };
@@ -110,8 +108,8 @@ function copyFor(error: unknown, subject: string): Copy {
       return {
         icon: 'exclamationmark.triangle',
         title: `Could not load ${subject}`,
-        message: 'Something is wrong on our side. Please tell the registration desk.',
-        short: 'Something is wrong on our side. Please tell the registration desk.',
+        message: 'Something is wrong on our side. Tell the registration desk.',
+        short: 'Something is wrong on our side. Tell the registration desk.',
         retryLabel: 'Try again',
         offerSignOut: false,
       };
@@ -119,8 +117,8 @@ function copyFor(error: unknown, subject: string): Copy {
       return {
         icon: 'exclamationmark.triangle',
         title: `Could not load ${subject}`,
-        message: 'Try again. If it keeps happening, tell the registration desk.',
-        short: 'Try again. If it keeps happening, tell the registration desk.',
+        message: 'If it keeps happening, tell the registration desk.',
+        short: 'If it keeps happening, tell the registration desk.',
         retryLabel: 'Try again',
         offerSignOut: false,
       };

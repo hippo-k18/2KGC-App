@@ -69,7 +69,7 @@ export default function EditProfileScreen() {
     if (!user) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('A name is required. It is what other attendees see.');
+      setError('Enter your name.');
       return;
     }
     setBusy(true);
@@ -157,9 +157,6 @@ export default function EditProfileScreen() {
           </Text>
           <View style={{ alignItems: 'center', gap: Spacing.sm }}>
             <Avatar name={name || 'You'} photoURL={profile?.photoURL} size={88} self />
-            <Text variant="caption" tone="tertiary">
-              Photo upload is not available yet.
-            </Text>
           </View>
 
           <Labelled label="Name">
@@ -206,7 +203,7 @@ export default function EditProfileScreen() {
               value={bio}
               onChangeText={setBio}
               style={[field, { minHeight: 110, textAlignVertical: 'top' }]}
-              placeholder="What you work on, what you want to talk about"
+              placeholder="What you work on"
               placeholderTextColor={colors.textTertiary}
               accessibilityLabel="About you"
               multiline
@@ -249,8 +246,8 @@ export default function EditProfileScreen() {
 
           <Text variant="caption" tone="tertiary">
             {profile?.visibleInDirectory
-              ? 'Your name, title, company and interests are visible to other attendees.'
-              : 'You are hidden from the directory, so only you can see this.'}
+              ? 'Other attendees can see this.'
+              : 'You are hidden from the directory.'}
           </Text>
         </ScrollView>
       </KeyboardAvoidingView>

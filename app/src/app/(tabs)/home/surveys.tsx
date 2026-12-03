@@ -82,10 +82,6 @@ export default function SurveysScreen() {
           <Text variant="title" accessibilityRole="header">
             Surveys
           </Text>
-          <Text variant="subhead" tone="secondary">
-            Feedback on a session, and the event survey. Your answers go to the
-            organizers; nobody else in the app can read them.
-          </Text>
         </View>
 
         {rows.length ? (
@@ -126,9 +122,6 @@ export default function SurveysScreen() {
           <EmptyState
             icon="square.and.pencil"
             title="Not inputted yet"
-            message={
-              'Feedback forms appear here once the organizers publish them.'
-            }
           />
         )}
 
@@ -142,7 +135,7 @@ export default function SurveysScreen() {
             variant="caption"
             tone="tertiary"
             style={{ paddingHorizontal: Layout.titleGutter, paddingTop: Spacing.sm }}>
-            Checking which of these you have already answered.
+            Checking your answers…
           </Text>
         ) : null}
       </Screen>

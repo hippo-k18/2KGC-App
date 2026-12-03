@@ -218,7 +218,6 @@ export default function MeScreen() {
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
           <ListRow
             title="Show me in the directory"
-            subtitle="Other attendees can find your profile"
             first
             last={!messagingEnabled}
             trailing={
@@ -243,7 +242,6 @@ export default function MeScreen() {
               // stops the dashboard's broadcasts; nothing stops another
               // attendee writing to you, because there is no rule on `threads`
               // that would.
-              subtitle="Does not block other attendees yet"
               last
               trailing={
                 <Switch
@@ -265,20 +263,14 @@ export default function MeScreen() {
               {error}
             </Text>
           ) : null}
-          <Text
-            variant="subhead"
-            tone="tertiary"
-            style={{ paddingHorizontal: Spacing.xs, paddingTop: Spacing.sm }}>
-            Turning off directory visibility removes your profile from the attendee list.
-            {messagingEnabled ? (
-              <>
-                {'\n\n'}Turning off direct messages stops messages from the organizers. Blocking
-                messages from other attendees is not available yet.
-              </>
-            ) : (
-              <>{'\n\n'}The organizers have turned messaging off for this event.</>
-            )}
-          </Text>
+          {messagingEnabled ? null : (
+            <Text
+              variant="subhead"
+              tone="tertiary"
+              style={{ paddingHorizontal: Spacing.xs, paddingTop: Spacing.sm }}>
+              Messaging is off for this event.
+            </Text>
+          )}
         </View>
 
         <SectionHeader>Account</SectionHeader>
@@ -379,7 +371,6 @@ function ProfileCard({
         onPress={onBadge}
         accessibilityRole="button"
         accessibilityLabel="Show my badge"
-        accessibilityHint="Opens your check-in QR code"
         style={({ pressed }) => ({
           flexDirection: 'row',
           alignItems: 'center',
@@ -406,7 +397,7 @@ function ProfileCard({
             Show my badge
           </Text>
           <Text variant="subhead" style={{ color: colors.heroMuted }}>
-            Scan at the registration desk to check in
+            Scan at check-in
           </Text>
         </View>
         <Icon name="chevron.right" size={14} color={colors.heroMuted} />

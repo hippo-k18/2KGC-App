@@ -235,14 +235,12 @@ function CalendarSheet({
           <View style={{ marginHorizontal: Layout.cardGutter }}>
             <ListRow
               title="Google Calendar"
-              subtitle="Opens a pre-filled event in your browser."
               trailing={<Chevron />}
               first
               onPress={() => open(links.google)}
             />
             <ListRow
               title="Outlook.com"
-              subtitle="Opens a pre-filled event in your browser."
               trailing={<Chevron />}
               onPress={() => open(links.outlook)}
             />
@@ -264,7 +262,7 @@ function CalendarSheet({
               reader's own zone — correct, and the moment somebody joining from
               London wonders whether the agenda lied to them. */}
           <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: Layout.titleGutter }}>
-            Times are local to the venue. Your calendar converts them to whatever zone you are in.
+            Your calendar shows times in your own time zone.
           </Text>
         </Pressable>
       </Pressable>
@@ -814,7 +812,6 @@ function ShareButton({ session, agendaPublic }: { session: Session; agendaPublic
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel="Share"
-      accessibilityHint="Opens the share sheet for this session"
       style={({ pressed }) => ({
         minWidth: HIT_TARGET,
         minHeight: HIT_TARGET,

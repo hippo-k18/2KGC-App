@@ -152,7 +152,7 @@ export async function post<T>(
  * reports "we've emailed you a code" when the request never landed is the
  * failure this repo has documented fourteen instances of.
  */
-const UNREACHABLE = 'Could not reach the sign-in service, so no code was sent. Try again in a moment.';
+const UNREACHABLE = 'Could not reach the sign-in service. No code was sent.';
 
 export async function requestSignInCode(email: string): Promise<OtpResult> {
   const address = email.trim().toLowerCase();
@@ -215,7 +215,7 @@ export async function signInWithCode(email: string, code: string): Promise<OtpRe
       // Wrong code, or a malformed one. The server does not say how many
       // guesses are left and neither does this: five is the cap, and counting
       // down out loud is a hint about a six-digit secret.
-      return { ok: false, message: 'That code is not right. Check the digits and try again.' };
+      return { ok: false, message: 'That code is not right.' };
     case 'no-code':
     case 'expired':
       // Both have the same fix, so they get the same sentence.
@@ -226,7 +226,7 @@ export async function signInWithCode(email: string, code: string): Promise<OtpRe
     case 'exhausted':
     case 'resource-exhausted':
       // Attempts exhausted, or the per-IP cap. One message, same reason as above.
-      return { ok: false, message: 'Too many attempts. Send a new code and try again shortly.' };
+      return { ok: false, message: 'Too many attempts. Send a new code.' };
     default:
       return { ok: false, message: 'Could not reach the sign-in service. You are not signed in.' };
   }

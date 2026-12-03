@@ -91,7 +91,7 @@ export default function SurveyScreen() {
             // Unpublishing is what removes a survey from the app — the rules
             // stop serving anything but `published` — so "withdrawn" is the
             // honest word rather than "deleted".
-            message="This survey is no longer open, or it has been withdrawn."
+            message="This survey is no longer open."
           />
         </Screen>
       </>
@@ -177,7 +177,7 @@ function SurveyForm({ survey }: { survey: Survey }) {
     // that is already recorded.
     setFailure(
       failureCode(result.error) === 'permission-denied'
-        ? 'This survey would not take a second set of answers. Yours are probably already recorded.'
+        ? 'You have already answered this survey.'
         : 'Could not send your answers. Try again.',
     );
   }
@@ -207,7 +207,7 @@ function SurveyForm({ survey }: { survey: Survey }) {
           }}>
           <Text variant="heading">Answered</Text>
           <Text variant="subhead" tone="secondary">
-            Your answers are below and cannot be changed.
+            Answers cannot be changed.
           </Text>
         </View>
       ) : !open ? (
@@ -222,7 +222,7 @@ function SurveyForm({ survey }: { survey: Survey }) {
           }}>
           <Text variant="heading">Closed</Text>
           <Text variant="subhead" tone="secondary">
-            This survey is no longer taking answers. The questions are below.
+            This survey is no longer taking answers.
           </Text>
         </View>
       ) : null}
@@ -259,9 +259,8 @@ function SurveyForm({ survey }: { survey: Survey }) {
             {missing.length
               ? `${missing.length} required question${missing.length === 1 ? '' : 's'} still to answer.`
               : answered === 0
-                ? 'Answer at least one question. You cannot change it afterwards.'
-                : `${answered} of ${questions.length} answered. You can send it as it is, ` +
-                  'and you cannot change it afterwards.'}
+                ? 'Answer at least one question.'
+                : `${answered} of ${questions.length} answered. Answers cannot be changed after sending.`}
           </Text>
         </>
       ) : null}
@@ -286,8 +285,7 @@ function SurveyForm({ survey }: { survey: Survey }) {
           accessibilityLiveRegion="polite"
           style={{ paddingHorizontal: TEXT_INSET }}>
           Could not check whether you have already answered this (
-          {failureCode(responseError) || 'unknown'}). If sending is refused, your
-          answers are probably already recorded.
+          {failureCode(responseError) || 'unknown'}).
         </Text>
       ) : null}
     </Screen>

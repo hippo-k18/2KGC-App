@@ -21,13 +21,13 @@ export async function deleteMyAccount(user: User): Promise<DeleteResult> {
       body: JSON.stringify({ uid: user.uid }),
     });
   } catch {
-    return { ok: false, message: 'Could not reach the server, so nothing was deleted. Check your connection and try again.' };
+    return { ok: false, message: 'Could not reach the server. Nothing was deleted.' };
   }
   if (res.ok) return { ok: true };
 
   const body = (await res.json().catch(() => ({}))) as { message?: unknown };
   return {
     ok: false,
-    message: typeof body.message === 'string' ? body.message : 'Your account could not be deleted. Try again in a moment.',
+    message: typeof body.message === 'string' ? body.message : 'Could not delete your account. Try again.',
   };
 }

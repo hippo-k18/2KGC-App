@@ -13,20 +13,14 @@ import { formatDayTab, formatTime, useSessions } from '@/lib/data/sessions';
 
 type Feature = 'qa' | 'polls';
 
-const COPY: Record<Feature, { title: string; blurb: string; empty: string }> = {
+const COPY: Record<Feature, { title: string; empty: string }> = {
   qa: {
     title: 'Session Q&A',
-    blurb:
-      'Questions are asked and upvoted inside the session they belong to. These are ' +
-      'the sessions running Q&A this week.',
-    empty: 'No session in the programme has Q&A switched on yet.',
+    empty: 'No sessions have Q&A yet.',
   },
   polls: {
     title: 'Polls',
-    blurb:
-      'Live polls run inside the session that opened them. These are the sessions ' +
-      'with polls switched on.',
-    empty: 'No session in the programme has polls switched on yet.',
+    empty: 'No sessions have polls yet.',
   },
 };
 
@@ -84,9 +78,6 @@ export default function SessionFeatureScreen() {
         <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
           <Text variant="title" accessibilityRole="header">
             {copy.title}
-          </Text>
-          <Text variant="subhead" tone="secondary">
-            {copy.blurb}
           </Text>
         </View>
 

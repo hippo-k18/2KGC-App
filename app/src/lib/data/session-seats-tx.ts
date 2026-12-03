@@ -123,7 +123,7 @@ function refs(db: Firestore, uid: string, sessionId: string) {
   };
 }
 
-const NO_TICKET = 'We could not find your ticket, so this session cannot be added yet.';
+const NO_TICKET = 'No ticket found for this account.';
 
 /** Adds a session to the schedule, taking a seat or a waitlist place if it needs one. */
 export async function joinSession(

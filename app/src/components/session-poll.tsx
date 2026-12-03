@@ -188,7 +188,6 @@ function Poll({
       {voteError ? (
         <Text variant="caption" tone="danger" accessibilityLiveRegion="polite">
           Could not check whether you have already voted ({failureCode(voteError) || 'unknown'}).
-          If your vote does not register, it is probably already recorded.
         </Text>
       ) : null}
 
@@ -197,11 +196,11 @@ function Poll({
           poll where nothing will ever count the ballots. */}
       {voted && counted === 'never-counted' ? (
         <Text variant="caption" tone="tertiary">
-          Your vote is recorded. Results are not available for this poll.
+          Vote recorded. This poll has no results.
         </Text>
       ) : voted && !tallied ? (
         <Text variant="caption" tone="tertiary">
-          Your vote is recorded. Results appear once the count catches up.
+          Vote recorded. Counting…
         </Text>
       ) : voted ? (
         <Text variant="caption" tone="tertiary">
@@ -209,7 +208,7 @@ function Poll({
         </Text>
       ) : poll.open ? (
         <Text variant="caption" tone="tertiary">
-          Results appear after you vote.
+          Vote to see results.
         </Text>
       ) : null}
     </View>

@@ -68,7 +68,7 @@ export default function ContentPageScreen() {
           <EmptyState
             icon="newspaper"
             title="Page not found"
-            message="The organizers may have taken this page down. Go back to Documents to see what is published."
+            message="It may have been taken down."
           />
         </Screen>
       </>

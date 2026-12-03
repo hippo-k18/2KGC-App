@@ -44,7 +44,7 @@ function ScheduleItem({
   const seat = useSessionSeat(session);
   const seatLine =
     seat.gated && seat.ready
-      ? (seat.ticketLine ?? seat.mySeatLine ?? 'No seat reserved. Open the session to reserve one.')
+      ? (seat.ticketLine ?? seat.mySeatLine ?? 'No seat reserved.')
       : null;
   const hasNotes = Boolean(seatLine) || clash;
   return (
@@ -228,7 +228,7 @@ export default function MyScheduleScreen() {
               <EmptyState
                 icon="star"
                 title="Nothing saved yet"
-                message="Add sessions from the agenda and they appear here, grouped by day."
+                message="Add sessions from the agenda."
               />
             )
           }

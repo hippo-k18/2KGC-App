@@ -92,11 +92,6 @@ export default function DocumentsScreen() {
           <Text variant="title" accessibilityRole="header">
             Documents
           </Text>
-          <Text variant="subhead" tone="secondary">
-            {pageRows.length
-              ? 'What the organizers have published. Handouts open in your browser.'
-              : 'Handouts the organizers have published. Each one opens in your browser.'}
-          </Text>
         </View>
 
         {/*
@@ -174,9 +169,6 @@ export default function DocumentsScreen() {
           <EmptyState
             icon="newspaper"
             title="Not inputted yet"
-            message={
-              'Handouts, slides and datasets appear here once the organizers publish them.'
-            }
           />
         ) : null}
       </Screen>

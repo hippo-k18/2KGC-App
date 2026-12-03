@@ -275,7 +275,6 @@ export default function CommunityScreen() {
                 onPress={() => setSorting(true)}
                 accessibilityRole="button"
                 accessibilityLabel={`Sort by ${sortLabel}`}
-                accessibilityHint="Opens the sort options"
                 hitSlop={SORT_SLOP}
                 style={({ pressed }) => ({
                   flexDirection: 'row',
@@ -339,10 +338,10 @@ export default function CommunityScreen() {
               title={search.trim() ? 'No matching topics' : 'Not inputted yet'}
               message={
                 search.trim()
-                  ? 'Try a different word from the topic title.'
+                  ? 'Try another word.'
                   : category
-                    ? 'No topics have been posted in this category yet.'
-                    : 'No topics yet. Start a meet-up, ask a question, or offer a ride from the tram.'
+                    ? 'No topics in this category.'
+                    : undefined
               }
             />
           )
@@ -375,7 +374,7 @@ export default function CommunityScreen() {
           if (!user) return 'Sign in again to post.';
           if (findBlockedWord(title) || findBlockedWord(body)) return WORD_FILTER_MESSAGE;
           const result = await createPost({ authorId: user.uid, category: cat, title, body });
-          if (!result.ok) return "That didn't post. Check your connection and try again.";
+          if (!result.ok) return 'Could not post. Check your connection.';
           setComposing(false);
           return null;
         }}

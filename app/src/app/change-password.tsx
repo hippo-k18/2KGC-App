@@ -110,7 +110,7 @@ export default function ChangePasswordScreen() {
     const auth = getFirebaseAuth();
     const me = auth.currentUser;
     if (!me || !me.email) {
-      setError('You are signed out. Sign in again and the app will ask once more.');
+      setError('You are signed out. Sign in again.');
       return;
     }
 
@@ -130,8 +130,7 @@ export default function ChangePasswordScreen() {
           // whose remedy is a field this screen is not showing.
           setBusy(false);
           setError(
-            'This sign-in has expired. Sign in again with a new code, and the app ' +
-              'will ask for your password once more.',
+            'This sign-in has expired. Sign in again with a new code.',
           );
           return;
         }
@@ -154,8 +153,7 @@ export default function ChangePasswordScreen() {
       } catch {
         setBusy(false);
         setError(
-          'Your password was changed. The app could not record that, so it may ask ' +
-            'you once more next time it opens.',
+          'Password changed. The app may ask for it again next time.',
         );
         return;
       }
@@ -169,7 +167,7 @@ export default function ChangePasswordScreen() {
       setBusy(false);
       setError(
         code === 'auth/wrong-password' || code === 'auth/invalid-credential'
-          ? 'That current password is not right. It is the one from your ticket email.'
+          ? 'Wrong temporary password. It is in your ticket email.'
           : code === 'auth/weak-password'
             ? `Pick something longer: at least ${MIN_LENGTH} characters.`
             : code === 'auth/too-many-requests'
@@ -202,8 +200,8 @@ export default function ChangePasswordScreen() {
           </Text>
           <Text variant="callout" tone="secondary">
             {settingFirst
-              ? 'Your account is confirmed. Pick a password so you can sign in without a code next time.'
-              : 'The six digits in your ticket email are temporary. Pick your own password before you go any further.'}
+              ? 'Set a password to sign in without a code.'
+              : 'Replace the temporary password from your ticket email.'}
           </Text>
         </View>
 
@@ -268,7 +266,7 @@ export default function ChangePasswordScreen() {
           </Text>
         ) : mismatch ? (
           <Text variant="subhead" tone="secondary" accessibilityLiveRegion="polite">
-            The two new passwords do not match.
+            Passwords do not match.
           </Text>
         ) : null}
 

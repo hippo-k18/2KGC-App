@@ -179,7 +179,7 @@ export default function PersonScreen() {
             variant="callout"
             tone="secondary"
             style={{ textAlign: 'center', paddingHorizontal: Layout.titleGutter, paddingTop: 16 }}>
-            You blocked {person.name}. Their posts and messages are hidden from you.
+            You blocked {person.name}.
           </Text>
         ) : null}
 
