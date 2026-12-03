@@ -10,9 +10,11 @@ import { themeWithBrand } from '@/lib/data/event-settings-core';
  * on the dashboard's App Branding laid over it in light mode. With none saved
  * this is `constants/theme.ts` unchanged.
  *
- * The app follows the system setting (T464). `app.json` sets
- * `userInterfaceStyle: "automatic"` so the status bar, keyboard, native tab bar
- * and system alerts follow it too.
+ * The scheme is light unless the attendee picks Dark or Automatic on Me
+ * (`lib/appearance.ts`, T480), which overrides the phone's setting app-wide
+ * through `Appearance.setColorScheme`. `app.json` keeps
+ * `userInterfaceStyle: "automatic"` so that override reaches the status bar,
+ * keyboard, native tab bar and system alerts too.
  *
  * The brand overlay is light-only: an organizer picks the colour against a
  * white page, and the same navy or green as a fill on a dark surface would put

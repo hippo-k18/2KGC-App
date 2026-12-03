@@ -115,14 +115,16 @@ export default function BadgeScreen() {
               <BadgeCard key={badge.registrationId} badge={badge} plate={plate} />
             ))}
 
-            {brightness === 'unavailable' ? (
-              <Text
-                variant="subhead"
-                tone="secondary"
-                style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
-                Turn your screen brightness up.
-              </Text>
-            ) : null}
+            <Text
+              variant="subhead"
+              tone="secondary"
+              style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+              Do not share a photo of this code.
+              {'\n\n'}
+              If the desk says you are already checked in and you are not, someone else used your
+              code. Tell the desk and they will issue a new one.
+              {brightness === 'unavailable' ? '\n\nTurn your screen brightness up.' : ''}
+            </Text>
           </>
         )}
       </ScrollView>
