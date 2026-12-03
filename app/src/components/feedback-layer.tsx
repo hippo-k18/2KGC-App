@@ -116,6 +116,17 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
   useEffect(() => clearTimer, []);
 
   /**
+   * Start fresh whenever the editor closes. The fingers that opened it lift
+   * over the modal, not over this view, so the hold would otherwise stay
+   * spent and the next three-finger hold would do nothing (gate T484).
+   */
+  useEffect(() => {
+    if (open) return;
+    clearTimer();
+    gesture.current = IDLE;
+  }, [open]);
+
+  /**
    * Three fingers down takes the touch away from whatever is under them.
    *
    * Listening alone was not enough: on Android a hold that landed on an
