@@ -14,6 +14,7 @@ import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
 import { BUTTON_HEIGHT, HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth/auth-provider';
 import { failureCode } from '@/lib/data/errors';
 import {
   answeredCount,
@@ -128,6 +129,7 @@ function SurveyForm({ survey }: { survey: Survey }) {
   const colors = useTheme();
   const { response, error: responseError } = useMySurveyResponse(survey.id);
   const submit = useSubmitSurveyResponse(survey);
+  const { isDemo } = useAuth();
 
   const [answers, setAnswers] = useState<Answers>({});
   const [busy, setBusy] = useState(false);
@@ -171,14 +173,15 @@ function SurveyForm({ survey }: { survey: Survey }) {
       setSubmitted(true);
       return;
     }
-    // `permission-denied` here has one likely cause and it is not a bug: the
-    // response document already exists and `update` is closed. Naming it beats
-    // "could not save", which sends somebody to the help desk over an answer
-    // that is already recorded.
+    // `permission-denied` usually means the response already exists and
+    // `update` is closed, but it is also what a survey closed mid-answer
+    // returns, so the line says "probably" rather than claiming it.
     setFailure(
-      failureCode(result.error) === 'permission-denied'
-        ? 'You have already answered this survey.'
-        : 'Could not send your answers. Try again.',
+      isDemo
+        ? "The demo account can't send survey answers."
+        : failureCode(result.error) === 'permission-denied'
+          ? 'Not sent. You may have answered this survey already.'
+          : 'Could not send your answers. Try again.',
     );
   }
 
@@ -240,7 +243,13 @@ function SurveyForm({ survey }: { survey: Survey }) {
         ))}
       </View>
 
-      {!done && open ? (
+      {!done && open && isDemo ? (
+        // The rules refuse every survey answer from the shared demo login, so
+        // say so up front rather than after a refused send (T483 finding 2).
+        <Text variant="subhead" tone="secondary" style={{ paddingHorizontal: TEXT_INSET }}>
+          The demo account can't send survey answers.
+        </Text>
+      ) : !done && open ? (
         <>
           <Button
             label={busy ? 'Sending…' : 'Send my answers'}
