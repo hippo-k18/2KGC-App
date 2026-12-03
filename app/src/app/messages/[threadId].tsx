@@ -62,7 +62,7 @@ export default function ThreadScreen() {
   // Android draws edge-to-edge and never resizes for the keyboard.
   const keyboard = useAndroidKeyboardInset();
   const insets = useSafeAreaInsets();
-  const { user } = useAuth();
+  const { user, isDemo } = useAuth();
   const { people, error: peopleError } = useDirectory();
   const { threads } = useThreads(user?.uid);
   const { messages, error, retry } = useMessages(threadId);
@@ -119,7 +119,8 @@ export default function ThreadScreen() {
   // write anyway, so a box that took the message would only lose it.
   const { blocked } = useBlocked();
   const isBlocked = Boolean(other && blocked.has(other));
-  const canSend = messagingEnabled && writesOpen && !isBlocked;
+  const canSend = messagingEnabled && writesOpen && !isBlocked && !isDemo;
+  const [sendError, setSendError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
 
   // Reading the conversation is what clears the badge. Nothing called
@@ -140,16 +141,23 @@ export default function ThreadScreen() {
       return;
     }
     setFilterError(null);
+    setSendError(null);
     // Cleared optimistically — the message appears in the list from the local
     // mutation — but put back if the send fails, because silently destroying
     // what someone typed is worse than the failure itself.
     setDraft('');
     try {
       const result = await sendMessage(user.uid, other, body);
-      if (!result.ok) restoreDraft(body);
+      if (!result.ok) failed(body);
     } catch {
-      restoreDraft(body);
+      failed(body);
     }
+  }
+
+  /** The rules or the network refused it: say so, and give the text back. */
+  function failed(body: string) {
+    setSendError('Message not sent. Try again.');
+    restoreDraft(body);
   }
 
   /** Only if nothing new has been typed in the meantime. */
@@ -248,13 +256,13 @@ export default function ThreadScreen() {
             `firestore.rules` refuses the send in both cases, so a box that
             accepted a message here would take somebody's words and lose them.
           */}
-          {canSend && !otherDeleted && filterError ? (
+          {canSend && !otherDeleted && (filterError || sendError) ? (
             <Text
               variant="subhead"
               tone="danger"
               accessibilityLiveRegion="polite"
               style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.sm }}>
-              {filterError}
+              {filterError ?? sendError}
             </Text>
           ) : null}
           {canSend && !otherDeleted ? (
@@ -322,6 +330,8 @@ export default function ThreadScreen() {
               <Text variant="subhead" tone="secondary">
                 {otherDeleted
                   ? 'This person deleted their account.'
+                  : isDemo
+                  ? "The demo account can't send messages."
                   : isBlocked
                   ? `You blocked ${name || 'this person'}. Unblock them from the menu above.`
                   : messagingEnabled

@@ -37,6 +37,12 @@ interface AuthState {
   profileError: Error | null;
   /** Refreshes the ID token and re-reads the profile. */
   retryProfile: () => void;
+  /**
+   * The shared demo login (`demo` claim). The rules refuse every write it could
+   * make that another person would see, so screens say so up front instead of
+   * failing on send.
+   */
+  isDemo: boolean;
   /** True until the first auth state resolves. Render nothing auth-dependent. */
   loading: boolean;
   /**
@@ -52,6 +58,7 @@ const AuthContext = createContext<AuthState>({
   profile: null,
   profileError: null,
   retryProfile: () => {},
+  isDemo: false,
   loading: true,
   configured: false,
 });
@@ -71,6 +78,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [configured]);
 
   const uid = auth.user?.uid;
+
+  // Claims live on the ID token, not the user object.
+  const [isDemo, setIsDemo] = useState(false);
+  useEffect(() => {
+    const user = auth.user;
+    if (!user) {
+      setIsDemo(false);
+      return;
+    }
+    let live = true;
+    user
+      .getIdTokenResult()
+      .then((token) => {
+        if (live) setIsDemo(token.claims.demo === true);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [auth.user]);
 
   // Live profile, so organizer edits and other devices show up immediately.
   // `useDocument` rather than a bare `onSnapshot` for its error callback: the
@@ -108,10 +135,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // defaults as though they were the attendee's own settings.
       profileError: profileError ?? createError,
       retryProfile: retry,
+      isDemo,
       loading: auth.loading,
       configured,
     }),
-    [auth.user, auth.loading, profile, profileError, createError, retry, configured],
+    [auth.user, auth.loading, profile, profileError, createError, retry, configured, isDemo],
   );
 
   return (
