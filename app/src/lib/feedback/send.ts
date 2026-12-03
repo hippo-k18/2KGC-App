@@ -2,7 +2,7 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { getIdTokenResult, type User } from 'firebase/auth';
 import { Timestamp, collection, doc, getDoc, serverTimestamp, writeBatch } from 'firebase/firestore';
-import { ref, uploadBytes } from 'firebase/storage';
+import { ref, uploadBytesResumable } from 'firebase/storage';
 import { Platform } from 'react-native';
 
 import {
@@ -11,9 +11,9 @@ import {
   buildFeedbackPayload,
   feedbackImagePath,
   feedbackLimitDecision,
-  type FeedbackLimitDecision,
 } from '@kgc/shared';
 
+import { withDeadline } from '@/lib/feedback/deadline';
 import { getDb, getFirebaseStorage } from '@/lib/firebase/client';
 
 /**
@@ -60,8 +60,15 @@ export class FeedbackCapped extends Error {
   }
 }
 
-/** The comment was saved but the screenshot did not upload. */
+/** The comment was saved but the screenshot did not upload (failed, timed out or cancelled). */
 export class FeedbackImageFailed extends Error {}
+
+/** The comment could not be saved in time: no answer from the server. */
+export class FeedbackOffline extends Error {}
+
+/** How long saving the comment may take, and then the upload, each at most. */
+export const SAVE_DEADLINE_MS = 30_000;
+export const UPLOAD_DEADLINE_MS = 60_000;
 
 async function readLimit(uid: string) {
   const snap = await getDoc(doc(getDb(), COLLECTIONS.feedbackLimits, uid));
@@ -71,65 +78,105 @@ async function readLimit(uid: string) {
   return { windowStart: d.windowStart, state: { lastAtMs: d.lastAt.toMillis(), windowStartMs: d.windowStart.toMillis(), count: d.count } };
 }
 
-function refused(decision: FeedbackLimitDecision): decision is Extract<FeedbackLimitDecision, { ok: false }> {
-  return !decision.ok;
+const isDenied = (e: unknown) => (e as { code?: string })?.code === 'permission-denied';
+
+/** A send in progress. `cancelUpload` stops the screenshot once the comment is saved. */
+export interface FeedbackSend {
+  done: Promise<string>;
+  cancelUpload: () => void;
 }
 
-export async function sendFeedback({
-  user,
-  png,
-  comment,
-  screen,
-}: {
-  user: User;
-  png: Blob;
-  comment: string;
-  screen: string;
-}): Promise<string> {
-  if (png.size > FEEDBACK_IMAGE_MAX_BYTES) throw new FeedbackTooLarge('Screenshot over 5 MB');
+/**
+ * Save the comment (one batch with `feedbackLimits`), call `onSaved`, then
+ * upload the screenshot under one 60 s deadline that cancels the upload task.
+ * One attempt only: a retry after a lost response would be refused by
+ * `resource == null` and report a screenshot that did arrive as missing.
+ *
+ * `done` always settles: with the id, or with `FeedbackCapped`,
+ * `FeedbackOffline`, `FeedbackTooLarge`, `FeedbackImageFailed` or another
+ * error. Nothing here waits on the SDK without a deadline of our own.
+ */
+export function sendFeedback(
+  { user, png, comment, screen }: { user: User; png: Blob; comment: string; screen: string },
+  onSaved: () => void,
+): FeedbackSend {
+  let cancel: (() => void) | null = null;
+  let cancelled = false;
 
-  const db = getDb();
-  const limit = await readLimit(user.uid);
-  const decision = feedbackLimitDecision(limit?.state ?? null, Date.now());
-  if (refused(decision)) throw new FeedbackCapped(decision.reason);
+  const done = (async () => {
+    if (png.size > FEEDBACK_IMAGE_MAX_BYTES) throw new FeedbackTooLarge('Screenshot over 5 MB');
+    const db = getDb();
 
-  const id = doc(collection(db, COLLECTIONS.feedback)).id;
-  const payload = buildFeedbackPayload({ id, uid: user.uid, comment, screen, ...deviceFacts() });
+    const id = await withDeadline(
+      (async () => {
+        const limit = await readLimit(user.uid);
+        // The daily cap is checked here so the attendee hears why. The 30 s
+        // gap is left to the rules, which use the server's clock: a phone
+        // clock running fast or slow would otherwise mislead in either
+        // direction. A refusal by the rules is reported as the gap below.
+        const decision = feedbackLimitDecision(limit?.state ?? null, Date.now());
+        if (!decision.ok && decision.reason === 'daily') throw new FeedbackCapped('daily');
+        const resetWindow = decision.ok ? decision.resetWindow : false;
+        const count = decision.ok ? decision.count : (limit?.state.count ?? 0) + 1;
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, COLLECTIONS.feedback, id), { ...payload, createdAt: serverTimestamp() });
-  batch.set(doc(db, COLLECTIONS.feedbackLimits, user.uid), {
-    lastAt: serverTimestamp(),
-    // The rules want the day's start sent back exactly as stored.
-    windowStart: decision.resetWindow || !limit ? serverTimestamp() : limit.windowStart,
-    count: decision.count,
-    lastId: id,
-  });
-  try {
-    await batch.commit();
-  } catch (e) {
-    // The phone's clock and the server's can disagree about the 30 s; ask
-    // again so a refusal by the cap reads as one.
-    const again = await readLimit(user.uid).catch(() => null);
-    const now = feedbackLimitDecision(again?.state ?? null, Date.now());
-    if (refused(now)) throw new FeedbackCapped(now.reason);
-    throw e;
-  }
+        const newId = doc(collection(db, COLLECTIONS.feedback)).id;
+        const payload = buildFeedbackPayload({ id: newId, uid: user.uid, comment, screen, ...deviceFacts() });
+        const batch = writeBatch(db);
+        batch.set(doc(db, COLLECTIONS.feedback, newId), { ...payload, createdAt: serverTimestamp() });
+        batch.set(doc(db, COLLECTIONS.feedbackLimits, user.uid), {
+          lastAt: serverTimestamp(),
+          // The rules want the day's start sent back exactly as stored.
+          windowStart: resetWindow || !limit ? serverTimestamp() : limit.windowStart,
+          count,
+          lastId: newId,
+        });
+        try {
+          await batch.commit();
+        } catch (e) {
+          if (!isDenied(e)) throw e;
+          const again = await readLimit(user.uid).catch(() => null);
+          const now = feedbackLimitDecision(again?.state ?? null, Date.now());
+          throw new FeedbackCapped(!now.ok && now.reason === 'daily' ? 'daily' : 'wait');
+        }
+        return newId;
+      })(),
+      SAVE_DEADLINE_MS,
+      () => new FeedbackOffline('No answer saving the comment'),
+    );
 
-  const storage = getFirebaseStorage();
-  // The SDK keeps retrying an upload for 10 minutes by default, all of it
-  // behind a spinner. A minute is plenty on venue wifi; after that the
-  // attendee hears the comment went in without the picture.
-  storage.maxUploadRetryTime = 60_000;
-  const imageRef = ref(storage, feedbackImagePath(user.uid, id));
-  try {
-    await uploadBytes(imageRef, png, { contentType: 'image/png' });
-  } catch {
+    onSaved();
+    if (cancelled) throw new FeedbackImageFailed('cancelled');
+
+    const task = uploadBytesResumable(ref(getFirebaseStorage(), feedbackImagePath(user.uid, id)), png, {
+      contentType: 'image/png',
+    });
+    const upload = new Promise<void>((resolve, reject) => {
+      cancel = () => {
+        cancelled = true;
+        task.cancel();
+        reject(new FeedbackImageFailed('cancelled'));
+      };
+      task.then(
+        () => resolve(),
+        (e: Error) => reject(new FeedbackImageFailed(e.message)),
+      );
+    });
     try {
-      await uploadBytes(imageRef, png, { contentType: 'image/png' });
-    } catch (e) {
-      throw new FeedbackImageFailed((e as Error).message);
+      await withDeadline(upload, UPLOAD_DEADLINE_MS, () => {
+        task.cancel();
+        return new FeedbackImageFailed('timed out');
+      });
+    } finally {
+      cancel = null;
     }
-  }
-  return id;
+    return id;
+  })();
+
+  return {
+    done,
+    cancelUpload: () => {
+      cancelled = true;
+      cancel?.();
+    },
+  };
 }

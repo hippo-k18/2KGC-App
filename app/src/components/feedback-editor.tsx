@@ -66,11 +66,14 @@ export interface Shot {
 export function FeedbackEditor({
   shot,
   busy,
+  canCancel = true,
   onCancel,
   onSend,
 }: {
   shot: Shot;
   busy: boolean;
+  /** False while the comment is being saved; true again once it is in. */
+  canCancel?: boolean;
   onCancel: () => void;
   /** Called with the marked-up PNG, or null when it could not be captured, and the comment. */
   onSend: (png: Blob | null, comment: string) => void;
@@ -187,7 +190,7 @@ export function FeedbackEditor({
               borderBottomColor: colors.hairline,
             },
           ]}>
-          <BarButton label="Cancel" onPress={onCancel} disabled={working} />
+          <BarButton label="Cancel" onPress={onCancel} disabled={capturing || (busy && !canCancel)} />
           <Text variant="heading" accessibilityRole="header">
             Feedback
           </Text>

@@ -15,7 +15,15 @@ import {
   type GestureState,
   type TouchPoint,
 } from '@/lib/feedback/gesture-core';
-import { FeedbackCapped, FeedbackImageFailed, FeedbackTooLarge, isDemoAccount, sendFeedback } from '@/lib/feedback/send';
+import {
+  FeedbackCapped,
+  FeedbackImageFailed,
+  FeedbackOffline,
+  FeedbackTooLarge,
+  isDemoAccount,
+  sendFeedback,
+  type FeedbackSend,
+} from '@/lib/feedback/send';
 
 /**
  * In-app feedback (T481): hold three fingers on any screen for a moment and
@@ -49,7 +57,15 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const opening = useRef(false);
   const [open, setOpen] = useState<{ shot: Shot; screen: string } | null>(null);
-  const [sending, setSending] = useState(false);
+  /**
+   * Where a send is: saving the comment (Cancel off, at most 30 s), uploading
+   * the screenshot (Cancel stops the upload; the comment is in), or idle.
+   * Every way out of a send comes back to idle, and closing the editor does
+   * too, so a new editor never opens with an old spinner (gate T485).
+   */
+  const [phase, setPhase] = useState<'idle' | 'saving' | 'uploading'>('idle');
+  const current = useRef<{ token: number; send: FeedbackSend } | null>(null);
+  const tokens = useRef(0);
 
   // Read at the moment of the hold, not when the callback was made.
   const latest = useRef({ user, pathname, open: Boolean(open) });
@@ -154,18 +170,26 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
   const send = useCallback(
     async (png: Blob | null, comment: string) => {
       const u = latest.current.user;
-      if (!open || !u) return;
+      if (!open || !u || current.current) return;
       if (!png) {
         Alert.alert('Not sent', "Couldn't save the screenshot. Try again.");
         return;
       }
-      setSending(true);
+      const token = ++tokens.current;
+      const mine = () => current.current?.token === token;
+      setPhase('saving');
+      const job = sendFeedback({ user: u, png, comment, screen: open.screen }, () => {
+        if (mine()) setPhase('uploading');
+      });
+      current.current = { token, send: job };
       try {
-        await sendFeedback({ user: u, png, comment, screen: open.screen });
+        await job.done;
+        if (!mine()) return;
         setOpen(null);
         Alert.alert('Feedback sent', 'Thanks. The team will read it.');
       } catch (e) {
         console.warn('[feedback] send failed:', (e as Error).message);
+        if (!mine()) return;
         if (e instanceof FeedbackImageFailed) {
           // The comment is in; only the picture is missing. Nothing to resend.
           setOpen(null);
@@ -182,15 +206,39 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
             'Not sent',
             e instanceof FeedbackTooLarge
               ? 'The screenshot is too large to send.'
-              : "Couldn't send your feedback. Check your connection and try again.",
+              : e instanceof FeedbackOffline
+                ? "Couldn't reach the server. Check your connection and try again."
+                : "Couldn't send your feedback. Check your connection and try again.",
           );
         }
       } finally {
-        setSending(false);
+        if (mine()) {
+          current.current = null;
+          setPhase('idle');
+        }
       }
     },
     [open],
   );
+
+  /** Cancel: close, or while the screenshot uploads, stop it (the comment is already in). */
+  const cancel = useCallback(() => {
+    if (phase === 'saving') return;
+    if (phase === 'uploading') {
+      current.current?.send.cancelUpload();
+      return;
+    }
+    setOpen(null);
+  }, [phase]);
+
+  // Closing the editor, or this view going away, ends whatever send is left.
+  useEffect(() => {
+    if (open) return;
+    current.current?.send.cancelUpload();
+    current.current = null;
+    setPhase('idle');
+  }, [open]);
+  useEffect(() => () => current.current?.send.cancelUpload(), []);
 
   return (
     <View
@@ -206,7 +254,13 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
       onResponderTerminationRequest={() => true}>
       {children}
       {open ? (
-        <FeedbackEditor shot={open.shot} busy={sending} onCancel={() => setOpen(null)} onSend={send} />
+        <FeedbackEditor
+          shot={open.shot}
+          busy={phase !== 'idle'}
+          canCancel={phase !== 'saving'}
+          onCancel={cancel}
+          onSend={send}
+        />
       ) : null}
     </View>
   );
