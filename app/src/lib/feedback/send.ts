@@ -116,7 +116,12 @@ export async function sendFeedback({
     throw e;
   }
 
-  const imageRef = ref(getFirebaseStorage(), feedbackImagePath(user.uid, id));
+  const storage = getFirebaseStorage();
+  // The SDK keeps retrying an upload for 10 minutes by default, all of it
+  // behind a spinner. A minute is plenty on venue wifi; after that the
+  // attendee hears the comment went in without the picture.
+  storage.maxUploadRetryTime = 60_000;
+  const imageRef = ref(storage, feedbackImagePath(user.uid, id));
   try {
     await uploadBytes(imageRef, png, { contentType: 'image/png' });
   } catch {
