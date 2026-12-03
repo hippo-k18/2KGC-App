@@ -48,5 +48,10 @@ export function themeWithBrand(colors: ThemeColors, brand: BrandPalette | null):
     heroCard: brand.brand,
     heroBorder: brand.brand,
     onHeroButton: brand.brandText,
+    // The selected filter chip and the soft icon tiles follow the brand too,
+    // or a saved green sits next to a KGC-blue "All tracks" (T483 finding 1).
+    chipSelected: brand.brand,
+    onChipSelected: brand.onBrand,
+    accentTint: brand.brandSoft,
   };
 }

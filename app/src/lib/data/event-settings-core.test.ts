@@ -56,6 +56,9 @@ describe('themeWithBrand', () => {
     expect(out.accentSoft).not.toBe(colors.accentSoft);
     expect(out.text).toBe(colors.text);
     expect(out.danger).toBe(colors.danger);
+    // A selected chip in KGC blue next to a green brand clashed (T483).
+    expect(out.chipSelected).toBe('#0A7F5A');
+    expect(out.onChipSelected).toBe(out.onAccent);
   });
 
   it('keeps links readable when the brand colour is pale', () => {
