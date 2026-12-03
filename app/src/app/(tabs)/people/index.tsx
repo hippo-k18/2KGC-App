@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Platform, Pressable, ScrollView, View } from 'react-native';
+import { FlatList, Pressable, ScrollView, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -114,33 +114,9 @@ const ROW_AVATAR = 44;
 /** The Say hi pill. `hitSlop` takes it to HIT_TARGET. */
 const SAY_HI_HEIGHT = 32;
 /**
- * Drawn width of the A–Z rail.
- *
- * `Spacing.md`, which is also the row's right gutter — so the rail sits exactly
- * in the margin the rows already leave and never draws on top of their content.
- * It was 24, which put the strip 8pt over the "Say Hi" control as soon as the
- * rows stopped insetting themselves out of its way. iOS's own section index is
- * 15–20pt, so this is the platform's own figure rather than a value chosen to
- * make the arithmetic work.
- *
- * The *touch* target is unchanged at 44pt — `AlphabetRail` makes up the
- * difference with `hitSlop`, which is the whole point of drawing it small.
- */
-const RAIL_WIDTH = Spacing.md;
-/** Point size of a rail letter, held fixed — see `AlphabetRail`. */
-const RAIL_LETTER = 11;
-/** Minimum drawn height of one rail letter. The rail distributes the rest. */
-const RAIL_LETTER_HEIGHT = 13;
-
-/**
- * One item in the flattened directory list.
- *
- * A `SectionList` would express the A–Z sections more directly, but the index
- * rail has to turn a letter into a scroll position, and `scrollToLocation` on a
- * `SectionList` needs `getItemLayout` to be correct for *every* row — which it
- * cannot be, because these rows are text that grows with Dynamic Type. Flat
- * indices plus `scrollToIndex` with an `onScrollToIndexFailed` fallback works
- * whatever the rows actually measure.
+ * One item in the flattened directory list. `index` rows are the sponsor tier
+ * bands and the attendee count line; the attendee list itself has no A to Z
+ * bands or rail since T480 (the owner found the rail laid out badly).
  */
 type Row =
   | { kind: 'index'; key: string; letter: string }
@@ -158,7 +134,7 @@ type Row =
  *
  * The layout is Whova's Attendees screen: blue header with the search field in
  * it, a "Browse attendees by" chip row, a count heading, then rows of avatar,
- * name, affiliation and category tags with an A–Z rail down the right edge.
+ * name, affiliation and category tags. No A to Z rail (removed in T480).
  *
  * ## What is deliberately not here
  *
@@ -283,18 +259,17 @@ export default function PeopleScreen() {
   }, [exhibitors, search]);
 
   /**
-   * The flat list, plus where each letter's section starts.
+   * The flat list.
    *
-   * Only the attendee segment is sectioned. Speakers are few enough to scroll,
-   * sponsors are ordered by tier — a commercial commitment that an alphabetical
-   * rail would quietly reorder — and exhibitors are ordered by booth number,
+   * Attendees are sorted by name (`useDirectory`) under one count line.
+   * Speakers are few enough to scroll, sponsors are ordered by tier, and
+   * exhibitors are ordered by booth number,
    * which is the order somebody walking the hall is already in.
    */
-  const { rows, letterIndex } = useMemo(() => {
+  const { rows } = useMemo(() => {
     if (segment === 1) {
       return {
         rows: visibleSpeakers.map<Row>((s) => ({ kind: 'speaker', key: s.id, speaker: s })),
-        letterIndex: new Map<string, number>(),
       };
     }
     if (segment === 2) {
@@ -305,42 +280,25 @@ export default function PeopleScreen() {
         out.push({ kind: 'index', key: `tier-${g.tier.id}`, letter: g.tier.name });
         for (const s of g.sponsors) out.push({ kind: 'sponsor', key: s.id, sponsor: s });
       }
-      return { rows: out, letterIndex: new Map<string, number>() };
+      return { rows: out };
     }
     if (segment === 3) {
       return {
         rows: visibleExhibitors.map<Row>((e) => ({ kind: 'exhibitor', key: e.id, exhibitor: e })),
-        letterIndex: new Map<string, number>(),
       };
     }
 
-    const out: Row[] = [];
-    const index = new Map<string, number>();
-    let current = '';
-    for (const person of visiblePeople) {
-      const letter = initialLetter(person.name);
-      if (letter !== current) {
-        current = letter;
-        index.set(letter, out.length);
-        out.push({ kind: 'index', key: `index-${letter}`, letter });
-      }
-      out.push({ kind: 'attendee', key: person.id, person });
-    }
-    return { rows: out, letterIndex: index };
-  }, [segment, visiblePeople, visibleSpeakers, visibleSponsors, visibleExhibitors, tiers]);
-
-  const count = rows.filter((r) => r.kind !== 'index').length;
-
-  const noun = SEGMENTS[segment].toLowerCase();
-  const heading = `${count} ${count === 1 ? noun.replace(/s$/, '') : noun}${interest ? ` in ${interest}` : ''}`;
-
-  const railVisible = segment === 0 && letterIndex.size > 1;
-
-  const jumpTo = (letter: string) => {
-    const index = letterIndex.get(letter);
-    if (index === undefined) return;
-    listRef.current?.scrollToIndex({ index, animated: true, viewPosition: 0 });
-  };
+    // Sorted by name, under one count line, as one card.
+    if (!visiblePeople.length) return { rows: [] as Row[] };
+    const n = visiblePeople.length;
+    const label = `${n} ${n === 1 ? 'attendee' : 'attendees'}${interest ? ` in ${interest}` : ''}`;
+    return {
+      rows: [
+        { kind: 'index', key: 'count', letter: label } as Row,
+        ...visiblePeople.map<Row>((person) => ({ kind: 'attendee', key: person.id, person })),
+      ],
+    };
+  }, [segment, visiblePeople, visibleSpeakers, visibleSponsors, visibleExhibitors, tiers, interest]);
 
   /**
    * Changing what the list *is* has to return it to the top. Without this,
@@ -432,20 +390,6 @@ export default function PeopleScreen() {
           // `flexGrow`, so searching for nonsense centres "No matches" in the
           // list rather than leaving 286pt of void under it.
           contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
-          // Without `getItemLayout` — which text that grows with Dynamic Type
-          // makes impossible to state honestly — a jump past the render window
-          // fails. Land on the estimate, then take the exact index once the rows
-          // there have mounted.
-          onScrollToIndexFailed={(info) => {
-            listRef.current?.scrollToOffset({
-              offset: info.averageItemLength * info.index,
-              animated: false,
-            });
-            setTimeout(
-              () => listRef.current?.scrollToIndex({ index: info.index, animated: false }),
-              60,
-            );
-          }}
           renderItem={({ item, index }) => {
             if (item.kind === 'index') return <IndexHeader letter={item.letter} />;
 
@@ -590,7 +534,6 @@ export default function PeopleScreen() {
           keyboardDismissMode="on-drag"
         />
 
-        {railVisible ? <AlphabetRail letters={[...letterIndex.keys()]} onJump={jumpTo} /> : null}
       </View>
     </View>
   );
@@ -686,7 +629,7 @@ function DirectoryRow({
     alignItems: 'center',
     gap: 12,
     paddingLeft: 16,
-    paddingVertical: 12,
+    paddingVertical: 10,
   } as const;
 
   return (
@@ -750,7 +693,7 @@ function DirectoryRow({
 }
 
 /**
- * A letter (attendees) or tier (sponsors) above its card: 13pt semibold,
+ * The attendee count or a sponsor tier above its card: 13pt semibold,
  * secondary, on the page background.
  */
 function IndexHeader({ letter }: { letter: string }) {
@@ -768,97 +711,4 @@ function IndexHeader({ letter }: { letter: string }) {
       </Text>
     </View>
   );
-}
-
-/**
- * The A–Z index down the right edge.
- *
- * ## It is a real control, not decoration
- *
- * The obvious way to build this is a column of tiny `Text`s, which is what makes
- * every implementation of it unusable with a screen reader: 26 unlabelled
- * single characters between the search field and the list. Each letter here is a
- * button labelled "Jump to A", the rail itself is a `tablist`-free plain group
- * with its own label, and the letters are only those the visible list actually
- * contains — jumping to a letter nobody's surname starts with is a dead control,
- * and a dead control is worse than a missing one.
- *
- * ## Targets
- *
- * A letter is drawn at 13pt tall, because 26 of them at 44 would be 1,144pt on a
- * 852pt screen. The rail stretches to the list's full height and distributes the
- * letters through it, so with the ~15 letters a real directory produces each one
- * gets 40–50pt of vertical space; `hitSlop` extends every letter 20pt to the
- * left, which puts the horizontal target at exactly 44 even though the drawn
- * strip is 24 wide. It used to add another `RAIL_WIDTH` on the right as well,
- * which reached past the screen edge and did nothing except make the target 68
- * wide — 24pt of it lying over the rows' own "Say Hi" control, now that the rows
- * no longer inset themselves out of the rail's way. Vertical slop is zero:
- * adjacent letters share an edge, and overlapping targets in a list of 26 would
- * mean the letter you land on is not the letter you pressed.
- *
- * ## The one place text does not scale
- *
- * `allowFontScaling={false}`, for the same reason `Avatar` does it: the rail is
- * a fixed-height column that cannot grow, and at the largest accessibility sizes
- * 26 letters at 25pt would be twice the height of the phone. Nothing is lost —
- * the rail is an accelerator for a list that is fully navigable without it, and
- * the list's own text scales normally.
- */
-function AlphabetRail({ letters, onJump }: { letters: string[]; onJump: (letter: string) => void }) {
-  const colors = useTheme();
-
-  return (
-    <View
-      pointerEvents="box-none"
-      accessible={false}
-      accessibilityLabel="Alphabet index"
-      style={{
-        position: 'absolute',
-        top: Spacing.sm,
-        bottom: Spacing.sm,
-        right: 0,
-        width: RAIL_WIDTH,
-        alignItems: 'center',
-      }}>
-      {letters.map((letter) => (
-        <Pressable
-          key={letter}
-          onPress={() => onJump(letter)}
-          accessibilityRole="button"
-          accessibilityLabel={`Jump to ${letter === '#' ? 'other' : letter}`}
-          hitSlop={{ left: HIT_TARGET - RAIL_WIDTH }}
-          style={({ pressed }) => ({
-            // `border-box` on web, so the width has to grow with `webSlop`'s padding.
-            width: Platform.OS === 'web' ? HIT_TARGET : RAIL_WIDTH,
-            ...webSlop({}, { left: HIT_TARGET - RAIL_WIDTH }),
-            /*
-             * The letters share edges rather than being spread with
-             * `space-evenly`, which is what the paragraph above always claimed
-             * and what the rail never did: with 20 letters over 430pt each got
-             * 21pt of space and 13pt of target, and the 8pt between them
-             * pressed nothing at all. `flex: 1` hands each letter its share of
-             * the rail, so the target is the strip.
-             */
-            flex: 1,
-            minHeight: RAIL_LETTER_HEIGHT,
-            alignItems: 'center',
-            justifyContent: 'center',
-            opacity: pressed ? 0.4 : 1,
-          })}>
-          <Text
-            allowFontScaling={false}
-            style={{ fontSize: RAIL_LETTER, lineHeight: RAIL_LETTER + 2, fontWeight: '600', color: colors.tint }}>
-            {letter}
-          </Text>
-        </Pressable>
-      ))}
-    </View>
-  );
-}
-
-/** First letter of a name, with everything non-alphabetic collected under "#". */
-function initialLetter(name: string): string {
-  const first = name.trim()[0]?.toUpperCase() ?? '#';
-  return first >= 'A' && first <= 'Z' ? first : '#';
 }
