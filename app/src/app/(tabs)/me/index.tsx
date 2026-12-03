@@ -11,6 +11,7 @@ import { Avatar } from '@/components/avatar';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { ICON_TILE, IconTile, ListRow, SectionHeader } from '@/components/list-row';
 import { Icon } from '@/components/icon';
+import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
@@ -25,6 +26,10 @@ import { totalUnread, useThreads } from '@/lib/data/messages';
 import { useBlocked } from '@/lib/data/safety';
 import { getDb } from '@/lib/firebase/client';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
+import { setAppearance, useAppearance, type AppearanceChoice } from '@/lib/appearance';
+
+const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
+const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
 
 /**
  * Me — profile, the things you need in a hurry, and privacy.
@@ -47,6 +52,7 @@ export default function MeScreen() {
   const { messagingEnabled } = useAppAccess();
   // The category an organizer gave this attendee. It lives on their registration.
   const { badge } = useBadge();
+  const appearance = useAppearance();
 
   const failure = combineFailures([
     { error: profileError, subject: 'your profile', retry: retryProfile },
@@ -242,6 +248,7 @@ export default function MeScreen() {
               // stops the dashboard's broadcasts; nothing stops another
               // attendee writing to you, because there is no rule on `threads`
               // that would.
+              subtitle="Applies to messages from the organizers"
               last
               trailing={
                 <Switch
@@ -271,6 +278,16 @@ export default function MeScreen() {
               Messaging is off for this event.
             </Text>
           )}
+        </View>
+
+        <SectionHeader>Appearance</SectionHeader>
+        <View style={{ paddingHorizontal: Layout.cardGutter }}>
+          <SegmentedControl
+            options={APPEARANCE_LABELS}
+            value={APPEARANCE_CHOICES.indexOf(appearance)}
+            onChange={(i) => setAppearance(APPEARANCE_CHOICES[i])}
+            label="Appearance"
+          />
         </View>
 
         <SectionHeader>Account</SectionHeader>
@@ -390,7 +407,7 @@ function ProfileCard({
             justifyContent: 'center',
           }}
           {...DECORATIVE}>
-          <Icon name="qrcode" size={30} weight="regular" color={Brand.navy} />
+          <Icon name="qrcode" size={30} weight="regular" color={Brand.blue} />
         </View>
         <View style={{ flex: 1, gap: 2 }}>
           <Text variant="heading" style={{ color: colors.onHero }}>

@@ -16,8 +16,14 @@ import { Platform } from 'react-native';
 
 /** KGC's own colours, from the logo. */
 export const Brand = {
-  /** KGC navy. Primary buttons, links, active tab, selected day, the Home hero. */
+  /** KGC navy, the darkest blue in the logo. */
   navy: '#1F3A6E',
+  /**
+   * The brighter blue from the logo (T480: the owner found navy too dark).
+   * Primary buttons, links, active tab, selected day, the Home hero. 6.6:1
+   * against white.
+   */
+  blue: '#2453C9',
   /** The teal end of the logo. Track and category labels. */
   teal: '#0F766E',
 } as const;
@@ -40,50 +46,50 @@ export const CategoryTints = {
 export const Colors = {
   light: {
     /** Screen background. */
-    background: '#F6F7F9',
+    background: '#F8FAFC',
     /** Cards, grouped lists, sheets. */
     surface: '#FFFFFF',
     /** A pressed row or card. */
-    surfacePressed: '#EEF1F5',
+    surfacePressed: '#F1F4F8',
     /** Search fields and the segmented control's track. */
-    fill: '#E9ECF1',
+    fill: '#EEF1F5',
     /** Card borders, list separators, the tab bar's top edge. */
-    hairline: '#E3E7ED',
+    hairline: '#E6EAF0',
     /** Outlined buttons, chips, text inputs, poll options. */
-    border: '#D5DBE4',
-    text: '#0E1A2B',
+    border: '#D8DEE7',
+    text: '#0F1B2D',
     /** Paragraph text: an About block, a talk abstract. */
-    textBody: '#2A3646',
+    textBody: '#2B3747',
     /** Meta lines and section labels. */
-    textSecondary: '#5B6676',
+    textSecondary: '#556173',
     /** Timestamps, the inactive tab, placeholders. 4.6:1 or better on every light surface, fill included. */
-    textTertiary: '#5F6A7A',
+    textTertiary: '#5E6878',
     /** Disclosure chevrons only (decorative). */
-    chevron: '#A3ADBB',
+    chevron: '#AEB7C3',
     /** Primary buttons, links, active tab, selected day. */
-    accent: Brand.navy,
+    accent: Brand.blue,
     /** Text and glyphs on an `accent` fill. */
     onAccent: '#FFFFFF',
     /** Secondary text on an `accent` fill: the selected day's weekday. */
-    onAccentMuted: '#C9D6EC',
+    onAccentMuted: '#D6E2FA',
     /** Accent as foreground: links and tinted text. Same as `accent` in light. */
-    tint: Brand.navy,
+    tint: Brand.blue,
     /** "Say hi" pill, added-to-agenda check, interest tags, your own avatar. */
-    accentSoft: '#E6ECF5',
+    accentSoft: '#E8EFFC',
     /** Organizer announcements row, Me list icon tiles. */
-    accentTint: '#EEF2F8',
+    accentTint: '#F0F4FD',
     /** Home's "Happening now" card. */
-    heroCard: Brand.navy,
-    heroBorder: Brand.navy,
+    heroCard: Brand.blue,
+    heroBorder: Brand.blue,
     /** Secondary text on the hero card and on accent rows. */
-    heroMuted: '#C9D6EC',
+    heroMuted: '#D6E2FA',
     /** Titles on the hero card. */
     onHero: '#FFFFFF',
     /** The hero's second pill. */
-    heroPillFill: 'rgba(255,255,255,0.14)',
+    heroPillFill: 'rgba(255,255,255,0.18)',
     /** Primary pill on the hero card. */
     heroButton: '#FFFFFF',
-    onHeroButton: Brand.navy,
+    onHeroButton: Brand.blue,
     /** Track labels on session detail, community categories. */
     teal: Brand.teal,
     /** Unread badges (white text). */
@@ -94,10 +100,10 @@ export const Colors = {
     /** The live dot (decorative). */
     liveDot: '#E8590C',
     /** Selected filter chip. */
-    chipSelected: '#0E1A2B',
+    chipSelected: Brand.blue,
     onChipSelected: '#FFFFFF',
     /** Interest tags in a people row. */
-    tagFill: '#F0F2F5',
+    tagFill: '#F2F4F7',
     /** A notice that needs attention: a warm, quiet band. */
     banner: '#FBEBD3',
     onBanner: '#5C3709',
@@ -120,43 +126,43 @@ export const Colors = {
     /** The wash behind a modal sheet, identical in both schemes. */
     scrim: '#00000066',
     /** The selected segment's lift. The only shadow in the app. */
-    shadow: '#0E1A2B',
+    shadow: '#0F1B2D',
   },
   dark: {
-    background: '#0D1420',
-    surface: '#161F2E',
-    surfacePressed: '#1E2838',
-    fill: '#1E2838',
-    hairline: '#263245',
-    border: '#334158',
-    text: '#EEF2F7',
-    textBody: '#C9D2DE',
-    textSecondary: '#9AA6B8',
+    background: '#121A27',
+    surface: '#1B2433',
+    surfacePressed: '#243043',
+    fill: '#243043',
+    hairline: '#2B3647',
+    border: '#3A475C',
+    text: '#F1F4F8',
+    textBody: '#CDD5E0',
+    textSecondary: '#A3AEBF',
     /** 4.8:1 or better on every dark surface, accentSoft and hairline included. */
-    textTertiary: '#929FB2',
-    chevron: '#5D6A7E',
+    textTertiary: '#9DA9BB',
+    chevron: '#66738A',
     /** Filled buttons flip to light accent with dark text. */
-    accent: '#8FB3EE',
-    onAccent: '#0D1420',
-    onAccentMuted: '#22324F',
-    tint: '#8FB3EE',
-    accentSoft: '#22324F',
-    accentTint: '#1A2539',
-    heroCard: '#1A2A47',
-    heroBorder: '#2B3D5E',
-    heroMuted: '#B5C6E2',
+    accent: '#9DBDFF',
+    onAccent: '#0F1B2D',
+    onAccentMuted: '#2A3D63',
+    tint: '#9DBDFF',
+    accentSoft: '#263A5E',
+    accentTint: '#1F2B40',
+    heroCard: '#24406F',
+    heroBorder: '#33507F',
+    heroMuted: '#C3D3EE',
     onHero: '#FFFFFF',
     heroPillFill: 'rgba(255,255,255,0.10)',
-    heroButton: '#EEF2F7',
-    onHeroButton: '#0D1420',
+    heroButton: '#F1F4F8',
+    onHeroButton: '#0F1B2D',
     teal: '#5CC8C2',
     alert: '#C2410C',
     onAlert: '#FFFFFF',
     liveText: '#F59E57',
     liveDot: '#F59E57',
-    chipSelected: '#EEF2F7',
-    onChipSelected: '#0D1420',
-    tagFill: '#1E2838',
+    chipSelected: '#9DBDFF',
+    onChipSelected: '#0F1B2D',
+    tagFill: '#243043',
     banner: '#3A2A12',
     onBanner: '#F5D7A8',
     danger: '#F97066',
@@ -214,13 +220,13 @@ export const Layout = {
   /** Side gutter for cards. */
   cardGutter: 16,
   /** Space above a section heading. */
-  sectionTop: 26,
+  sectionTop: 30,
   /** Space under a section heading. */
   sectionBottom: 8,
   /** Gap between stacked cards. */
   cardGap: 10,
   /** Row padding inside a card. */
-  rowPaddingY: 14,
+  rowPaddingY: 12,
   rowPaddingX: 16,
 } as const;
 

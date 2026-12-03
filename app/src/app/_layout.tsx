@@ -13,8 +13,11 @@ import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
 import { AppAccessProvider, useAppAccess } from '@/lib/data/app-access';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
+import { initAppearance } from '@/lib/appearance';
 
 SplashScreen.preventAutoHideAsync();
+// Light unless this phone chose otherwise on Me (T480).
+initAppearance();
 
 /** Navigation themes, so native headers and tab bars use the brand palette. */
 const navThemes = {
