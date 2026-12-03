@@ -1831,6 +1831,18 @@ select[multiple].whova-text-input {
   width: auto;
 }
 
+.feedback-thumb-missing {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: 11px;
+  height: 88px;
+  justify-content: center;
+  line-height: 1.3;
+  text-align: center;
+  width: 60px;
+}
+
 .feedback-text {
   min-width: 0;
 }

@@ -15,6 +15,7 @@ import { recordError } from '@/lib/errors';
 import { Banner, EmptyState, PER_PAGE, PageHeader, Pagination, Panel, Table, Tabs, paginate } from '../../../ui';
 import { setFeedbackStatusAction } from './actions';
 import { FeedbackStatusTag } from './status-tag';
+import { FeedbackThumb } from './thumb';
 
 export const dynamic = 'force-dynamic';
 
@@ -93,10 +94,7 @@ export default async function AppFeedbackPage({
             { key: 'status', label: 'Status', className: 'cell-sm' },
           ]}
           rows={rows.map((r) => [
-            <a key="i" className="feedback-thumb" href={imageHref(r.id)} target="_blank" rel="noreferrer">
-              {/* eslint-disable-next-line @next/next/no-img-element -- a signed-in route that streams private bytes; next/image would proxy it through the optimizer. */}
-              <img src={imageHref(r.id)} alt={`Screenshot from ${r.sender}`} loading="lazy" />
-            </a>,
+            <FeedbackThumb key="i" href={imageHref(r.id)} alt={`Screenshot from ${r.sender}`} />,
             <div key="w" className="feedback-text">
               {r.comment ? <p className="feedback-comment">{r.comment}</p> : <p className="muted feedback-comment">No comment</p>}
               <code className="feedback-screen">{r.screen}</code>

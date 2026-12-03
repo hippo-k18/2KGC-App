@@ -19,9 +19,12 @@ import { readPrivateObject } from './uploads';
  * The App Feedback store (T481). The rules are in `app-feedback-core.ts`; this
  * is the Firestore and Storage half, so it is `server-only`.
  *
- * Everything runs under the Admin SDK. The images have no download token and
- * `storage.rules` lets no client read them, so the image route here is the
- * only way to see one.
+ * Everything runs under the Admin SDK. The images are uploaded by the app's
+ * client SDK, so each one does carry a Firebase download token, but nothing
+ * here reads or hands it out: the image route streams the bytes. Attendees
+ * cannot get the token (`getDownloadURL` needs read, which `storage.rules`
+ * gives only to the organizer claim); an app account holding that claim
+ * could mint a lasting link.
  */
 
 const col = () => db().collection(COLLECTIONS.feedback);
