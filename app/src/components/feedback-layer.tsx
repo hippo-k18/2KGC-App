@@ -15,7 +15,7 @@ import {
   type GestureState,
   type TouchPoint,
 } from '@/lib/feedback/gesture-core';
-import { FeedbackTooLarge, isDemoAccount, sendFeedback } from '@/lib/feedback/send';
+import { FeedbackCapped, FeedbackImageFailed, FeedbackTooLarge, isDemoAccount, sendFeedback } from '@/lib/feedback/send';
 
 /**
  * In-app feedback (T481): hold three fingers on any screen for a moment and
@@ -166,12 +166,25 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
         Alert.alert('Feedback sent', 'Thanks. The team will read it.');
       } catch (e) {
         console.warn('[feedback] send failed:', (e as Error).message);
-        Alert.alert(
-          'Not sent',
-          e instanceof FeedbackTooLarge
-            ? 'The screenshot is too large to send.'
-            : "Couldn't send your feedback. Check your connection and try again.",
-        );
+        if (e instanceof FeedbackImageFailed) {
+          // The comment is in; only the picture is missing. Nothing to resend.
+          setOpen(null);
+          Alert.alert('Feedback sent', "Your comment was sent, but the screenshot didn't upload.");
+        } else if (e instanceof FeedbackCapped) {
+          Alert.alert(
+            'Not sent',
+            e.reason === 'daily'
+              ? "You've sent 20 today. Try again tomorrow."
+              : 'Wait 30 seconds before sending more feedback.',
+          );
+        } else {
+          Alert.alert(
+            'Not sent',
+            e instanceof FeedbackTooLarge
+              ? 'The screenshot is too large to send.'
+              : "Couldn't send your feedback. Check your connection and try again.",
+          );
+        }
       } finally {
         setSending(false);
       }
