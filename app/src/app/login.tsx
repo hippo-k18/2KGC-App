@@ -363,7 +363,7 @@ export default function LoginScreen() {
                 <Text variant="paragraph" tone="secondary" style={{ lineHeight: 22 }}>
                   {/* "3 to 7 May 2027", as the design writes the range, not "3–7". */}
                   {event.datesLong.replace(/\s*[–-]\s*/, ' to ')}, {event.venue}.{' '}
-                  Use the email on your ticket.
+                  If you have a ticket, use the email on it.
                 </Text>
               ) : null}
             </View>
@@ -390,8 +390,12 @@ export default function LoginScreen() {
             <TextInput
               value={code}
               onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, CODE_LENGTH))}
-              style={{ ...field, fontSize: 24, letterSpacing: 8, textAlign: 'center' }}
-              placeholder="······"
+              // No `letterSpacing`: Fabric recycles this native view for the next
+              // TextInput and does not reset it, which spaced out every later
+              // placeholder ("S e s s i o n s") after a code sign-in (T479).
+              // Nothing else unusual is set here for the same reason.
+              style={{ ...field, fontSize: 24, textAlign: 'center' }}
+              placeholder="000000"
               placeholderTextColor={colors.textTertiary}
               keyboardType="number-pad"
               textContentType="oneTimeCode"
