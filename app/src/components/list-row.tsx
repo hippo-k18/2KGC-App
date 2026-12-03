@@ -10,7 +10,7 @@ import { useTheme } from '@/hooks/use-theme';
 /** Gap between the leading slot and the text column. */
 const GUTTER = 12;
 /** The design's row floor: comfortably clear of the 44pt minimum. */
-const ROW_MIN_HEIGHT = 52;
+const ROW_MIN_HEIGHT = 48;
 /** Side of the icon tile on a settings-style row. */
 export const ICON_TILE = 30;
 /**
@@ -85,11 +85,11 @@ export function ListRow({
           gap: GUTTER,
           paddingLeft: 14,
           paddingRight: 14,
-          paddingVertical: subtitle || meta ? 12 : 10,
+          paddingVertical: subtitle || meta ? 10 : 8,
           minHeight: ROW_MIN_HEIGHT,
         }}>
         {leading}
-        <View style={{ flex: 1, gap: 3 }}>
+        <View style={{ flex: 1, gap: 2 }}>
           <Text
             variant="body"
             tone={destructive ? 'danger' : accent ? 'tint' : 'primary'}
@@ -191,21 +191,25 @@ export function IconTile({ icon, size = ICON_TILE }: { icon: IconName; size?: nu
 }
 
 /**
- * A section label above a grouped card: 13pt semibold, secondary, sentence
- * case.
+ * A section heading above a grouped card: 17pt bold in the primary ink, with
+ * more room above than below so it belongs to the card it introduces (T480:
+ * the 13pt grey label was too weak to break up a long screen).
  */
 export function SectionHeader({ children, style }: { children: string; style?: ViewStyle }) {
   return (
     <Text
       variant="subhead"
-      tone="secondary"
+      tone="primary"
       accessibilityRole="header"
       style={[
         {
-          fontWeight: '600',
+          fontSize: 17,
+          lineHeight: 22,
+          fontWeight: '700',
+          letterSpacing: -0.25,
           paddingHorizontal: Layout.titleGutter,
           paddingBottom: 8,
-          paddingTop: 22,
+          paddingTop: 28,
         },
         style,
       ]}>

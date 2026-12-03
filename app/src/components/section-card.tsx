@@ -64,7 +64,7 @@ export function SectionCard({
             justifyContent: 'space-between',
             gap: Spacing.sm,
             paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
-            paddingTop: 18,
+            paddingTop: 22,
             paddingBottom: Layout.sectionBottom,
           }}>
           {title ? (

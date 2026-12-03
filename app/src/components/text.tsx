@@ -7,7 +7,9 @@ import {
 import { useTheme } from '@/hooks/use-theme';
 
 /**
- * Typography: the T458 redesign's scale, set in the system font (SF Pro on iOS,
+ * Typography: the T458 redesign's scale, given firmer weights in T480 (800
+ * tab titles, 700 headings, 600 row titles, 400 text, so each level reads as
+ * its own step), set in the system font (SF Pro on iOS,
  * Roboto on Android). Sentence case everywhere; nothing here uppercases.
  *
  * `allowFontScaling` stays on everywhere: a professional conference audience
@@ -43,23 +45,23 @@ type Variant =
 const VARIANTS: Record<Variant, TextStyle> = {
   // Display sizes: no lineHeight, see the note above.
   /** Tab roots: "Today", "Agenda", "People". */
-  largeTitle: { fontSize: 34, fontWeight: '700', letterSpacing: -0.6 },
+  largeTitle: { fontSize: 34, fontWeight: '800', letterSpacing: -0.9 },
   /** title1: the content title on a pushed screen (a session, a person). */
-  title: { fontSize: 26, fontWeight: '700', letterSpacing: -0.5 },
+  title: { fontSize: 27, fontWeight: '700', letterSpacing: -0.6 },
   /** Section headings: "Up next", "Explore". */
-  title2: { fontSize: 20, fontWeight: '600', letterSpacing: -0.3 },
+  title2: { fontSize: 21, fontWeight: '700', letterSpacing: -0.45 },
   /** Smaller section headings inside a pushed screen: "About", "Sessions". */
-  title3: { fontSize: 17, fontWeight: '600', letterSpacing: -0.2 },
+  title3: { fontSize: 17, fontWeight: '700', letterSpacing: -0.25 },
   // Text sizes.
   /** Row and card titles. */
-  heading: { fontSize: 16, lineHeight: 21, fontWeight: '600' },
+  heading: { fontSize: 16, lineHeight: 21, fontWeight: '600', letterSpacing: -0.15 },
   /** Inputs, list rows, messages. */
   body: { fontSize: 16, lineHeight: 22, fontWeight: '400' },
   /** Running text: abstracts, bios, descriptions. */
-  paragraph: { fontSize: 15, lineHeight: 23, fontWeight: '400' },
+  paragraph: { fontSize: 15, lineHeight: 22, fontWeight: '400' },
   callout: { fontSize: 15, lineHeight: 20, fontWeight: '400' },
   /** Meta lines and section labels. */
-  subhead: { fontSize: 13, lineHeight: 18, fontWeight: '400' },
+  subhead: { fontSize: 13, lineHeight: 17, fontWeight: '400' },
   caption: { fontSize: 12, lineHeight: 16, fontWeight: '500' },
   /** Small emphasised labels: a badge, a count. Sentence case. */
   label: { fontSize: 12, lineHeight: 16, fontWeight: '600' },

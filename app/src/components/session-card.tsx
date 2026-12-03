@@ -79,7 +79,7 @@ export function SessionCard({
           flexDirection: stacked ? 'column' : 'row',
           gap: stacked ? 4 : 14,
           paddingHorizontal: 16,
-          paddingVertical: 14,
+          paddingVertical: 12,
         }}>
         <View
           style={
