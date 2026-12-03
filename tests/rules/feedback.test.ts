@@ -25,6 +25,8 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
+  Timestamp,
 } from 'firebase/firestore';
 import { deleteObject, getBytes, ref, uploadBytes } from 'firebase/storage';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -77,9 +79,28 @@ const payload = (uid: string, id = ID, over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
+type Db = ReturnType<typeof as>;
+
+/**
+ * Send the way the app does (round 2): the feedback document and the
+ * sender's `feedbackLimits` document in one batch. With no `limit`, the
+ * limit write is a first send (a new day, count 1).
+ */
+const send = (db: Db, caller: string, id: string, data: Record<string, unknown>, limit?: Record<string, unknown>) => {
+  const b = writeBatch(db);
+  b.set(doc(db, `feedback/${id}`), data);
+  b.set(
+    doc(db, `feedbackLimits/${caller}`),
+    limit ?? { lastAt: serverTimestamp(), windowStart: serverTimestamp(), count: 1, lastId: id },
+  );
+  return b.commit();
+};
+
 beforeAll(async () => {
   env = await initializeTestEnvironment({
-    projectId: `demo-kgc-rules-t481-${process.pid}`,
+    // The emulator's own project: Storage's `firestore.get` reads the Firestore
+    // emulator under that id, not under the test environment's.
+    projectId: process.env.GCLOUD_PROJECT || `demo-kgc-rules-t481-${process.pid}`,
     firestore: { rules: readFileSync(resolve(__dirname, '../../firestore.rules'), 'utf8') },
     storage: { rules: readFileSync(resolve(__dirname, '../../storage.rules'), 'utf8') },
   });
@@ -102,19 +123,19 @@ describe('firestore: feedback', () => {
     });
 
   it('a ticket holder can send their own feedback, built the way the app builds it', async () => {
-    await assertSucceeds(setDoc(doc(as(A), `feedback/${ID}`), payload(A)));
+    await assertSucceeds(send(as(A), A, ID, payload(A)));
   });
 
   it('an empty comment is allowed (the circles can say it), and one at the limit', async () => {
-    await assertSucceeds(setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { comment: '' })));
+    await assertSucceeds(send(as(A), A, ID, payload(A, ID, { comment: '' })));
     await assertSucceeds(
-      setDoc(doc(as(A), `feedback/${ID2}`), payload(A, ID2, { comment: 'x'.repeat(FEEDBACK_COMMENT_MAX) })),
+      send(as(B), B, ID2, payload(B, ID2, { comment: 'x'.repeat(FEEDBACK_COMMENT_MAX) })),
     );
   });
 
   it('refuses a comment one over the limit', async () => {
     await assertFails(
-      setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { comment: 'x'.repeat(FEEDBACK_COMMENT_MAX + 1) })),
+      send(as(A), A, ID, payload(A, ID, { comment: 'x'.repeat(FEEDBACK_COMMENT_MAX + 1) })),
     );
   });
 
@@ -123,31 +144,31 @@ describe('firestore: feedback', () => {
       id: ID, uid: A, comment: '😀'.repeat(3000), screen: '/home', deviceModel: '', os: 'android',
       osVersion: 15, appVersion: '1.0.0', buildNumber: 3,
     });
-    await assertSucceeds(setDoc(doc(as(A), `feedback/${ID}`), { ...built, createdAt: serverTimestamp() }));
+    await assertSucceeds(send(as(A), A, ID, { ...built, createdAt: serverTimestamp() }));
   });
 
   it('refuses feedback in someone else’s name, or naming someone else’s image', async () => {
-    await assertFails(setDoc(doc(as(B), `feedback/${ID}`), payload(A)));
+    await assertFails(send(as(B), B, ID, payload(A)));
     await assertFails(
-      setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { imagePath: feedbackImagePath(B, ID) })),
+      send(as(A), A, ID, payload(A, ID, { imagePath: feedbackImagePath(B, ID) })),
     );
     await assertFails(
-      setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { imagePath: feedbackImagePath(A, ID2) })),
+      send(as(A), A, ID, payload(A, ID, { imagePath: feedbackImagePath(A, ID2) })),
     );
     await assertFails(
-      setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { imagePath: `feedback/${A}/${ID}.jpg` })),
+      send(as(A), A, ID, payload(A, ID, { imagePath: `feedback/${A}/${ID}.jpg` })),
     );
   });
 
   it('refuses a status other than new, and a client clock', async () => {
-    await assertFails(setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { status: 'done' })));
-    await assertFails(setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { createdAt: new Date() })));
+    await assertFails(send(as(A), A, ID, payload(A, ID, { status: 'done' })));
+    await assertFails(send(as(A), A, ID, payload(A, ID, { createdAt: new Date() })));
   });
 
   it('refuses an extra key and a missing key', async () => {
-    await assertFails(setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, { name: 'Ada' })));
+    await assertFails(send(as(A), A, ID, payload(A, ID, { name: 'Ada' })));
     const { screen: _s, ...missing } = payload(A);
-    await assertFails(setDoc(doc(as(A), `feedback/${ID}`), missing));
+    await assertFails(send(as(A), A, ID, missing));
   });
 
   it('refuses wrong types and oversized fields', async () => {
@@ -161,28 +182,28 @@ describe('firestore: feedback', () => {
       { appVersion: 'x'.repeat(41) },
       { buildNumber: 3 },
     ]) {
-      await assertFails(setDoc(doc(as(A), `feedback/${ID}`), payload(A, ID, over)));
+      await assertFails(send(as(A), A, ID, payload(A, ID, over)));
     }
   });
 
   it('refuses an id that is not a 20-character auto id', async () => {
     const id = 'short';
     await assertFails(
-      setDoc(doc(as(A), `feedback/${id}`), { ...payload(A), imagePath: `feedback/${A}/${id}.png` }),
+      send(as(A), A, id, { ...payload(A), imagePath: `feedback/${A}/${id}.png` }),
     );
   });
 
   it('refuses the demo login, an account with no ticket, and nobody signed in', async () => {
-    await assertFails(setDoc(doc(asDemo(), `feedback/${ID}`), payload(DEMO)));
-    await assertFails(setDoc(doc(asNoTicket(A), `feedback/${ID}`), payload(A)));
-    await assertFails(setDoc(doc(env.unauthenticatedContext().firestore(), `feedback/${ID}`), payload(A)));
+    await assertFails(send(asDemo(), DEMO, ID, payload(DEMO)));
+    await assertFails(send(asNoTicket(A), A, ID, payload(A)));
+    await assertFails(send(env.unauthenticatedContext().firestore(), A, ID, payload(A)));
   });
 
   it('a sender cannot read, overwrite, edit or delete what they sent', async () => {
     await seed(ID2, { uid: A, imagePath: feedbackImagePath(A, ID2) });
     await assertFails(getDoc(doc(as(A), `feedback/${ID2}`)));
     await assertFails(getDocs(collection(as(A), 'feedback')));
-    await assertFails(setDoc(doc(as(A), `feedback/${ID2}`), payload(A, ID2)));
+    await assertFails(send(as(A), A, ID2, payload(A, ID2)));
     await assertFails(updateDoc(doc(as(A), `feedback/${ID2}`), { comment: 'changed' }));
     await assertFails(updateDoc(doc(as(A), `feedback/${ID2}`), { status: 'done' }));
     await assertFails(deleteDoc(doc(as(A), `feedback/${ID2}`)));
@@ -216,6 +237,84 @@ describe('firestore: feedback', () => {
     const db = env.authenticatedContext(ORG, { email: 'o@kgc.test', roles: ['organizer'] }).firestore();
     await assertFails(getDoc(doc(db, `feedback/${ID2}`)));
   });
+
+  describe('the per-attendee cap (feedbackLimits)', () => {
+    const ago = (ms: number) => Timestamp.fromMillis(Date.now() - ms);
+    const S = 1000, M = 60 * S, H = 60 * M;
+    const seedLimit = (uid: string, d: { lastAt: Timestamp; windowStart: Timestamp; count: number }) =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `feedbackLimits/${uid}`), { ...d, lastId: ID2 });
+      });
+    const next = (windowStart: Timestamp | ReturnType<typeof serverTimestamp>, count: number, id = ID) => ({
+      lastAt: serverTimestamp(), windowStart, count, lastId: id,
+    });
+
+    it('refuses a feedback document written without the limit write', async () => {
+      await assertFails(setDoc(doc(as(A), `feedback/${ID}`), payload(A)));
+    });
+
+    it('one limit write admits one document: two in a batch are refused', async () => {
+      const db = as(A);
+      const b = writeBatch(db);
+      b.set(doc(db, `feedback/${ID}`), payload(A, ID));
+      b.set(doc(db, `feedback/${ID2}`), payload(A, ID2));
+      b.set(doc(db, `feedbackLimits/${A}`), next(serverTimestamp(), 1, ID));
+      await assertFails(b.commit());
+    });
+
+    it('refuses a limit write that names another document', async () => {
+      await assertFails(send(as(A), A, ID, payload(A), next(serverTimestamp(), 1, ID2)));
+    });
+
+    it('asks for 30 seconds between two sends', async () => {
+      const windowStart = ago(H);
+      await seedLimit(A, { lastAt: ago(10 * S), windowStart, count: 3 });
+      await assertFails(send(as(A), A, ID, payload(A), next(windowStart, 4)));
+      await seedLimit(A, { lastAt: ago(31 * S), windowStart, count: 3 });
+      await assertSucceeds(send(as(A), A, ID, payload(A), next(windowStart, 4)));
+    });
+
+    it('stops at 20 in a day, and a fresh day cannot be claimed early', async () => {
+      const windowStart = ago(H);
+      await seedLimit(A, { lastAt: ago(M), windowStart, count: 20 });
+      await assertFails(send(as(A), A, ID, payload(A), next(windowStart, 21)));
+      await assertFails(send(as(A), A, ID, payload(A), next(serverTimestamp(), 1)));
+      await seedLimit(A, { lastAt: ago(M), windowStart, count: 19 });
+      await assertSucceeds(send(as(A), A, ID, payload(A), next(windowStart, 20)));
+    });
+
+    it('starts a new day once 24 hours have passed', async () => {
+      const windowStart = ago(25 * H);
+      await seedLimit(A, { lastAt: ago(2 * H), windowStart, count: 20 });
+      await assertFails(send(as(A), A, ID, payload(A), next(windowStart, 21)));
+      await assertSucceeds(send(as(A), A, ID, payload(A), next(serverTimestamp(), 1)));
+    });
+
+    it('the count cannot be wound back, skipped or the day moved', async () => {
+      const windowStart = ago(H);
+      await seedLimit(A, { lastAt: ago(M), windowStart, count: 5 });
+      await assertFails(send(as(A), A, ID, payload(A), next(windowStart, 5)));
+      await assertFails(send(as(A), A, ID, payload(A), next(windowStart, 7)));
+      await assertFails(send(as(A), A, ID, payload(A), next(ago(30 * M), 6)));
+      await assertFails(send(as(A), A, ID, payload(A), { ...next(windowStart, 6), lastAt: ago(0) }));
+      await assertFails(send(as(A), A, ID, payload(A), { ...next(windowStart, 6), extra: true }));
+    });
+
+    it('a first send must start at count 1, now', async () => {
+      await assertFails(send(as(A), A, ID, payload(A), next(serverTimestamp(), 0)));
+      await assertFails(send(as(A), A, ID, payload(A), next(ago(H), 1)));
+    });
+
+    it('only the owner reads their limit; nobody lists or deletes; others cannot write it', async () => {
+      await seedLimit(A, { lastAt: ago(M), windowStart: ago(H), count: 2 });
+      await assertSucceeds(getDoc(doc(as(A), `feedbackLimits/${A}`)));
+      await assertFails(getDoc(doc(as(B), `feedbackLimits/${A}`)));
+      await assertFails(getDocs(collection(as(A), 'feedbackLimits')));
+      await assertFails(deleteDoc(doc(as(A), `feedbackLimits/${A}`)));
+      await assertFails(setDoc(doc(as(B), `feedbackLimits/${A}`), next(serverTimestamp(), 1)));
+      await assertFails(setDoc(doc(asDemo(), `feedbackLimits/${DEMO}`), next(serverTimestamp(), 1)));
+    });
+  });
 });
 
 describe('storage: feedback screenshots', () => {
@@ -227,12 +326,25 @@ describe('storage: feedback screenshots', () => {
   let n = 0;
   const fresh = () => `T481${String(++n).padStart(4, '0')}${Date.now().toString(36).slice(-8).padStart(8, '0')}abcd`.slice(0, 20);
   const pathMap = new Map<string, string>();
-  const path = (uid: string, id?: string) => {
-    if (id) return feedbackImagePath(uid, id);
+  /**
+   * A path whose `feedback/{id}` document exists and belongs to `uid` (round
+   * 2: the upload follows the document). One id per user per test.
+   */
+  const path = async (uid: string, id?: string) => {
     const key = `${uid}:${expect.getState().currentTestName}`;
-    if (!pathMap.has(key)) pathMap.set(key, feedbackImagePath(uid, fresh()));
-    return pathMap.get(key)!;
+    const useId = id ?? pathMap.get(key) ?? fresh();
+    if (!id) pathMap.set(key, useId);
+    await seedDoc(uid, useId);
+    return feedbackImagePath(uid, useId);
   };
+  const seedDoc = (uid: string, id: string, over: Record<string, unknown> = {}) =>
+    env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), `feedback/${id}`), {
+        ...payload(uid, id),
+        createdAt: new Date(),
+        ...over,
+      });
+    });
   const put = (s: ReturnType<typeof st>, p: string, bytes: Uint8Array = png, contentType = 'image/png') =>
     uploadBytes(ref(s, p), bytes, { contentType });
 
@@ -241,18 +353,18 @@ describe('storage: feedback screenshots', () => {
   });
 
   it('a ticket holder can upload a PNG to their own folder', async () => {
-    await assertSucceeds(put(st(A, attendee(A)), path(A)));
+    await assertSucceeds(put(st(A, attendee(A)), (await path(A))));
   });
 
   it('accepts exactly 5 MB and refuses one byte more, and an empty file', async () => {
-    await assertSucceeds(put(st(A, attendee(A)), path(A), new Uint8Array(FEEDBACK_IMAGE_MAX_BYTES)));
-    await assertFails(put(st(A, attendee(A)), path(A, fresh()), new Uint8Array(FEEDBACK_IMAGE_MAX_BYTES + 1)));
-    await assertFails(put(st(A, attendee(A)), path(A, fresh()), new Uint8Array(0)));
+    await assertSucceeds(put(st(A, attendee(A)), (await path(A)), new Uint8Array(FEEDBACK_IMAGE_MAX_BYTES)));
+    await assertFails(put(st(A, attendee(A)), (await path(A, fresh())), new Uint8Array(FEEDBACK_IMAGE_MAX_BYTES + 1)));
+    await assertFails(put(st(A, attendee(A)), (await path(A, fresh())), new Uint8Array(0)));
   });
 
   it('refuses anything but image/png', async () => {
     for (const type of ['image/jpeg', 'image/svg+xml', 'text/html', 'application/octet-stream']) {
-      await assertFails(put(st(A, attendee(A)), path(A), png, type));
+      await assertFails(put(st(A, attendee(A)), (await path(A)), png, type));
     }
   });
 
@@ -263,22 +375,35 @@ describe('storage: feedback screenshots', () => {
   });
 
   it('refuses someone else’s folder, the demo login and an account with no ticket', async () => {
-    await assertFails(put(st(B, attendee(B)), path(A)));
-    await assertFails(put(st(DEMO, attendee(DEMO, { demo: true })), path(DEMO)));
-    await assertFails(put(st(A, { email: 'a@kgc.test' }), path(A)));
+    await assertFails(put(st(B, attendee(B)), (await path(A))));
+    await assertFails(put(st(DEMO, attendee(DEMO, { demo: true })), (await path(DEMO))));
+    await assertFails(put(st(A, { email: 'a@kgc.test' }), (await path(A))));
   });
 
   it('a sent screenshot cannot be replaced, deleted or read back by attendees', async () => {
-    await assertSucceeds(put(st(A, attendee(A)), path(A)));
-    await assertFails(put(st(A, attendee(A)), path(A)));
-    await assertFails(deleteObject(ref(st(A, attendee(A)), path(A))));
-    await assertFails(getBytes(ref(st(A, attendee(A)), path(A))));
-    await assertFails(getBytes(ref(st(B, attendee(B)), path(A))));
+    await assertSucceeds(put(st(A, attendee(A)), (await path(A))));
+    await assertFails(put(st(A, attendee(A)), (await path(A))));
+    await assertFails(deleteObject(ref(st(A, attendee(A)), (await path(A)))));
+    await assertFails(getBytes(ref(st(A, attendee(A)), (await path(A)))));
+    await assertFails(getBytes(ref(st(B, attendee(B)), (await path(A)))));
+  });
+
+  it('refuses an upload with no feedback document behind it (no orphans)', async () => {
+    await assertFails(put(st(A, attendee(A)), feedbackImagePath(A, fresh())));
+  });
+
+  it('refuses an upload whose document is someone else’s or names another file', async () => {
+    const id1 = fresh();
+    await seedDoc(B, id1);
+    await assertFails(put(st(A, attendee(A)), feedbackImagePath(A, id1)));
+    const id2 = fresh();
+    await seedDoc(A, id2, { imagePath: feedbackImagePath(A, fresh()) });
+    await assertFails(put(st(A, attendee(A)), feedbackImagePath(A, id2)));
   });
 
   it('an organizer can read one, and cannot delete it', async () => {
-    await assertSucceeds(put(st(A, attendee(A)), path(A)));
-    await assertSucceeds(getBytes(ref(st(ORG, orgClaims()), path(A))));
-    await assertFails(deleteObject(ref(st(ORG, orgClaims()), path(A))));
+    await assertSucceeds(put(st(A, attendee(A)), (await path(A))));
+    await assertSucceeds(getBytes(ref(st(ORG, orgClaims()), (await path(A)))));
+    await assertFails(deleteObject(ref(st(ORG, orgClaims()), (await path(A)))));
   });
 });

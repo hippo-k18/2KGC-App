@@ -16,6 +16,10 @@ export const FEEDBACK_SCREEN_MAX = 200;
 export const FEEDBACK_DEVICE_MAX = 100;
 export const FEEDBACK_VERSION_MAX = 40;
 export const FEEDBACK_STATUSES: readonly FeedbackStatus[] = ["new", "done"];
+/** The per-attendee cap. `firestore.rules` holds the same numbers. */
+export const FEEDBACK_MIN_GAP_MS = 30_000;
+export const FEEDBACK_DAILY_MAX = 20;
+export const FEEDBACK_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** A Firestore auto id: 20 letters and digits. The image is named after it. */
 export const FEEDBACK_ID_PATTERN = /^[A-Za-z0-9]{20}$/;
@@ -92,4 +96,33 @@ export function feedbackDeviceLabel(d: Pick<FeedbackDoc, "deviceModel" | "os" | 
 export function feedbackVersionLabel(d: Pick<FeedbackDoc, "appVersion" | "buildNumber">): string {
   if (!d.appVersion && !d.buildNumber) return "";
   return d.buildNumber ? `${d.appVersion || "?"} (${d.buildNumber})` : d.appVersion;
+}
+
+/** The fields of `feedbackLimits/{uid}` that decide, as epoch ms. */
+export interface FeedbackLimitState {
+  lastAtMs: number;
+  windowStartMs: number;
+  count: number;
+}
+
+export type FeedbackLimitDecision =
+  | { ok: true; resetWindow: boolean; count: number }
+  | { ok: false; reason: "wait" | "daily"; retryAtMs: number };
+
+/**
+ * May this attendee send now, and what should the limit document say if so.
+ * The same arithmetic as the `feedbackLimits` rule, so the app can say why
+ * before the rules refuse. `resetWindow` means a new day starts now (count 1);
+ * otherwise `windowStart` is kept and `count` goes up by one.
+ */
+export function feedbackLimitDecision(prev: FeedbackLimitState | null, nowMs: number): FeedbackLimitDecision {
+  if (!prev) return { ok: true, resetWindow: true, count: 1 };
+  if (nowMs <= prev.lastAtMs + FEEDBACK_MIN_GAP_MS) {
+    return { ok: false, reason: "wait", retryAtMs: prev.lastAtMs + FEEDBACK_MIN_GAP_MS + 1 };
+  }
+  if (nowMs >= prev.windowStartMs + FEEDBACK_WINDOW_MS) return { ok: true, resetWindow: true, count: 1 };
+  if (prev.count >= FEEDBACK_DAILY_MAX) {
+    return { ok: false, reason: "daily", retryAtMs: prev.windowStartMs + FEEDBACK_WINDOW_MS };
+  }
+  return { ok: true, resetWindow: false, count: prev.count + 1 };
 }

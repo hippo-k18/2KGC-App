@@ -4184,3 +4184,17 @@ export interface FeedbackDoc {
   updatedAt?: Timestamp;
   updatedBy?: string;
 }
+
+/**
+ * `feedbackLimits/{uid}`: the per-attendee cap on in-app feedback (T481).
+ * Written by the attendee in the same batch as each `feedback/{id}`, and
+ * checked by `firestore.rules`: at least 30 s since `lastAt`, at most 20 in
+ * the day that started at `windowStart`.
+ */
+export interface FeedbackLimitDoc {
+  lastAt: Timestamp;
+  windowStart: Timestamp;
+  count: number;
+  /** The `feedback/{id}` this write admitted. */
+  lastId: string;
+}

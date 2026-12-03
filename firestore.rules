@@ -1707,9 +1707,23 @@ service cloud.firestore {
      * Organizers read the queue and move `status` between `new` and `done`,
      * and nothing else. The dashboard does the same through the Admin SDK.
      *
-     * Access calls on create: 1 (`appAccess`, inside `isRegistered()`).
+     * Every create also moves `feedbackLimits/{uid}` in the same batch, which
+     * is where the per-attendee cap lives (below).
+     *
+     * Access calls on create: 2 (`appAccess` inside `isRegistered()`, and the
+     * `getAfter` on the limit document).
      */
     match /feedback/{feedbackId} {
+      /**
+       * The same batch moved the sender's `feedbackLimits` document past the
+       * cap for this feedback and no other: one limit write admits one
+       * document, so two in a batch cannot share it.
+       */
+      function limitAdmits(id) {
+        let limit = getAfter(/databases/$(database)/documents/feedbackLimits/$(request.auth.uid));
+        return limit != null && limit.data.lastId == id && limit.data.lastAt == request.time;
+      }
+
       function validFeedback(d) {
         return d.keys().hasOnly(['eventId', 'uid', 'comment', 'screen', 'deviceModel', 'os', 'osVersion',
                                  'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt'])
@@ -1732,12 +1746,58 @@ service cloud.firestore {
       allow create: if isRegistered()
         && !isDemo()
         && feedbackId.matches('[A-Za-z0-9]{20}')
-        && validFeedback(request.resource.data);
+        && validFeedback(request.resource.data)
+        && limitAdmits(feedbackId);
       allow get, list: if isOrganizer();
       allow update: if isOrganizer()
         && changed().hasOnly(['status'])
         && request.resource.data.status in ['new', 'done'];
       allow delete: if false;
+    }
+
+    /**
+     * The per-attendee cap on in-app feedback (T481 round 2): at least 30 s
+     * between two, at most 20 in a day. Since T477 every app sign-in holds
+     * `registered`, so without a cap one script could bury the dashboard's
+     * queue. The numbers are `FEEDBACK_MIN_GAP_MS` and `FEEDBACK_DAILY_MAX`
+     * in `packages/shared/src/feedback.ts`.
+     *
+     * The attendee writes it in the same batch as each `feedback/{id}`, and
+     * the feedback rule refuses a document this write did not name
+     * (`lastId`). The day is a window that starts with the first send and
+     * restarts with the first send after it has run 24 hours. The owner may
+     * read it, so the app can say why a send was refused.
+     */
+    match /feedbackLimits/{uid} {
+      function limitShape(d) {
+        return d.keys().hasOnly(['lastAt', 'windowStart', 'count', 'lastId'])
+          && d.keys().hasAll(['lastAt', 'windowStart', 'count', 'lastId'])
+          && d.lastAt == request.time
+          && d.count is int
+          && d.lastId is string && d.lastId.matches('[A-Za-z0-9]{20}');
+      }
+
+      function newDay(d) {
+        return d.windowStart == request.time && d.count == 1;
+      }
+
+      allow get: if isRegistered() && request.auth.uid == uid;
+      allow create: if isRegistered()
+        && !isDemo()
+        && request.auth.uid == uid
+        && limitShape(request.resource.data)
+        && newDay(request.resource.data);
+      allow update: if isRegistered()
+        && !isDemo()
+        && request.auth.uid == uid
+        && limitShape(request.resource.data)
+        && request.time > resource.data.lastAt + duration.value(30, 's')
+        && ((request.time >= resource.data.windowStart + duration.value(1, 'd')
+              && newDay(request.resource.data))
+            || (request.resource.data.windowStart == resource.data.windowStart
+              && request.resource.data.count == resource.data.count + 1
+              && request.resource.data.count <= 20));
+      allow list, delete: if false;
     }
 
     match /communityPosts/{postId} {

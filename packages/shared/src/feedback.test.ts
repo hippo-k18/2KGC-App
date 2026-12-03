@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest";
 import { EVENT_ID } from "./event.js";
 import {
   FEEDBACK_COMMENT_MAX,
+  FEEDBACK_DAILY_MAX,
+  FEEDBACK_MIN_GAP_MS,
+  FEEDBACK_WINDOW_MS,
+  feedbackLimitDecision,
   buildFeedbackPayload,
   feedbackDeviceLabel,
   feedbackImagePath,
@@ -93,5 +97,23 @@ describe("labels", () => {
     expect(isFeedbackStatus("done")).toBe(true);
     expect(isFeedbackStatus("open")).toBe(false);
     expect(feedbackImagePath("u", ID)).toBe(`feedback/u/${ID}.png`);
+  });
+});
+
+describe("feedbackLimitDecision", () => {
+  const H = 60 * 60 * 1000;
+  it("lets the first one through and starts a day", () => {
+    expect(feedbackLimitDecision(null, 1000)).toEqual({ ok: true, resetWindow: true, count: 1 });
+  });
+  it("asks for 30 seconds between sends", () => {
+    const prev = { lastAtMs: 0, windowStartMs: 0, count: 1 };
+    expect(feedbackLimitDecision(prev, FEEDBACK_MIN_GAP_MS)).toMatchObject({ ok: false, reason: "wait" });
+    expect(feedbackLimitDecision(prev, FEEDBACK_MIN_GAP_MS + 1)).toEqual({ ok: true, resetWindow: false, count: 2 });
+  });
+  it("stops at 20 in a day and starts again when the day is over", () => {
+    const prev = { lastAtMs: 5 * H, windowStartMs: 0, count: FEEDBACK_DAILY_MAX };
+    expect(feedbackLimitDecision(prev, 6 * H)).toEqual({ ok: false, reason: "daily", retryAtMs: FEEDBACK_WINDOW_MS });
+    expect(feedbackLimitDecision(prev, FEEDBACK_WINDOW_MS)).toEqual({ ok: true, resetWindow: true, count: 1 });
+    expect(feedbackLimitDecision({ ...prev, count: 19 }, 6 * H)).toEqual({ ok: true, resetWindow: false, count: 20 });
   });
 });
