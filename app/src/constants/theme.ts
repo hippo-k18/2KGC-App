@@ -121,6 +121,11 @@ export const Colors = {
     scrim: '#00000066',
     /** The selected segment's lift. The only shadow in the app. */
     shadow: '#0E1A2B',
+    /**
+     * The pen in the feedback editor (T481), identical in both schemes: it is
+     * drawn on a screenshot, not on our surfaces, and has to read on either.
+     */
+    markup: '#FF2D2D',
   },
   dark: {
     background: '#0D1420',
@@ -169,6 +174,7 @@ export const Colors = {
     googleText: '#E3E3E3',
     scrim: '#00000066',
     shadow: '#000000',
+    markup: '#FF2D2D',
   },
 } as const;
 

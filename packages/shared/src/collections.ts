@@ -41,6 +41,13 @@ export const COLLECTIONS = {
    * Admin SDK. Screenshots sit in Storage under `change-requests/{id}/`.
    */
   changeRequests: "changeRequests",
+  /**
+   * What an attendee sent from the app with the three-finger long press
+   * (T481): a marked-up screenshot and a comment. The attendee may create
+   * their own and nothing else; organizers read it and move `status`. The
+   * image is in Storage at `feedback/{uid}/{id}.png`.
+   */
+  feedback: "feedback",
   /** Organizer-authored preference bags, one document per feature area. */
   settings: "settings",
   /**

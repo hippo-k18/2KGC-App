@@ -1,0 +1,97 @@
+import { describe, expect, it } from "vitest";
+
+import { EVENT_ID } from "./event.js";
+import {
+  FEEDBACK_COMMENT_MAX,
+  buildFeedbackPayload,
+  feedbackDeviceLabel,
+  feedbackImagePath,
+  feedbackVersionLabel,
+  isFeedbackStatus,
+  type FeedbackInput,
+} from "./feedback.js";
+
+const ID = "AbCdEfGhIjKlMnOpQrSt";
+const base: FeedbackInput = {
+  id: ID,
+  uid: "u1",
+  comment: "  The button is cut off.  ",
+  screen: "/agenda/s1",
+  deviceModel: "iPhone 17 Pro",
+  os: "ios",
+  osVersion: "27.0",
+  appVersion: "1.0.0",
+  buildNumber: "3",
+};
+
+describe("buildFeedbackPayload", () => {
+  it("builds exactly the keys the rules allow, with status new", () => {
+    const p = buildFeedbackPayload(base);
+    expect(Object.keys(p).sort()).toEqual(
+      ["appVersion", "buildNumber", "comment", "deviceModel", "eventId", "imagePath", "os", "osVersion", "screen", "status", "uid"],
+    );
+    expect(p).toMatchObject({
+      eventId: EVENT_ID,
+      uid: "u1",
+      comment: "The button is cut off.",
+      screen: "/agenda/s1",
+      os: "ios",
+      status: "new",
+      imagePath: `feedback/u1/${ID}.png`,
+    });
+  });
+
+  it("turns numbers into strings: Android's API level, a versionCode", () => {
+    const p = buildFeedbackPayload({ ...base, os: "android", osVersion: 15, buildNumber: 3 });
+    expect(p.osVersion).toBe("15");
+    expect(p.buildNumber).toBe("3");
+  });
+
+  it("fills missing device facts with empty strings and the screen with /", () => {
+    const p = buildFeedbackPayload({ ...base, deviceModel: null, osVersion: undefined, appVersion: null, buildNumber: null, screen: "" });
+    expect(p).toMatchObject({ deviceModel: "", osVersion: "", appVersion: "", buildNumber: "", screen: "/" });
+  });
+
+  it("keeps newlines in the comment and strips other control characters", () => {
+    const p = buildFeedbackPayload({ ...base, comment: "line one\r\nline two\u0000\u0007" });
+    expect(p.comment).toBe("line one\nline two");
+  });
+
+  it("caps the comment at the limit without splitting an emoji", () => {
+    expect(buildFeedbackPayload({ ...base, comment: "x".repeat(5000) }).comment).toHaveLength(FEEDBACK_COMMENT_MAX);
+    const emoji = buildFeedbackPayload({ ...base, comment: "a" + "😀".repeat(2000) }).comment;
+    expect(emoji.length).toBeLessThanOrEqual(FEEDBACK_COMMENT_MAX);
+    expect(emoji).not.toMatch(/[\uD800-\uDBFF]$/);
+  });
+
+  it("caps the other fields", () => {
+    const p = buildFeedbackPayload({ ...base, screen: "/" + "a".repeat(500), deviceModel: "m".repeat(500), appVersion: "9".repeat(99) });
+    expect(p.screen.length).toBe(200);
+    expect(p.deviceModel.length).toBe(100);
+    expect(p.appVersion.length).toBe(40);
+  });
+
+  it("refuses a bad id, no uid and an OS other than iOS or Android", () => {
+    expect(() => buildFeedbackPayload({ ...base, id: "short" })).toThrow();
+    expect(() => buildFeedbackPayload({ ...base, id: "../../etc/passwd/xxxx" })).toThrow();
+    expect(() => buildFeedbackPayload({ ...base, uid: "" })).toThrow();
+    expect(() => buildFeedbackPayload({ ...base, os: "web" })).toThrow();
+  });
+});
+
+describe("labels", () => {
+  it("names the device and the version the way the dashboard shows them", () => {
+    expect(feedbackDeviceLabel({ deviceModel: "Pixel 9", os: "android", osVersion: "15" })).toBe("Pixel 9, Android 15");
+    expect(feedbackDeviceLabel({ deviceModel: "", os: "ios", osVersion: "27.0" })).toBe("iOS 27.0");
+    expect(feedbackVersionLabel({ appVersion: "1.0.0", buildNumber: "3" })).toBe("1.0.0 (3)");
+    expect(feedbackVersionLabel({ appVersion: "1.0.0", buildNumber: "" })).toBe("1.0.0");
+    expect(feedbackVersionLabel({ appVersion: "", buildNumber: "" })).toBe("");
+  });
+
+  it("knows its statuses and its image path", () => {
+    expect(isFeedbackStatus("new")).toBe(true);
+    expect(isFeedbackStatus("done")).toBe(true);
+    expect(isFeedbackStatus("open")).toBe(false);
+    expect(feedbackImagePath("u", ID)).toBe(`feedback/u/${ID}.png`);
+  });
+});

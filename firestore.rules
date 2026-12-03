@@ -1691,6 +1691,55 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
+    /**
+     * In-app feedback (T481): a marked-up screenshot and a comment, sent with
+     * the three-finger long press. `packages/shared/src/feedback.ts` builds
+     * the document and holds the same limits as here.
+     *
+     * An attendee creates their own and nothing more: they cannot read it
+     * back, change it or delete it, because a screenshot can hold anything
+     * that was on their screen and the team is the only audience. Every key
+     * is pinned, the image path is the one their upload went to (and only
+     * `storage.rules` can admit that upload), `status` starts at `new` and
+     * `createdAt` is the server's clock. The demo login is refused: its
+     * password is public, so anything it sent would be anyone's.
+     *
+     * Organizers read the queue and move `status` between `new` and `done`,
+     * and nothing else. The dashboard does the same through the Admin SDK.
+     *
+     * Access calls on create: 1 (`appAccess`, inside `isRegistered()`).
+     */
+    match /feedback/{feedbackId} {
+      function validFeedback(d) {
+        return d.keys().hasOnly(['eventId', 'uid', 'comment', 'screen', 'deviceModel', 'os', 'osVersion',
+                                 'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt'])
+          && d.keys().hasAll(['eventId', 'uid', 'comment', 'screen', 'deviceModel', 'os', 'osVersion',
+                              'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt'])
+          && d.eventId is string && d.eventId.size() <= 64
+          && d.uid == request.auth.uid
+          && d.comment is string && d.comment.size() <= 2000
+          && d.screen is string && d.screen.size() >= 1 && d.screen.size() <= 200
+          && d.deviceModel is string && d.deviceModel.size() <= 100
+          && d.os in ['ios', 'android']
+          && d.osVersion is string && d.osVersion.size() <= 40
+          && d.appVersion is string && d.appVersion.size() <= 40
+          && d.buildNumber is string && d.buildNumber.size() <= 40
+          && d.imagePath == 'feedback/' + request.auth.uid + '/' + feedbackId + '.png'
+          && d.status == 'new'
+          && d.createdAt == request.time;
+      }
+
+      allow create: if isRegistered()
+        && !isDemo()
+        && feedbackId.matches('[A-Za-z0-9]{20}')
+        && validFeedback(request.resource.data);
+      allow get, list: if isOrganizer();
+      allow update: if isOrganizer()
+        && changed().hasOnly(['status'])
+        && request.resource.data.status in ['new', 'done'];
+      allow delete: if false;
+    }
+
     match /communityPosts/{postId} {
       /**
        * A hidden post is not readable, on a `get` OR on a query (T459).

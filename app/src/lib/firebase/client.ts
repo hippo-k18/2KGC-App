@@ -14,7 +14,7 @@ import {
   type Firestore,
 } from 'firebase/firestore';
 import { connectFunctionsEmulator, getFunctions, type Functions } from 'firebase/functions';
-import { getStorage, type FirebaseStorage } from 'firebase/storage';
+import { connectStorageEmulator, getStorage, type FirebaseStorage } from 'firebase/storage';
 
 /**
  * Firebase is initialised lazily. Nothing here runs at import time, so the app
@@ -58,6 +58,7 @@ const emulatorHost = process.env.EXPO_PUBLIC_EMULATOR_HOST || 'localhost';
  */
 const firestorePort = Number(process.env.EXPO_PUBLIC_EMULATOR_FIRESTORE_PORT) || 8080;
 const authPort = Number(process.env.EXPO_PUBLIC_EMULATOR_AUTH_PORT) || 9099;
+const storagePort = Number(process.env.EXPO_PUBLIC_EMULATOR_STORAGE_PORT) || 9199;
 
 /**
  * Optional full `https://` origins for the emulators, used instead of
@@ -102,6 +103,10 @@ function firebaseApp(): FirebaseApp {
     projectId: config.projectId || 'kgc-conference-app-and-website',
     apiKey: config.apiKey || 'emulator',
     appId: config.appId || 'emulator',
+    // The Storage emulator takes any bucket name, but the SDK needs one.
+    storageBucket:
+      config.storageBucket ||
+      (useEmulator ? `${config.projectId || 'kgc-conference-app-and-website'}.appspot.com` : undefined),
   } as Required<typeof config>);
 }
 
@@ -160,6 +165,7 @@ const emulatorState = globalThis as typeof globalThis & {
   __kgcFirestoreEmulator?: boolean;
   __kgcAuthEmulator?: boolean;
   __kgcFunctionsEmulator?: boolean;
+  __kgcStorageEmulator?: boolean;
 };
 
 /**
@@ -242,6 +248,22 @@ export function getDb(): Firestore {
   return store;
 }
 
+/**
+ * Storage, for the feedback screenshot (T481). Against the emulator it uses
+ * the Storage emulator on `EXPO_PUBLIC_EMULATOR_STORAGE_PORT` (9199 unless
+ * set), with the same latch as the others: without it an emulator build would
+ * upload to the live bucket with an `emulator` API key.
+ */
 export function getFirebaseStorage(): FirebaseStorage {
-  return getStorage(firebaseApp());
+  const storage = getStorage(firebaseApp());
+  if (useEmulator && !emulatorState.__kgcStorageEmulator) {
+    try {
+      connectStorageEmulator(storage, emulatorHost, storagePort);
+      emulatorState.__kgcStorageEmulator = true;
+      console.log(`[firebase] Storage emulator at ${emulatorHost}:${storagePort}`);
+    } catch (e) {
+      console.warn('[firebase] storage emulator connect failed:', (e as Error).message);
+    }
+  }
+  return storage;
 }

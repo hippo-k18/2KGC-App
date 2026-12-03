@@ -312,7 +312,9 @@ export const NAV: NavNode[] = [
       { name: "moderate_photos", title: "Photos", slug: "photos" },
       { name: "moderate_session_chats", title: "Session Chats", slug: "session-chats" },
       { name: "moderate_community_board", title: "Community Board", slug: "community-board" },
-      { name: "moderate_session_qa", title: "Moderate Session Q&A", slug: "moderate-session-qanda" }
+      { name: "moderate_session_qa", title: "Moderate Session Q&A", slug: "moderate-session-qanda" },
+      /** Ours, not Whova's (T481): what attendees sent from the app with the three-finger long press. */
+      { name: "app_feedback", title: "App Feedback", slug: "app-feedback" }
     ] },
     { name: "admin_control", title: "Admin Control", slug: "admin-control", children: [
       { name: "post_event_access_duration", title: "Post Event Access Duration", slug: "post-event-access-duration" },
@@ -516,10 +518,11 @@ export const IMPLEMENTED = new Set<string>([
   'tools/moderator-tools/photos',
   'tools/moderator-tools/session-chats',
   'tools/moderator-tools/moderate-session-qanda',
+  'tools/moderator-tools/app-feedback',
 ]);
 
 /** Nodes we added that Whova has no equivalent for. Rendered with an `ours` tag. */
-export const OURS = new Set<string>(['engagement/community/reports']);
+export const OURS = new Set<string>(['engagement/community/reports', 'tools/moderator-tools/app-feedback']);
 
 export interface Resolved {
   node: NavNode;
@@ -591,6 +594,7 @@ export const ROUTES = {
   discountCodes: '/tickets/ticket-setup/discount-codes',
   analyticsExports: '/attendees/manage-attendees/analytics-and-exports',
   moderateBoard: '/tools/moderator-tools/community-board',
+  appFeedback: '/tools/moderator-tools/app-feedback',
   communityReports: '/engagement/community/reports',
   qaManager: '/content/agenda-center/session-qanda-manager',
   streamingSetup: '/virtual-and-hybrid/online-session-manager/streaming-setup',

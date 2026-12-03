@@ -108,6 +108,31 @@ service firebase.storage {
       allow write: if false;
     }
 
+    // In-app feedback screenshots (T481): `feedback/{uid}/{id}.png`, the
+    // marked-up screen an attendee sent with the three-finger long press. The
+    // id is the `feedback/{id}` document it belongs to.
+    //
+    // Create only, in the sender's own folder, a PNG of at most 5 MB, never by
+    // the demo login (its password is public). No attendee reads one back,
+    // the sender included: a screenshot can hold anything that was on their
+    // screen. Organizers may read; the dashboard reads with the Admin SDK and
+    // the objects carry no download token. Storage counts a re-upload to an
+    // existing name as `create`, so `resource == null` is what stops a sent
+    // screenshot being swapped after the team has seen it. No client delete.
+    match /feedback/{uid}/{fileName} {
+      allow read: if isRegistered()
+        && request.auth.token.roles is list
+        && 'organizer' in request.auth.token.roles;
+      allow create: if isRegistered()
+        && resource == null
+        && request.auth.uid == uid
+        && request.auth.token.get('demo', false) != true
+        && fileName.matches('[A-Za-z0-9]{20}[.]png')
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType == 'image/png';
+    }
+
     // Screenshots sent with a change request on the public form (T428).
     // Anything on the sender's screen can be in one, so no client may read
     // them, signed in or not, and the objects carry no download token. The

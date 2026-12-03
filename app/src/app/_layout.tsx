@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import { joinCodeNeeded } from '@kgc/shared';
 
 import { EventClosedScreen, JoinCodeScreen } from '@/components/access-gate';
+import { FeedbackLayer } from '@/components/feedback-layer';
 import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
@@ -181,7 +182,10 @@ function Themed() {
             </Head>
           ) : null}
           <StatusBar style="auto" />
-          <RootNavigator />
+          {/* Three fingers held on any screen opens feedback (T481). */}
+          <FeedbackLayer>
+            <RootNavigator />
+          </FeedbackLayer>
         </ThemeProvider>
       </AppAccessProvider>
     </AuthProvider>

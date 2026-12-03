@@ -4154,3 +4154,33 @@ export interface SubmissionContactMessageDoc {
   /** Set when it was one of a message to every speaker of a track (T446). */
   broadcast?: { key: string; scope: string };
 }
+
+export type FeedbackStatus = "new" | "done";
+
+/**
+ * `feedback/{id}`: one report sent from the app with the three-finger long
+ * press (T481). The attendee creates it, after uploading the marked-up
+ * screenshot to `imagePath`; `firestore.rules` pins every key on create.
+ * Organizers read it and move `status` between `new` and `done`.
+ */
+export interface FeedbackDoc {
+  eventId: string;
+  uid: string;
+  /** What the attendee typed. Up to 2,000 characters; may be empty. */
+  comment: string;
+  /** The route the attendee was on, e.g. `/agenda/abc123`. */
+  screen: string;
+  /** "iPhone 17 Pro", "Pixel 9". Empty when the device does not say. */
+  deviceModel: string;
+  os: "ios" | "android";
+  osVersion: string;
+  appVersion: string;
+  buildNumber: string;
+  /** `feedback/{uid}/{id}.png` in Storage. Never a download URL. */
+  imagePath: string;
+  status: FeedbackStatus;
+  createdAt: Timestamp;
+  /** Set by the dashboard when an organizer moves the status. */
+  updatedAt?: Timestamp;
+  updatedBy?: string;
+}
