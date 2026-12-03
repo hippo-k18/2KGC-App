@@ -38,6 +38,8 @@ import {
 } from 'firebase/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { passwordSetFlags } from '../../app/src/lib/auth/password-flags';
+
 const A = 'attendeeA';
 const B = 'attendeeB';
 const ORG = 'organizerU';
@@ -666,6 +668,40 @@ describe('profiles and the directory', () => {
         doc(env.authenticatedContext(A, attendee(A)).firestore(), `users/${A}`),
         { mustChangePassword: false, roles: ['organizer'], updatedAt: new Date() },
       ),
+    );
+  });
+
+  /**
+   * T480 round 2. A brand-new account made by an emailed code carries
+   * `mustSetPassword: true` beside `mustChangePassword: true` (server code in
+   * `scripts/src/lib/app-sign-in.ts`). The app used to clear both in one write,
+   * and `mustSetPassword` is not on the allowlist, so the whole write was
+   * refused: the flag stayed up and the app crashed in a redirect loop on every
+   * launch. This writes the app's own payload, not a copy of it.
+   */
+  it('accepts the app\'s own flag write on a new code account', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users/code-new'), {
+        email: 'code-new@kgc.test', roles: ['attendee'],
+        mustChangePassword: true, mustSetPassword: true,
+      });
+    });
+    const db = env.authenticatedContext('code-new', attendee('code-new')).firestore();
+    await assertSucceeds(updateDoc(doc(db, 'users/code-new'), passwordSetFlags(new Date())));
+  });
+
+  it('refuses a flag write that also clears mustSetPassword (the old, crashing payload)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'users/code-old'), {
+        email: 'code-old@kgc.test', roles: ['attendee'],
+        mustChangePassword: true, mustSetPassword: true,
+      });
+    });
+    const db = env.authenticatedContext('code-old', attendee('code-old')).firestore();
+    await assertFails(
+      updateDoc(doc(db, 'users/code-old'), {
+        mustChangePassword: false, mustSetPassword: false, updatedAt: new Date(),
+      }),
     );
   });
 

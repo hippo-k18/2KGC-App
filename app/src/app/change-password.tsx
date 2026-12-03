@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
-import { Redirect } from 'expo-router';
+import { Redirect, useRouter } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 
@@ -11,6 +11,7 @@ import { Text } from '@/components/text';
 import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { passwordSetFlags } from '@/lib/auth/password-flags';
 import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 
 /**
@@ -59,6 +60,7 @@ import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 export default function ChangePasswordScreen() {
   const colors = useTheme();
   const { user, profile, loading } = useAuth();
+  const router = useRouter();
 
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -71,7 +73,13 @@ export default function ChangePasswordScreen() {
   // Reachable by deep link after the flag is already down. Nothing to do here
   // then, and a form offering to change a password nobody asked about is worse
   // than a redirect.
-  if (profile && profile.mustChangePassword !== true) return <Redirect href="/home" />;
+  //
+  // Not while saving: `updateDoc` lowers the flag in the local cache at once,
+  // before the server has accepted it. Redirecting on that optimistic copy
+  // left the screen, and a refused write then raised the flag again under
+  // /home, bouncing the navigator until React gave up (T480 round 2). The
+  // screen stays put until the write is acknowledged, then navigates itself.
+  if (profile && profile.mustChangePassword !== true && !busy) return <Redirect href="/home" />;
 
   /**
    * Firebase's own floor, stated here rather than imported from the web app.
@@ -142,14 +150,8 @@ export default function ChangePasswordScreen() {
 
       // Only now, and deliberately after the line above. See the header.
       try {
-        await updateDoc(doc(getDb(), COLLECTIONS.users, me.uid), {
-          mustChangePassword: false,
-          // Cleared together with the flag above — the account now has a
-          // password, so a later prompt would be the "replace" case, not this
-          // one. Leaving it set would show the wrong form next time.
-          mustSetPassword: false,
-          updatedAt: serverTimestamp(),
-        });
+        // Only the flag the rules let a client lower; see `passwordSetFlags`.
+        await updateDoc(doc(getDb(), COLLECTIONS.users, me.uid), passwordSetFlags(serverTimestamp()));
       } catch {
         setBusy(false);
         setError(
@@ -158,10 +160,10 @@ export default function ChangePasswordScreen() {
         return;
       }
 
-      // No explicit navigation. The flag is live through `useDocument`, so
-      // clearing it re-renders the navigator and the app moves on by itself —
-      // one source of truth for "is this done", rather than a redirect here
-      // that could disagree with the gate.
+      // The server has the flag down now, so moving on cannot be undone by a
+      // rollback. Navigating here rather than waiting for the redirect below:
+      // that redirect is held off while `busy` (see there).
+      router.replace('/home');
     } catch (err) {
       const code = (err as { code?: string }).code;
       setBusy(false);
