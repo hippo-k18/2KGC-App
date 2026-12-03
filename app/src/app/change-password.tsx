@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
-import { Redirect, useRouter } from 'expo-router';
+import { Redirect } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 
@@ -60,7 +60,6 @@ import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 export default function ChangePasswordScreen() {
   const colors = useTheme();
   const { user, profile, loading } = useAuth();
-  const router = useRouter();
 
   const [current, setCurrent] = useState('');
   const [next, setNext] = useState('');
@@ -74,12 +73,10 @@ export default function ChangePasswordScreen() {
   // then, and a form offering to change a password nobody asked about is worse
   // than a redirect.
   //
-  // Not while saving: `updateDoc` lowers the flag in the local cache at once,
-  // before the server has accepted it. Redirecting on that optimistic copy
-  // left the screen, and a refused write then raised the flag again under
-  // /home, bouncing the navigator until React gave up (T480 round 2). The
-  // screen stays put until the write is acknowledged, then navigates itself.
-  if (profile && profile.mustChangePassword !== true && !busy) return <Redirect href="/home" />;
+  // That redirect lives in the root navigator now, with the other direction,
+  // and acts only on the server-confirmed flag (`lib/auth/password-gate.ts`).
+  // Doing it here too, on the cached profile, is what let a refused write
+  // bounce the two screens off each other (T480 rounds 2 and 3).
 
   /**
    * Firebase's own floor, stated here rather than imported from the web app.
@@ -160,10 +157,9 @@ export default function ChangePasswordScreen() {
         return;
       }
 
-      // The server has the flag down now, so moving on cannot be undone by a
-      // rollback. Navigating here rather than waiting for the redirect below:
-      // that redirect is held off while `busy` (see there).
-      router.replace('/home');
+      // Nothing to navigate: the server has accepted the flag, its confirming
+      // snapshot reaches the root navigator, and the gate sends the attendee
+      // to Home. One decision-maker, so nothing here can disagree with it.
     } catch (err) {
       const code = (err as { code?: string }).code;
       setBusy(false);

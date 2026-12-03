@@ -12,6 +12,12 @@ export interface DocumentResult<T> {
    * completely different screens.
    */
   data: T | null;
+  /**
+   * True while `data` includes a local write the server has not accepted yet
+   * (`hasPendingWrites`). Only kept current when the caller passes
+   * `{ includeMetadataChanges: true }`; otherwise it can lag behind.
+   */
+  pending: boolean;
   error: Error | null;
   status: DataStatus;
   /** `status === 'loading'`. */
@@ -41,13 +47,20 @@ export function useDocument<T>(
   buildRef: () => DocumentReference | null,
   deps: unknown[],
   map: (id: string, data: any) => T,
+  options?: { includeMetadataChanges?: boolean },
 ): DocumentResult<T> {
   // `status` is tracked rather than inferred from `data === null` the way
   // `useCollection` originally did: for a document, "absent" is a real, settled
   // answer — it is how a first sign-in is detected — and must not read as
   // "still loading" forever, nor as a denial.
-  const [state, setState] = useState<{ data: T | null; status: DataStatus; error: Error | null }>({
+  const [state, setState] = useState<{
+    data: T | null;
+    pending: boolean;
+    status: DataStatus;
+    error: Error | null;
+  }>({
     data: null,
+    pending: false,
     status: 'loading',
     error: null,
   });
@@ -61,13 +74,14 @@ export function useDocument<T>(
   useEffect(() => {
     // Reset before resubscribing, so a change of deps never shows the previous
     // document's contents as though they were the new one's.
-    setState({ data: null, status: 'loading', error: null });
+    setState({ data: null, pending: false, status: 'loading', error: null });
 
     const ref = buildRef();
     if (!ref) return;
 
     return onSnapshot(
       ref,
+      { includeMetadataChanges: options?.includeMetadataChanges ?? false },
       (snap) => {
         try {
           if (!snap.exists()) {
@@ -82,24 +96,29 @@ export function useDocument<T>(
             // server-confirmed absence is worth reporting as an absence; until
             // then this stays in `loading`, which is the truth.
             if (snap.metadata.fromCache) return;
-            setState({ data: null, status: 'ready', error: null });
+            setState({ data: null, pending: false, status: 'ready', error: null });
             return;
           }
-          setState({ data: map(snap.id, snap.data()), status: 'ready', error: null });
+          setState({
+            data: map(snap.id, snap.data()),
+            pending: snap.metadata.hasPendingWrites,
+            status: 'ready',
+            error: null,
+          });
         } catch (e) {
           // `map` runs inside the snapshot callback, where the error observer
           // below cannot see it, so one malformed document would throw out of
           // the SDK and unmount the tree.
           const err = e instanceof Error ? e : new Error(String(e));
           console.warn('[firestore] document mapping failed:', err.message);
-          setState((prev) => ({ data: prev.data, status: 'error', error: err }));
+          setState((prev) => ({ ...prev, status: 'error', error: err }));
         }
       },
       (e) => {
         // Terminal, like the collection listener's: a denied stream is closed by
         // the SDK and never reopened, so `retry` is the only way back.
         console.warn('[firestore] document listener failed:', e.code, e.message);
-        setState((prev) => ({ data: prev.data, status: 'error', error: e as Error }));
+        setState((prev) => ({ ...prev, status: 'error', error: e as Error }));
       },
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -107,6 +126,7 @@ export function useDocument<T>(
 
   return {
     data: state.data,
+    pending: state.pending,
     error: state.error,
     status: state.status,
     loading: state.status === 'loading',

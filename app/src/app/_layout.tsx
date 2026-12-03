@@ -11,6 +11,7 @@ import { EventClosedScreen, JoinCodeScreen } from '@/components/access-gate';
 import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
+import { passwordRedirect } from '@/lib/auth/password-gate';
 import { AppAccessProvider, useAppAccess } from '@/lib/data/app-access';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
 import { initAppearance } from '@/lib/appearance';
@@ -57,7 +58,7 @@ const navThemes = {
 const AUTH_TIMEOUT_MS = 8000;
 
 function RootNavigator() {
-  const { loading, user, profile } = useAuth();
+  const { loading, user, profile, mustChangePassword } = useAuth();
   const { state: accessState, access } = useAppAccess();
   const pathname = usePathname();
   const [timedOut, setTimedOut] = useState(false);
@@ -93,9 +94,12 @@ function RootNavigator() {
    * "unknown" as "must change" would strand the entire existing attendee list
    * behind a prompt asking for a temporary password they were never given.
    */
-  if (user && profile?.mustChangePassword === true && pathname !== '/change-password') {
-    return <Redirect href="/change-password" />;
-  }
+  //
+  // Both directions are decided here and only here, on the server-confirmed
+  // flag (`lib/auth/password-gate.ts`, T480 round 3). The form itself never
+  // redirects, so the two can no longer bounce off each other.
+  const gate = passwordRedirect({ signedIn: Boolean(user), mustChange: mustChangePassword, pathname });
+  if (gate) return <Redirect href={gate} />;
 
   /**
    * The access window, and the event code.

@@ -15,6 +15,7 @@ import { COLLECTIONS, EVENT_ID, type UserDoc, type WithId } from '@kgc/shared';
 
 import { useDocument } from '@/lib/data/use-document';
 import { RegistrationPointer } from '@/lib/data/registration-pointer';
+import { confirmedMustChange } from '@/lib/auth/password-gate';
 import { runWrite } from '@/lib/data/write';
 import { getDb, getFirebaseAuth, isFirebaseConfigured } from '@/lib/firebase/client';
 
@@ -43,6 +44,12 @@ interface AuthState {
    * failing on send.
    */
   isDemo: boolean;
+  /**
+   * `mustChangePassword` as the server last confirmed it, never the
+   * optimistic local copy (`lib/auth/password-gate.ts`). The password gate
+   * reads this and nothing else.
+   */
+  mustChangePassword: boolean | undefined;
   /** True until the first auth state resolves. Render nothing auth-dependent. */
   loading: boolean;
   /**
@@ -59,6 +66,7 @@ const AuthContext = createContext<AuthState>({
   profileError: null,
   retryProfile: () => {},
   isDemo: false,
+  mustChangePassword: undefined,
   loading: true,
   configured: false,
 });
@@ -106,6 +114,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // observer unmounts the entire app.
   const {
     data: profile,
+    pending: profilePending,
     loading: profileLoading,
     error: profileError,
     retry: retryProfile,
@@ -113,7 +122,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => (uid ? doc(getDb(), COLLECTIONS.users, uid) : null),
     [uid],
     (id, d) => ({ id, ...d }) as WithId<UserDoc>,
+    // So the snapshot that confirms a write arrives even when the data does
+    // not change; the password gate waits for exactly that.
+    { includeMetadataChanges: true },
   );
+
+  // Updated during render from the latest snapshot. A pending snapshot keeps
+  // the previous confirmed value, so a refused write never moves the gate.
+  const confirmedRef = useRef<{ uid: string | undefined; value: boolean | undefined }>({
+    uid: undefined,
+    value: undefined,
+  });
+  if (confirmedRef.current.uid !== uid) confirmedRef.current = { uid, value: undefined };
+  confirmedRef.current.value = confirmedMustChange(
+    confirmedRef.current.value,
+    profile ? { value: profile.mustChangePassword, pending: profilePending } : null,
+  );
+  const mustChangePassword = confirmedRef.current.value;
 
   const { error: createError, reset: resetCreate } = useCreateProfileOnFirstSignIn(
     auth.user,
@@ -136,10 +161,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profileError: profileError ?? createError,
       retryProfile: retry,
       isDemo,
+      mustChangePassword,
       loading: auth.loading,
       configured,
     }),
-    [auth.user, auth.loading, profile, profileError, createError, retry, configured, isDemo],
+    [auth.user, auth.loading, profile, profileError, createError, retry, configured, isDemo, mustChangePassword],
   );
 
   return (
