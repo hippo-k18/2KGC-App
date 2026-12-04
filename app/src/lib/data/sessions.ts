@@ -87,7 +87,11 @@ export function useDays(sessions: Session[] | null): string[] {
 
 export interface AgendaFilters {
   day: string | null;
-  trackId: string | null;
+  /**
+   * Tracks to show; a session in any one of them passes. Empty means every
+   * track, so "no filter" and "all ticked" never need telling apart.
+   */
+  trackIds: string[];
   search: string;
 }
 
@@ -129,14 +133,17 @@ export function isSearching(search: string): boolean {
  * query and the scope.
  *
  * The track filter still applies during a search, because the header carries the
- * active track's name the whole time and so that narrowing is never invisible.
+ * active tracks the whole time and so that narrowing is never invisible.
+ *
+ * Several tracks combine as "any of": somebody ticking Health Care and Finance
+ * wants both programmes, not the few sessions tagged with both.
  */
 export function filterSessions(sessions: Session[], f: AgendaFilters): Session[] {
   const needle = f.search.trim().toLowerCase();
   const day = needle ? null : f.day;
   return sessions.filter((s) => {
     if (day && s.day !== day) return false;
-    if (f.trackId && !(s.trackIds ?? []).includes(f.trackId)) return false;
+    if (f.trackIds.length && !(s.trackIds ?? []).some((t) => f.trackIds.includes(t))) return false;
     if (!needle) return true;
     return (
       s.title.toLowerCase().includes(needle) ||
@@ -144,6 +151,36 @@ export function filterSessions(sessions: Session[], f: AgendaFilters): Session[]
       (s.roomName ?? '').toLowerCase().includes(needle)
     );
   });
+}
+
+/**
+ * How many sessions each track holds, for the counts in the Tracks sheet.
+ *
+ * Counted over what the screen is showing apart from the track filter itself:
+ * the selected day, or the whole agenda while a search is active (the same
+ * scope `filterSessions` uses). So "Health Care (4)" means ticking it adds four
+ * rows to the list in front of you. Counting the whole programme instead would
+ * promise twelve and show four. A session in two tracks counts in both.
+ */
+export function countSessionsByTrack(
+  sessions: Session[],
+  scope: Pick<AgendaFilters, 'day' | 'search'>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const s of filterSessions(sessions, { ...scope, trackIds: [] })) {
+    for (const t of new Set(s.trackIds ?? [])) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * What the header and empty states call the track selection: the one name, or
+ * "2 tracks". `null` when no track is selected.
+ */
+export function tracksLabel(names: string[]): string | null {
+  if (names.length === 0) return null;
+  if (names.length === 1) return names[0];
+  return `${names.length} tracks`;
 }
 
 /**

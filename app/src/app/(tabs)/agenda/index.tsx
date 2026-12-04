@@ -8,11 +8,11 @@ import { isGated } from '@kgc/shared';
 import { DECORATIVE } from '@/components/a11y';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { FilterChip } from '@/components/filter-chip';
 import { Icon } from '@/components/icon';
 import { groupEdge } from '@/components/list-row';
 import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
+import { TrackFilter } from '@/components/track-filter';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
@@ -20,11 +20,14 @@ import { useTheme } from '@/hooks/use-theme';
 import { useCommunityPosts } from '@/lib/data/community';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import {
+  countSessionsByTrack,
   filterSessions,
   formatClock,
+  formatDayLong,
   formatDayTab,
   formatTime,
   isSearching,
+  tracksLabel,
   useDays,
   useSessions,
   type Session,
@@ -67,15 +70,16 @@ const MONTHS = [
  * several times a day, often while walking between buildings.
  *
  * T458 layout: a large title with Full / Mine beside it, a search field, a
- * five-column day picker, a row of track chips, then the sessions under
+ * five-column day picker, a Tracks filter button, then the sessions under
  * time-slot labels, each slot one grouped card. A row is the title, "Room,
  * Speakers", the track as a 7pt dot and its name, and a round add button.
  *
  * Decisions kept from the earlier build:
  *
- * 1. **The track filter persists across days.** `trackId` is screen state that
- *    choosing a day never touches, so a five-track attendee can hold one track
- *    all week. The selected chip shows which filter is on.
+ * 1. **The track filter persists across days.** `trackIds` is screen state that
+ *    choosing a day never touches, so an attendee can hold their tracks all
+ *    week. The Tracks button shows which filter is on, and several tracks can
+ *    be ticked at once in its sheet (`components/track-filter.tsx`).
  *
  * 2. **No engagement strip.** Nothing in this data model counts check-ins,
  *    likes or comments per session, so none are drawn.
@@ -99,19 +103,35 @@ export default function AgendaScreen() {
   const { posts: meetups } = useCommunityPosts('meetup');
 
   const [day, setDay] = useState<string | null>(null);
-  const [trackId, setTrackId] = useState<string | null>(null);
+  const [pickedTrackIds, setTrackIds] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [mine, setMine] = useState(false);
 
   const activeDay = day ?? days[0] ?? null;
-  const activeTrack = tracks.find((t) => t.id === trackId) ?? null;
+  // A ticked track the organizers have since deleted would narrow the list
+  // with nothing on screen naming it, so only listed tracks count.
+  const trackIds = useMemo(
+    () => pickedTrackIds.filter((id) => tracks.some((t) => t.id === id)),
+    [pickedTrackIds, tracks],
+  );
+  const trackLabel = tracksLabel(
+    tracks.filter((t) => trackIds.includes(t.id)).map((t) => t.name),
+  );
   const searching = isSearching(search);
 
   const visible = useMemo(() => {
     if (!sessions) return [];
-    const matched = filterSessions(sessions, { day: activeDay, trackId, search });
+    const matched = filterSessions(sessions, { day: activeDay, trackIds, search });
     return mine ? matched.filter((s) => saved.has(s.id)) : matched;
-  }, [sessions, activeDay, trackId, search, mine, saved]);
+  }, [sessions, activeDay, trackIds, search, mine, saved]);
+
+  // Counted over the selected day (the whole agenda while searching), so the
+  // number beside a track is what ticking it adds to this list. See
+  // `countSessionsByTrack`.
+  const trackCounts = useMemo(
+    () => countSessionsByTrack(sessions ?? [], { day: activeDay, search }),
+    [sessions, activeDay, search],
+  );
 
   const matchedDays = useMemo(() => new Set(visible.map((s) => s.day)).size, [visible]);
 
@@ -142,7 +162,7 @@ export default function AgendaScreen() {
         <SearchScope
           results={visible.length}
           days={matchedDays}
-          trackName={activeTrack?.name}
+          trackName={trackLabel ?? undefined}
           mine={mine}
           onClear={() => setSearch('')}
         />
@@ -151,28 +171,19 @@ export default function AgendaScreen() {
       )}
       {tracksError ? <DataErrorBanner error={tracksError} subject="the track list" /> : null}
       {tracks.length ? (
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          accessibilityLabel="Tracks"
-          style={{ flexGrow: 0 }}
-          contentContainerStyle={{
-            gap: Spacing.sm,
-            paddingHorizontal: Layout.cardGutter,
-            paddingTop: 14,
-            paddingBottom: 2,
-          }}>
-          <FilterChip label="All tracks" selected={trackId === null} onPress={() => setTrackId(null)} />
-          {tracks.map((t) => (
-            <FilterChip
-              key={t.id}
-              label={t.name}
-              dotColor={t.color}
-              selected={trackId === t.id}
-              onPress={() => setTrackId(trackId === t.id ? null : t.id)}
-            />
-          ))}
-        </ScrollView>
+        <TrackFilter
+          tracks={tracks}
+          selected={trackIds}
+          counts={trackCounts}
+          countScope={
+            searching
+              ? 'Sessions in your search'
+              : activeDay
+                ? `Sessions on ${formatDayLong(activeDay)}`
+                : 'Sessions'
+          }
+          onChange={setTrackIds}
+        />
       ) : null}
     </TabHeader>
   );
@@ -232,7 +243,8 @@ export default function AgendaScreen() {
             <AgendaEmpty
               mine={mine}
               search={search}
-              trackName={activeTrack?.name}
+              trackName={trackLabel ?? undefined}
+              trackCount={trackIds.length}
               programmeDays={days.length}
             />
           )
@@ -402,6 +414,7 @@ function SearchScope({
       ? 'No results'
       : `${results} ${results === 1 ? 'result' : 'results'} across ` +
         `${days} ${days === 1 ? 'day' : 'days'}`;
+  // `trackName` is one track's name or "2 tracks"; both read after "in".
   const scope = [mine ? 'in your agenda' : null, trackName ? `in ${trackName}` : null]
     .filter(Boolean)
     .join(', ');
@@ -658,11 +671,14 @@ function AgendaEmpty({
   mine,
   search,
   trackName,
+  trackCount,
   programmeDays,
 }: {
   mine: boolean;
   search: string;
+  /** One track's name, or "2 tracks" (`tracksLabel`). */
   trackName?: string;
+  trackCount: number;
   programmeDays: number;
 }) {
   const query = search.trim();
@@ -679,7 +695,8 @@ function AgendaEmpty({
         icon="magnifyingglass"
         title={`No sessions match “${query}”`}
         message={
-          `Searched ${where}.` + (trackName ? ' Try clearing the track filter.' : '')
+          `Searched ${where}.` +
+          (trackName ? ` Try clearing the track ${trackCount > 1 ? 'filters' : 'filter'}.` : '')
         }
       />
     );
