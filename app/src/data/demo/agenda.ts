@@ -3,7 +3,7 @@ import { Timestamp } from 'firebase/firestore';
 import { EVENT_ID, TIME_ZONE, type SessionDoc, type SessionFormat, type SpeakerDoc, type TrackDoc, type WithId } from '@kgc/shared';
 
 /**
- * The sample KGC 2027 programme: three days, six tracks, six rooms.
+ * The sample KGC 2027 programme: five days, six tracks, six rooms.
  *
  * Shown only when the real `sessions` collection is empty (see
  * `lib/data/fixture-fallback-core.ts`). Every person, company and talk here is
@@ -23,7 +23,11 @@ function instant(local: string): Timestamp {
   return Timestamp.fromMillis(Date.UTC(y, m - 1, d, h + EDT_OFFSET_HOURS, min));
 }
 
-export const FIXTURE_DAYS = ['2027-05-04', '2027-05-05', '2027-05-06'] as const;
+/**
+ * Monday 3 to Friday 7 May 2027, KGC 2027's real dates: workshops open the
+ * week (Monday and Tuesday) and the main conference closes it.
+ */
+export const FIXTURE_DAYS = ['2027-05-03', '2027-05-04', '2027-05-05', '2027-05-06', '2027-05-07'] as const;
 
 export interface FixtureRoom {
   id: string;
@@ -93,52 +97,63 @@ const SPEAKER_ROWS: [string, string, string, string, string][] = [
 type Row = [string, number, string, string, string, SessionFormat, string[], string[], string, string[]];
 
 const SESSION_ROWS: Row[] = [
-  // Day 1, Tuesday 4 May
-  ['demo-s-101', 0, '08:00', '09:00', 'demo-room-expo', 'social', [], [], 'Registration and breakfast', ['networking']],
-  ['demo-s-102', 0, '09:00', '09:45', 'demo-room-main', 'keynote', ['demo-track-kg'], ['demo-sp-01'], 'Opening keynote: the graph is the product', ['strategy', 'knowledge graphs']],
-  ['demo-s-103', 0, '10:00', '10:45', 'demo-room-bryant', 'talk', ['demo-track-rag'], ['demo-sp-02'], 'GraphRAG in production: what broke and what held', ['RAG', 'LLMs', 'knowledge graphs']],
-  ['demo-s-104', 0, '10:00', '10:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-03'], 'Ontologies people will actually reuse', ['ontologies', 'semantics']],
-  ['demo-s-105', 0, '10:00', '11:30', 'demo-room-studio', 'workshop', ['demo-track-eng'], ['demo-sp-04', 'demo-sp-21'], 'Workshop: loading a property graph from 300 sources', ['data engineering', 'ETL']],
-  ['demo-s-106', 0, '11:00', '11:45', 'demo-room-bryant', 'talk', ['demo-track-analytics'], ['demo-sp-05'], 'Graph neural networks for fraud rings', ['GNN', 'fraud', 'graph analytics']],
-  ['demo-s-107', 0, '11:00', '11:45', 'demo-room-library', 'talk', ['demo-track-industry'], ['demo-sp-06'], 'From data lake to clinical knowledge graph in 18 months', ['healthcare', 'knowledge graphs']],
-  ['demo-s-108', 0, '12:00', '13:00', 'demo-room-expo', 'social', [], [], 'Lunch in the Expo Hall', ['networking']],
-  ['demo-s-109', 0, '13:00', '13:45', 'demo-room-main', 'panel', ['demo-track-rag', 'demo-track-kg'], ['demo-sp-13', 'demo-sp-24', 'demo-sp-02'], 'Panel: do language models need knowledge graphs?', ['LLMs', 'RAG', 'knowledge graphs']],
-  ['demo-s-110', 0, '14:00', '14:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-20'], 'SHACL at scale: validating a billion triples overnight', ['SHACL', 'RDF', 'ontologies']],
-  ['demo-s-111', 0, '14:00', '14:45', 'demo-room-bryant', 'talk', ['demo-track-industry'], ['demo-sp-10'], 'Connecting 90 years of news with a graph', ['media', 'entity linking']],
-  ['demo-s-112', 0, '15:00', '15:45', 'demo-room-library', 'talk', ['demo-track-eng'], ['demo-sp-11'], 'Lineage and risk data in one model', ['finance', 'data lineage']],
-  ['demo-s-113', 0, '16:00', '16:45', 'demo-room-main', 'keynote', ['demo-track-analytics'], ['demo-sp-15'], 'Query engines are converging, and that is good news', ['query engines', 'graph databases']],
-  ['demo-s-114', 0, '17:30', '19:30', 'demo-room-expo', 'social', [], [], 'Welcome reception', ['networking']],
+  // Monday 3 May: workshops and tutorials
+  ['demo-s-001', 0, '08:30', '09:30', 'demo-room-expo', 'social', [], [], 'Workshop day registration and coffee', ['networking']],
+  ['demo-s-002', 0, '09:30', '12:30', 'demo-room-studio', 'workshop', ['demo-track-kg'], ['demo-sp-15', 'demo-sp-19'], 'Tutorial: property graphs and RDF side by side', ['knowledge graphs', 'RDF', 'Cypher']],
+  ['demo-s-003', 0, '09:30', '12:30', 'demo-room-bryant', 'workshop', ['demo-track-onto'], ['demo-sp-14'], 'Tutorial: SHACL for people who have never written it', ['ontologies', 'SHACL']],
+  ['demo-s-004', 0, '13:30', '16:30', 'demo-room-studio', 'workshop', ['demo-track-rag'], ['demo-sp-13', 'demo-sp-17'], 'Workshop: evaluating a GraphRAG pipeline', ['RAG', 'evaluation', 'LLMs']],
+  ['demo-s-005', 0, '13:30', '16:30', 'demo-room-sixth', 'workshop', ['demo-track-analytics'], ['demo-sp-05'], 'Workshop: graph algorithms on a laptop', ['graph analytics', 'algorithms']],
+  // Tuesday 4 May
+  ['demo-s-101', 1, '08:00', '09:00', 'demo-room-expo', 'social', [], [], 'Registration and breakfast', ['networking']],
+  ['demo-s-102', 1, '09:00', '09:45', 'demo-room-main', 'keynote', ['demo-track-kg'], ['demo-sp-01'], 'Opening keynote: the graph is the product', ['strategy', 'knowledge graphs']],
+  ['demo-s-103', 1, '10:00', '10:45', 'demo-room-bryant', 'talk', ['demo-track-rag'], ['demo-sp-02'], 'GraphRAG in production: what broke and what held', ['RAG', 'LLMs', 'knowledge graphs']],
+  ['demo-s-104', 1, '10:00', '10:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-03'], 'Ontologies people will actually reuse', ['ontologies', 'semantics']],
+  ['demo-s-105', 1, '10:00', '11:30', 'demo-room-studio', 'workshop', ['demo-track-eng'], ['demo-sp-04', 'demo-sp-21'], 'Workshop: loading a property graph from 300 sources', ['data engineering', 'ETL']],
+  ['demo-s-106', 1, '11:00', '11:45', 'demo-room-bryant', 'talk', ['demo-track-analytics'], ['demo-sp-05'], 'Graph neural networks for fraud rings', ['GNN', 'fraud', 'graph analytics']],
+  ['demo-s-107', 1, '11:00', '11:45', 'demo-room-library', 'talk', ['demo-track-industry'], ['demo-sp-06'], 'From data lake to clinical knowledge graph in 18 months', ['healthcare', 'knowledge graphs']],
+  ['demo-s-108', 1, '12:00', '13:00', 'demo-room-expo', 'social', [], [], 'Lunch in the Expo Hall', ['networking']],
+  ['demo-s-109', 1, '13:00', '13:45', 'demo-room-main', 'panel', ['demo-track-rag', 'demo-track-kg'], ['demo-sp-13', 'demo-sp-24', 'demo-sp-02'], 'Panel: do language models need knowledge graphs?', ['LLMs', 'RAG', 'knowledge graphs']],
+  ['demo-s-110', 1, '14:00', '14:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-20'], 'SHACL at scale: validating a billion triples overnight', ['SHACL', 'RDF', 'ontologies']],
+  ['demo-s-111', 1, '14:00', '14:45', 'demo-room-bryant', 'talk', ['demo-track-industry'], ['demo-sp-10'], 'Connecting 90 years of news with a graph', ['media', 'entity linking']],
+  ['demo-s-112', 1, '15:00', '15:45', 'demo-room-library', 'talk', ['demo-track-eng'], ['demo-sp-11'], 'Lineage and risk data in one model', ['finance', 'data lineage']],
+  ['demo-s-113', 1, '16:00', '16:45', 'demo-room-main', 'keynote', ['demo-track-analytics'], ['demo-sp-15'], 'Query engines are converging, and that is good news', ['query engines', 'graph databases']],
+  ['demo-s-114', 1, '17:30', '19:30', 'demo-room-expo', 'social', [], [], 'Welcome reception', ['networking']],
 
-  // Day 2, Wednesday 5 May
-  ['demo-s-201', 1, '08:00', '09:00', 'demo-room-expo', 'social', [], [], 'Breakfast and coffee', ['networking']],
-  ['demo-s-202', 1, '09:00', '09:45', 'demo-room-main', 'keynote', ['demo-track-rag'], ['demo-sp-24'], 'Measuring when structure helps a model', ['LLMs', 'evaluation', 'RAG']],
-  ['demo-s-203', 1, '10:00', '10:45', 'demo-room-bryant', 'talk', ['demo-track-kg'], ['demo-sp-07'], 'Contracts as graphs: clauses, parties and obligations', ['legal', 'knowledge graphs', 'NLP']],
-  ['demo-s-204', 1, '10:00', '10:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-14'], 'An ontology for drug discovery, five years in', ['life sciences', 'ontologies']],
-  ['demo-s-205', 1, '10:00', '12:00', 'demo-room-studio', 'workshop', ['demo-track-rag'], ['demo-sp-17', 'demo-sp-19'], 'Workshop: build a GraphRAG app in two hours', ['RAG', 'embeddings', 'LLMs']],
-  ['demo-s-206', 1, '11:00', '11:45', 'demo-room-bryant', 'talk', ['demo-track-analytics'], ['demo-sp-22'], 'Finding the bottleneck in a global supply graph', ['supply chain', 'graph analytics']],
-  ['demo-s-207', 1, '11:00', '11:45', 'demo-room-library', 'talk', ['demo-track-industry'], ['demo-sp-18'], 'Open city data as a knowledge graph', ['public sector', 'open data']],
-  ['demo-s-208', 1, '12:00', '13:00', 'demo-room-expo', 'social', [], [], 'Lunch and poster session', ['networking', 'posters']],
-  ['demo-s-209', 1, '13:00', '13:45', 'demo-room-main', 'talk', ['demo-track-kg'], ['demo-sp-12', 'demo-sp-23'], 'Designing search over connected data', ['search', 'UX']],
-  ['demo-s-210', 1, '14:00', '14:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-08'], 'Provenance you can query', ['provenance', 'RDF']],
-  ['demo-s-211', 1, '14:00', '14:45', 'demo-room-bryant', 'talk', ['demo-track-eng'], ['demo-sp-09'], 'Ports, ships and containers as one live graph', ['streaming', 'logistics']],
-  ['demo-s-212', 1, '15:00', '15:45', 'demo-room-library', 'panel', ['demo-track-industry'], ['demo-sp-16', 'demo-sp-06', 'demo-sp-11'], 'Panel: governing a graph everyone wants to read', ['governance', 'access control']],
-  ['demo-s-213', 1, '16:00', '16:45', 'demo-room-main', 'talk', ['demo-track-analytics'], ['demo-sp-05', 'demo-sp-15'], 'Entity resolution with graph embeddings', ['entity resolution', 'embeddings', 'GNN']],
-  ['demo-s-214', 1, '18:00', '20:00', 'demo-room-expo', 'social', [], [], 'Graph community meetup', ['networking']],
+  // Wednesday 5 May
+  ['demo-s-201', 2, '08:00', '09:00', 'demo-room-expo', 'social', [], [], 'Breakfast and coffee', ['networking']],
+  ['demo-s-202', 2, '09:00', '09:45', 'demo-room-main', 'keynote', ['demo-track-rag'], ['demo-sp-24'], 'Measuring when structure helps a model', ['LLMs', 'evaluation', 'RAG']],
+  ['demo-s-203', 2, '10:00', '10:45', 'demo-room-bryant', 'talk', ['demo-track-kg'], ['demo-sp-07'], 'Contracts as graphs: clauses, parties and obligations', ['legal', 'knowledge graphs', 'NLP']],
+  ['demo-s-204', 2, '10:00', '10:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-14'], 'An ontology for drug discovery, five years in', ['life sciences', 'ontologies']],
+  ['demo-s-205', 2, '10:00', '12:00', 'demo-room-studio', 'workshop', ['demo-track-rag'], ['demo-sp-17', 'demo-sp-19'], 'Workshop: build a GraphRAG app in two hours', ['RAG', 'embeddings', 'LLMs']],
+  ['demo-s-206', 2, '11:00', '11:45', 'demo-room-bryant', 'talk', ['demo-track-analytics'], ['demo-sp-22'], 'Finding the bottleneck in a global supply graph', ['supply chain', 'graph analytics']],
+  ['demo-s-207', 2, '11:00', '11:45', 'demo-room-library', 'talk', ['demo-track-industry'], ['demo-sp-18'], 'Open city data as a knowledge graph', ['public sector', 'open data']],
+  ['demo-s-208', 2, '12:00', '13:00', 'demo-room-expo', 'social', [], [], 'Lunch and poster session', ['networking', 'posters']],
+  ['demo-s-209', 2, '13:00', '13:45', 'demo-room-main', 'talk', ['demo-track-kg'], ['demo-sp-12', 'demo-sp-23'], 'Designing search over connected data', ['search', 'UX']],
+  ['demo-s-210', 2, '14:00', '14:45', 'demo-room-sixth', 'talk', ['demo-track-onto'], ['demo-sp-08'], 'Provenance you can query', ['provenance', 'RDF']],
+  ['demo-s-211', 2, '14:00', '14:45', 'demo-room-bryant', 'talk', ['demo-track-eng'], ['demo-sp-09'], 'Ports, ships and containers as one live graph', ['streaming', 'logistics']],
+  ['demo-s-212', 2, '15:00', '15:45', 'demo-room-library', 'panel', ['demo-track-industry'], ['demo-sp-16', 'demo-sp-06', 'demo-sp-11'], 'Panel: governing a graph everyone wants to read', ['governance', 'access control']],
+  ['demo-s-213', 2, '16:00', '16:45', 'demo-room-main', 'talk', ['demo-track-analytics'], ['demo-sp-05', 'demo-sp-15'], 'Entity resolution with graph embeddings', ['entity resolution', 'embeddings', 'GNN']],
+  ['demo-s-214', 2, '18:00', '20:00', 'demo-room-expo', 'social', [], [], 'Graph community meetup', ['networking']],
 
-  // Day 3, Thursday 6 May
-  ['demo-s-301', 2, '08:00', '09:00', 'demo-room-expo', 'social', [], [], 'Breakfast and coffee', ['networking']],
-  ['demo-s-302', 2, '09:00', '09:45', 'demo-room-main', 'keynote', ['demo-track-onto'], ['demo-sp-08'], 'Semantics is a team sport', ['semantics', 'ontologies']],
-  ['demo-s-303', 2, '10:00', '10:45', 'demo-room-bryant', 'talk', ['demo-track-rag'], ['demo-sp-13'], 'Structured context for long documents', ['LLMs', 'RAG']],
-  ['demo-s-304', 2, '10:00', '10:45', 'demo-room-sixth', 'talk', ['demo-track-eng'], ['demo-sp-21'], 'Most data problems are naming problems', ['data modeling', 'data engineering']],
-  ['demo-s-305', 2, '10:00', '11:30', 'demo-room-studio', 'workshop', ['demo-track-onto'], ['demo-sp-03', 'demo-sp-20'], 'Workshop: modelling your first domain ontology', ['ontologies', 'OWL', 'SHACL']],
-  ['demo-s-306', 2, '11:00', '11:45', 'demo-room-bryant', 'talk', ['demo-track-kg'], ['demo-sp-11'], 'A knowledge graph for regulatory reporting', ['finance', 'knowledge graphs']],
-  ['demo-s-307', 2, '11:00', '11:45', 'demo-room-library', 'talk', ['demo-track-analytics'], ['demo-sp-22', 'demo-sp-09'], 'Graph algorithms on a budget', ['graph analytics', 'algorithms']],
-  ['demo-s-308', 2, '12:00', '13:00', 'demo-room-expo', 'social', [], [], 'Lunch in the Expo Hall', ['networking']],
-  ['demo-s-309', 2, '13:00', '13:45', 'demo-room-main', 'talk', ['demo-track-industry'], ['demo-sp-14'], 'What a drug discovery graph taught us about trust', ['life sciences', 'trust']],
-  ['demo-s-310', 2, '14:00', '14:45', 'demo-room-sixth', 'talk', ['demo-track-rag'], ['demo-sp-17'], 'Graph-aware embeddings for retrieval', ['embeddings', 'RAG']],
-  ['demo-s-311', 2, '14:00', '14:45', 'demo-room-bryant', 'talk', ['demo-track-kg'], ['demo-sp-10', 'demo-sp-12'], 'Two teams, one graph: a merger story', ['knowledge graphs', 'data integration']],
-  ['demo-s-312', 2, '15:00', '15:45', 'demo-room-main', 'keynote', ['demo-track-kg'], ['demo-sp-01', 'demo-sp-24'], 'Closing keynote: what we build next', ['strategy']],
-  ['demo-s-313', 2, '16:00', '17:00', 'demo-room-expo', 'social', [], [], 'Farewell drinks', ['networking']],
+  // Thursday 6 May
+  ['demo-s-301', 3, '08:00', '09:00', 'demo-room-expo', 'social', [], [], 'Breakfast and coffee', ['networking']],
+  ['demo-s-302', 3, '09:00', '09:45', 'demo-room-main', 'keynote', ['demo-track-onto'], ['demo-sp-08'], 'Semantics is a team sport', ['semantics', 'ontologies']],
+  ['demo-s-303', 3, '10:00', '10:45', 'demo-room-bryant', 'talk', ['demo-track-rag'], ['demo-sp-13'], 'Structured context for long documents', ['LLMs', 'RAG']],
+  ['demo-s-304', 3, '10:00', '10:45', 'demo-room-sixth', 'talk', ['demo-track-eng'], ['demo-sp-21'], 'Most data problems are naming problems', ['data modeling', 'data engineering']],
+  ['demo-s-305', 3, '10:00', '11:30', 'demo-room-studio', 'workshop', ['demo-track-onto'], ['demo-sp-03', 'demo-sp-20'], 'Workshop: modelling your first domain ontology', ['ontologies', 'OWL', 'SHACL']],
+  ['demo-s-306', 3, '11:00', '11:45', 'demo-room-bryant', 'talk', ['demo-track-kg'], ['demo-sp-11'], 'A knowledge graph for regulatory reporting', ['finance', 'knowledge graphs']],
+  ['demo-s-307', 3, '11:00', '11:45', 'demo-room-library', 'talk', ['demo-track-analytics'], ['demo-sp-22', 'demo-sp-09'], 'Graph algorithms on a budget', ['graph analytics', 'algorithms']],
+  ['demo-s-308', 3, '12:00', '13:00', 'demo-room-expo', 'social', [], [], 'Lunch in the Expo Hall', ['networking']],
+  ['demo-s-309', 3, '13:00', '13:45', 'demo-room-main', 'talk', ['demo-track-industry'], ['demo-sp-14'], 'What a drug discovery graph taught us about trust', ['life sciences', 'trust']],
+  ['demo-s-310', 3, '14:00', '14:45', 'demo-room-sixth', 'talk', ['demo-track-rag'], ['demo-sp-17'], 'Graph-aware embeddings for retrieval', ['embeddings', 'RAG']],
+  ['demo-s-311', 3, '14:00', '14:45', 'demo-room-bryant', 'talk', ['demo-track-kg'], ['demo-sp-10', 'demo-sp-12'], 'Two teams, one graph: a merger story', ['knowledge graphs', 'data integration']],
+  // Friday 7 May
+  ['demo-s-401', 4, '09:00', '09:45', 'demo-room-main', 'keynote', ['demo-track-industry'], ['demo-sp-06'], 'Keynote: a clinical knowledge graph, five years in', ['healthcare', 'strategy']],
+  ['demo-s-402', 4, '10:00', '10:45', 'demo-room-bryant', 'talk', ['demo-track-eng'], ['demo-sp-11'], 'Lineage you can query: risk data at a bank', ['lineage', 'finance']],
+  ['demo-s-403', 4, '10:00', '10:45', 'demo-room-sixth', 'talk', ['demo-track-rag'], ['demo-sp-24'], 'When the graph helps the model, and when it does not', ['RAG', 'evaluation']],
+  ['demo-s-404', 4, '11:00', '12:00', 'demo-room-library', 'panel', ['demo-track-onto'], ['demo-sp-08', 'demo-sp-20', 'demo-sp-03'], 'Panel: provenance, trust and who owns the model', ['provenance', 'governance']],
+  ['demo-s-312', 4, '15:00', '15:45', 'demo-room-main', 'keynote', ['demo-track-kg'], ['demo-sp-01', 'demo-sp-24'], 'Closing keynote: what we build next', ['strategy']],
+  ['demo-s-313', 4, '16:00', '17:00', 'demo-room-expo', 'social', [], [], 'Farewell drinks', ['networking']],
 ];
 
 const SPEAKER_NAME = Object.fromEntries(SPEAKER_ROWS.map(([id, name]) => [id, name]));
