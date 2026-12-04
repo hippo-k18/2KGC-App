@@ -211,39 +211,52 @@ export default function ChangePasswordScreen() {
           */}
           {settingFirst ? null : (
             <TextInput
+              key="password-current"
               value={current}
               onChangeText={setCurrent}
               style={field}
               placeholder="Temporary password (6 digits)"
               placeholderTextColor={colors.textTertiary}
               secureTextEntry
+              keyboardType="default"
               autoCapitalize="none"
+              autoCorrect={false}
               autoComplete="current-password"
+              textContentType="password"
+              importantForAutofill="yes"
               accessibilityLabel="Temporary password from your ticket email"
             />
           )}
           <TextInput
+            key="password-next"
             value={next}
             onChangeText={setNext}
             style={field}
             placeholder="New password"
             placeholderTextColor={colors.textTertiary}
             secureTextEntry
+            keyboardType="default"
             autoCapitalize="none"
+            autoCorrect={false}
             autoComplete="new-password"
             textContentType="newPassword"
+            importantForAutofill="yes"
             accessibilityLabel="New password"
           />
           <TextInput
+            key="password-confirm"
             value={confirm}
             onChangeText={setConfirm}
             style={field}
             placeholder="New password again"
             placeholderTextColor={colors.textTertiary}
             secureTextEntry
+            keyboardType="default"
             autoCapitalize="none"
+            autoCorrect={false}
             autoComplete="new-password"
             textContentType="newPassword"
+            importantForAutofill="yes"
             accessibilityLabel="Repeat the new password"
             onSubmitEditing={submit}
             returnKeyType="go"
