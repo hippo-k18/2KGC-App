@@ -1,18 +1,44 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
-import { FloorPlan } from '@/components/venue/floor-plan';
+import { StaticFloorPlan } from '@/components/venue/floor-plan';
 import { HAIRLINE, Radius } from '@/constants/theme';
-import { VENUE } from '@/data/demo/venue';
+import { VENUE, placeElevation, placeHeight, type VenuePlace } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
 import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
-import { frameFor, placeById } from '@/lib/venue/route-core';
+import {
+  DEFAULT_TILT,
+  DEFAULT_YAW,
+  frameBounds,
+  projectedBounds,
+  type Camera,
+  type Framing,
+} from '@/lib/venue/projection-core';
+import { placeById } from '@/lib/venue/route-core';
+import { pivotOf, SLAB, topOf } from '@/lib/venue/scene-core';
 
 /** Plan units of context kept round the place, so a booth shows its aisle. */
 const PAD = 70;
 
+/** The still maps look at the venue the way the big map first does. */
+export const STILL_CAMERA: Camera = { yaw: DEFAULT_YAW, tilt: DEFAULT_TILT };
+
 /**
- * A still preview of the floor plan centred on `placeId`, with that place
+ * Scale and offset that fit `place` (or the whole floor) into a w x h box under
+ * the still camera. Never further out than the whole floor.
+ */
+export function frameStill(place: VenuePlace | null, w: number, h: number, pad = PAD): Framing {
+  const pivot = pivotOf(VENUE);
+  const whole = projectedBounds(VENUE.floor, -SLAB, topOf(VENUE), STILL_CAMERA, pivot);
+  const fit = Math.min(w / whole.w, h / whole.h);
+  if (!place) return frameBounds(whole, w, h, 0, 0, fit);
+  const z0 = placeElevation(place, VENUE);
+  const b = projectedBounds(place.rect, z0, z0 + placeHeight(place), STILL_CAMERA, pivot);
+  return frameBounds(b, w, h, pad, fit, Infinity);
+}
+
+/**
+ * A still 3D preview of the floor plan centred on `placeId`, with that place
  * filled in the accent. Tapping it is the caller's business (wrap it in a
  * Pressable that pushes `/map?to=<placeId>`).
  *
@@ -26,7 +52,7 @@ export function VenueMiniMap({ placeId, height = 160 }: { placeId: string; heigh
   const place = placeById(placeId);
   if (!place || DATA_SOURCE.venue === 'real') return null;
 
-  const frame = width ? frameFor(place.rect, width, height, PAD, VENUE) : null;
+  const frame = width ? frameStill(place, width, height) : null;
   return (
     <View
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
@@ -43,7 +69,7 @@ export function VenueMiniMap({ placeId, height = 160 }: { placeId: string; heigh
       }}>
       {frame ? (
         <View pointerEvents="none" style={{ position: 'absolute', left: frame.x, top: frame.y }}>
-          <FloorPlan plan={VENUE} k={frame.scale} highlightId={place.id} still />
+          <StaticFloorPlan plan={VENUE} k={frame.scale} camera={STILL_CAMERA} highlightId={place.id} />
         </View>
       ) : null}
     </View>
