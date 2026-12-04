@@ -1,16 +1,17 @@
 import { useMemo, useState } from 'react';
-import { ScrollView, SectionList, View } from 'react-native';
+import { SectionList, View } from 'react-native';
 
 import { TIME_ZONE } from '@kgc/shared';
 import { useRouter } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { FilterChip } from '@/components/filter-chip';
+import { DropdownFilter } from '@/components/dropdown-filter';
 import { pickDay, wallClock } from '@/components/home/home-core';
 import { MyDayTimeline } from '@/components/home/my-day';
 import { groupEdge, ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
+import { SegmentedControl } from '@/components/segmented-control';
 import { SessionCard } from '@/components/session-card';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Spacing } from '@/constants/theme';
@@ -87,6 +88,9 @@ function ScheduleItem({
   );
 }
 
+/** More saved days than this and the day picker becomes a dropdown. */
+const MAX_DAY_SEGMENTS = 4;
+
 /**
  * My Schedule — the saved sessions, grouped by day and flagged for clashes.
  *
@@ -153,7 +157,7 @@ export default function MyScheduleScreen() {
     };
   }, [sessions, saved]);
 
-  // The timeline at the top shows one day: the one picked in the chips, or
+  // The timeline at the top shows one day: the one picked above it, or
   // today, or the next day with something saved.
   const stamp = wallClock(useNow(), TIME_ZONE);
   const savedDays = sections.map((sec) => sec.title);
@@ -192,21 +196,31 @@ export default function MyScheduleScreen() {
               {timelineDay && timelineSessions.length ? (
                 <View style={{ gap: 10, paddingTop: 12, paddingBottom: Spacing.sm }}>
                   {savedDays.length > 1 ? (
-                    <ScrollView keyboardShouldPersistTaps="handled"
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      accessibilityLabel="Day shown on the timeline"
-                      contentContainerStyle={{ gap: Spacing.sm }}>
-                      {savedDays.map((d) => (
-                        <FilterChip
-                          key={d}
-                          label={formatDayTab(d)}
-                          role="tab"
-                          selected={d === timelineDay}
-                          onPress={() => setPickedDay(d)}
+                    // Which day the timeline shows. A segmented control for
+                    // the usual three or four conference days, every one in
+                    // view; a dropdown past that, where segments would be too
+                    // narrow to read. Was a sideways chip row (T491).
+                    savedDays.length <= MAX_DAY_SEGMENTS ? (
+                      <SegmentedControl
+                        options={savedDays.map(formatDayTab)}
+                        value={Math.max(0, savedDays.indexOf(timelineDay))}
+                        label="Day shown on the timeline"
+                        onChange={(i) => setPickedDay(savedDays[i])}
+                      />
+                    ) : (
+                      <View style={{ flexDirection: 'row' }}>
+                        <DropdownFilter
+                          mode="single"
+                          icon="calendar"
+                          options={savedDays.map((d) => ({ id: d, label: formatDayTab(d) }))}
+                          selected={[timelineDay]}
+                          onChange={(next) => setPickedDay(next[0] ?? null)}
+                          allLabel="Day"
+                          noun="Day"
+                          accessibilityNoun="Day shown on the timeline"
                         />
-                      ))}
-                    </ScrollView>
+                      </View>
+                    )
                   ) : null}
                   <MyDayTimeline sessions={timelineSessions} stamp={stamp} onOpen={openSession} />
                 </View>

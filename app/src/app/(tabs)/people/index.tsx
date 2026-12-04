@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { FlatList, Pressable, ScrollView, View } from 'react-native';
+import { FlatList, Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
@@ -9,12 +9,13 @@ import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { FilterChip } from '@/components/filter-chip';
+import { DropdownFilter } from '@/components/dropdown-filter';
 import { Chevron, Icon } from '@/components/icon';
 import { SponsorLogo } from '@/components/sponsor-logo';
 import { Text } from '@/components/text';
 import { groupEdge } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
+import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
@@ -47,6 +48,9 @@ import { useSuggestions } from '@/lib/data/suggestions';
  * it does.
  */
 const SEGMENTS = ['Attendees', 'Speakers', 'Sponsors', 'Exhibitors'] as const;
+
+/** Above the attendee list: everyone, or only the people you bookmarked. */
+const SHOW = ['Everyone', 'Bookmarked'] as const;
 
 /**
  * `?segment=` values the home grid pushes, and the index each opens on.
@@ -178,7 +182,8 @@ export default function PeopleScreen() {
   const { segment: segmentParam } = useLocalSearchParams<{ segment?: string }>();
   const [segment, setSegment] = useState(SEGMENT_FOR_PARAM[segmentParam ?? ''] ?? 0);
   const [search, setSearch] = useState('');
-  const [interest, setInterest] = useState<string | null>(null);
+  /** Ticked interests. Empty means everyone; several means any of them. */
+  const [picked, setPicked] = useState<string[]>([]);
   const listRef = useRef<FlatList<Row>>(null);
   // Applied during render, React's pattern for state that follows a prop, so
   // the first frame already shows the right segment.
@@ -188,7 +193,7 @@ export default function PeopleScreen() {
     const next = SEGMENT_FOR_PARAM[segmentParam ?? ''];
     if (next !== undefined) {
       setSegment(next);
-      setInterest(null);
+      setPicked([]);
     }
   }
   useEffect(() => {
@@ -233,12 +238,32 @@ export default function PeopleScreen() {
 
   const visiblePeople = useMemo(() => {
     if (!people) return [];
-    const found = searchAttendees(people, search, interest);
+    const found = searchAttendees(people, search, null);
     // Applied after the search seam rather than inside it: bookmarks are a
     // per-user overlay on the directory, not a property of it, and
-    // `searchAttendees` has to stay the one swappable implementation.
-    return bookmarkedOnly ? found.filter((p) => isSaved(p.uid)) : found;
-  }, [people, search, interest, bookmarkedOnly, isSaved]);
+    // `searchAttendees` has to stay the one swappable implementation. The
+    // interest filter is here too because it is multi-select (anyone with
+    // any ticked interest) and the seam takes one.
+    return found.filter(
+      (p) =>
+        (!bookmarkedOnly || isSaved(p.uid)) &&
+        (!picked.length || (p.interests ?? []).some((i) => picked.includes(i))),
+    );
+  }, [people, search, picked, bookmarkedOnly, isSaved]);
+
+  /**
+   * The Interests dropdown: every interest in the directory, commonest first,
+   * each with how many people in the current view (everyone or bookmarked)
+   * list it. It replaced a sideways chip row that only showed the first few.
+   */
+  const interestOptions = useMemo(() => {
+    const tally = new Map<string, number>();
+    for (const p of people ?? []) {
+      if (bookmarkedOnly && !isSaved(p.uid)) continue;
+      for (const i of p.interests ?? []) tally.set(i, (tally.get(i) ?? 0) + 1);
+    }
+    return interests.map((i) => ({ id: i, label: i, count: tally.get(i) ?? 0 }));
+  }, [people, interests, bookmarkedOnly, isSaved]);
 
   const visibleSpeakers = useMemo(() => {
     const n = search.trim().toLowerCase();
@@ -298,14 +323,16 @@ export default function PeopleScreen() {
     // Sorted by name, under one count line, as one card.
     if (!visiblePeople.length) return { rows: [] as Row[] };
     const n = visiblePeople.length;
-    const label = `${n} ${n === 1 ? 'attendee' : 'attendees'}${interest ? ` in ${interest}` : ''}`;
+    const within =
+      picked.length === 1 ? ` in ${picked[0]}` : picked.length > 1 ? ` in ${picked.length} interests` : '';
+    const label = `${n} ${n === 1 ? 'attendee' : 'attendees'}${within}`;
     return {
       rows: [
         { kind: 'index', key: 'count', letter: label } as Row,
         ...visiblePeople.map<Row>((person) => ({ kind: 'attendee', key: person.id, person })),
       ],
     };
-  }, [segment, visiblePeople, visibleSpeakers, visibleSponsors, visibleExhibitors, tiers, interest]);
+  }, [segment, visiblePeople, visibleSpeakers, visibleSponsors, visibleExhibitors, tiers, picked]);
 
   /**
    * Changing what the list *is* has to return it to the top. Without this,
@@ -326,7 +353,7 @@ export default function PeopleScreen() {
           label: 'Directory',
           onChange: (next) => {
             setSegment(next);
-            setInterest(null);
+            setPicked([]);
             toTop();
           },
         }}
@@ -338,51 +365,44 @@ export default function PeopleScreen() {
           },
           placeholder: PLACEHOLDERS[segment],
         }}>
-        {segment === 0 && interests.length ? (
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            accessibilityLabel="Browse attendees by"
-            style={{ flexGrow: 0 }}
-            contentContainerStyle={{
+        {segment === 0 ? (
+          // Everyone or Bookmarked, and which interests. Was one sideways row
+          // of chips that ran off the right edge (T491).
+          <View
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: Spacing.sm,
               paddingHorizontal: Layout.cardGutter,
               paddingTop: 12,
-              gap: Spacing.sm,
             }}>
-            <FilterChip
-              label="Everyone"
-              role="tab"
-              selected={interest === null && !bookmarkedOnly}
-              onPress={() => {
-                setInterest(null);
-                setBookmarkedOnly(false);
+            <SegmentedControl
+              options={SHOW}
+              value={bookmarkedOnly ? 1 : 0}
+              stretch={false}
+              label="Show"
+              onChange={(next) => {
+                setBookmarkedOnly(next === 1);
                 toTop();
               }}
             />
-            <FilterChip
-              label="Bookmarked"
-              role="tab"
-              selected={bookmarkedOnly}
-              onPress={() => {
-                setBookmarkedOnly((on) => !on);
-                setInterest(null);
-                toTop();
-              }}
-            />
-            {interests.map((i) => (
-              <FilterChip
-                key={i}
-                label={i}
-                role="tab"
-                selected={interest === i}
-                onPress={() => {
-                  setInterest(interest === i ? null : i);
-                  toTop();
-                }}
-              />
-            ))}
-          </ScrollView>
+            {interests.length ? (
+              <View style={{ flexShrink: 1 }}>
+                <DropdownFilter
+                  testID="people-interests"
+                  options={interestOptions}
+                  selected={picked}
+                  onChange={(next) => {
+                    setPicked(next);
+                    toTop();
+                  }}
+                  allLabel="All interests"
+                  noun="Interests"
+                  countNoun={['attendee', 'attendees']}
+                />
+              </View>
+            ) : null}
+          </View>
         ) : null}
       </TabHeader>
 
@@ -519,7 +539,7 @@ export default function PeopleScreen() {
           ListHeaderComponent={
             // Only on the plain attendee list: under a search or a filter the
             // list is an answer to a question, and suggestions are not.
-            segment === 0 && !search && !interest && !bookmarkedOnly ? (
+            segment === 0 && !search && !picked.length && !bookmarkedOnly ? (
               <SuggestedSection
                 suggestions={suggestions}
                 onSeeAll={() => router.push('/people/suggested')}
@@ -544,10 +564,18 @@ export default function PeopleScreen() {
                 // A query the attendee typed is not an empty collection, so it
                 // keeps its own answer — see `data-error.tsx` for the third
                 // state these three must never be folded into.
-                title={search || interest ? 'No matches' : 'Not inputted yet'}
+                title={
+                  search || picked.length
+                    ? 'No matches'
+                    : bookmarkedOnly && segment === 0
+                      ? 'No bookmarks yet'
+                      : 'Not inputted yet'
+                }
                 message={
-                  search || interest
+                  search || picked.length
                     ? 'Try another search.'
+                    : bookmarkedOnly && segment === 0
+                      ? undefined
                     : EMPTY[segment]
                 }
               />

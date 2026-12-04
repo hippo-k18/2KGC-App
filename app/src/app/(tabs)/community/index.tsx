@@ -5,7 +5,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   TextInput,
   View,
 } from 'react-native';
@@ -20,6 +19,7 @@ import { DataError, DataErrorBanner } from '@/components/data-error';
 import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { EmptyState } from '@/components/empty-state';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
+import { DropdownFilter } from '@/components/dropdown-filter';
 import { FilterChip } from '@/components/filter-chip';
 import { Chevron, Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
@@ -55,6 +55,8 @@ import {
 const SORT_SLOP = { top: 12, bottom: 12, left: Spacing.sm, right: Spacing.sm };
 /** The same, for the composer's Cancel and Post, which are drawn at 22pt. */
 const SHEET_ACTION_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
+/** `PAGE_SIZE` in lib/data/community.ts: how many posts one board listener holds. */
+const BOARD_PAGE = 50;
 
 /**
  * How the board is ordered.
@@ -112,8 +114,10 @@ type SortId = (typeof SORTS)[number]['id'];
  * **Whova's four filter chips** are All / Following / From organizers / New.
  * Three of them need state this app does not store: there is no post-follow
  * collection, no author role on a post, and nothing recording what you have
- * already read. The chips here are the six real categories instead, which is
- * what `useCommunityPosts` can actually filter on.
+ * already read. The filter here is the six real categories instead, which is
+ * what `useCommunityPosts` can actually filter on. It is a "Topics" dropdown
+ * with a post count per category (T491): the sideways chip row it replaced hid
+ * most categories off the right edge and the owner found it hard to scroll.
  *
  * **The "⊕ Follow" pill** at the right of every Whova row is absent for the same
  * reason. `components/follow-button.tsx` exists and is ready, but nothing in the
@@ -133,20 +137,53 @@ export default function CommunityScreen() {
   const router = useRouter();
   const { user, profile } = useAuth();
   const { messagingEnabled, writesOpen } = useAppAccess();
-  const [category, setCategory] = useState<string | null>(null);
+  /** Ticked categories in the Topics dropdown. Empty means all of them. */
+  const [topics, setTopics] = useState<string[]>([]);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState<SortId>('newest');
   const [sorting, setSorting] = useState(false);
   const [composing, setComposing] = useState(false);
   const listRef = useRef<FlatList<Post>>(null);
 
-  const { posts: allPosts, loading, error, retry } = useCommunityPosts(category);
+  /*
+   * Topics is multi-select, and `useCommunityPosts` filters one category on
+   * the server. So:
+   *
+   * - One topic ticked keeps the server query, which reaches that category's
+   *   newest 50 even when they are older than the board's newest 50.
+   * - None or several ticked read the whole board (newest 50) and filter here.
+   *
+   * The whole-board listener also always runs, because it is where the counts
+   * in the dropdown come from. With nothing or several ticked the two hooks ask
+   * the same query, and the Firestore SDK shares one listener between them.
+   */
+  const single = topics.length === 1 ? topics[0] : null;
+  const board = useCommunityPosts(null);
+  const picked = useCommunityPosts(single);
+  const { posts: allPosts, loading, error, retry } = single ? picked : board;
   // Posts by people I blocked are left out before anything counts or sorts them.
   const { blocked } = useBlocked();
-  const posts = useMemo(
-    () => (allPosts ? allPosts.filter((p) => !blocked.has(p.authorId)) : allPosts),
-    [allPosts, blocked],
-  );
+  const posts = useMemo(() => {
+    if (!allPosts) return allPosts;
+    const shown = allPosts.filter((p) => !blocked.has(p.authorId));
+    return topics.length > 1 ? shown.filter((p) => topics.includes(p.category)) : shown;
+  }, [allPosts, blocked, topics]);
+
+  const topicOptions = useMemo(() => {
+    const tally = new Map<string, number>();
+    for (const p of board.posts ?? []) {
+      if (!blocked.has(p.authorId)) tally.set(p.category, (tally.get(p.category) ?? 0) + 1);
+    }
+    return CATEGORIES.map((c) => ({
+      id: c.id,
+      label: c.label,
+      count: board.posts ? (tally.get(c.id) ?? 0) : undefined,
+    }));
+  }, [board.posts, blocked]);
+  // The board listener is capped (PAGE_SIZE in lib/data/community.ts), so once
+  // it is full the counts describe the newest topics, not every topic.
+  const countsSubtitle =
+    (board.posts?.length ?? 0) >= BOARD_PAGE ? `Counts cover the latest ${BOARD_PAGE} topics` : undefined;
   const replyCounts = useReplyCounts(posts);
   // Two aggregations per post rather than one. That is the price of two frozen
   // counters, and it is bounded by `PAGE_SIZE`; it comes back to a single field
@@ -201,35 +238,27 @@ export default function CommunityScreen() {
           },
           placeholder: 'Search topics',
         }}>
-        <ScrollView
-          keyboardShouldPersistTaps="handled"
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          accessibilityLabel="Categories"
-          style={{ flexGrow: 0 }}
-          contentContainerStyle={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12, gap: Spacing.sm }}>
-          <FilterChip
-            label="All"
-            role="tab"
-            selected={category === null}
-            onPress={() => {
-              setCategory(null);
+        <View
+          style={{
+            flexDirection: 'row',
+            paddingHorizontal: Layout.cardGutter,
+            paddingTop: 12,
+          }}>
+          <DropdownFilter
+            testID="community-topics"
+            options={topicOptions}
+            selected={topics}
+            onChange={(next) => {
+              setTopics(next);
               toTop();
             }}
+            allLabel="All topics"
+            noun="Topics"
+            title="Topics"
+            subtitle={countsSubtitle}
+            countNoun={['topic', 'topics']}
           />
-          {CATEGORIES.map((c) => (
-            <FilterChip
-              key={c.id}
-              label={c.label}
-              role="tab"
-              selected={category === c.id}
-              onPress={() => {
-                setCategory(category === c.id ? null : c.id);
-                toTop();
-              }}
-            />
-          ))}
-        </ScrollView>
+        </View>
       </TabHeader>
 
       <Animated.FlatList
@@ -251,7 +280,7 @@ export default function CommunityScreen() {
                 subject="organizer announcements"
                 onRetry={retryAnnouncements}
               />
-            ) : !category && !search.trim() && announcements.length ? (
+            ) : !topics.length && !search.trim() && announcements.length ? (
               // The one pinned board: the organizers' announcements.
               <OrganizerRow
                 latest={announcements[0].title}
@@ -341,8 +370,10 @@ export default function CommunityScreen() {
               message={
                 search.trim()
                   ? 'Try another word.'
-                  : category
-                    ? 'No topics in this category.'
+                  : topics.length
+                    ? topics.length === 1
+                      ? 'No topics in this category.'
+                      : 'No topics in these categories.'
                     : undefined
               }
             />
@@ -693,20 +724,11 @@ function Composer({
             </Pressable>
           </View>
 
-          <ScrollView
-            keyboardShouldPersistTaps="handled"
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            /*
-             * `flexGrow: 0` is not tidiness. A `ScrollView` defaults to `flex: 1`,
-             * and a horizontal one inside this column took every pixel the sheet
-             * had left: at 390x844 the chips sat under the header and the Title
-             * and body boxes were pushed 520pt down to the bottom edge, with the
-             * body box running off the screen. `flexShrink: 0` keeps the row at
-             * its own height when the keyboard takes the space back.
-             */
-            style={{ flexGrow: 0, flexShrink: 0, marginVertical: -Spacing.xs - 1 }}
-            contentContainerStyle={{ gap: Spacing.sm, paddingVertical: Spacing.xs + 1 }}>
+          {/* The post's category: a picker, not a filter. It wraps rather than
+              scrolling sideways so all six are on screen at once (T491).
+              `flexShrink: 0` keeps it at its own height when the keyboard takes
+              the space back. */}
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', flexShrink: 0, gap: Spacing.sm }}>
             {CATEGORIES.map((c) => (
               <FilterChip
                 key={c.id}
@@ -715,7 +737,7 @@ function Composer({
                 onPress={() => setCategory(c.id)}
               />
             ))}
-          </ScrollView>
+          </View>
 
           <TextInput
             value={title}
