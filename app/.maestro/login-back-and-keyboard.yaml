@@ -14,14 +14,24 @@ appId: tech.knowledgegraph.kgc.preview
     timeout: 30000
 - takeScreenshot: g1-login-no-google
 - assertNotVisible: "Sign in with Google"
-# Keyboard: up on the field, closed by a tap on the empty page under the
-# form. (With the keys up the logo steps aside and the form moves to the top.)
+# Keyboard: up on the field, closed by a tap on something that is not a control.
 - tapOn: "Email address"
 - inputText: ${EMAIL}
 - waitForAnimationToEnd
 - takeScreenshot: k1-login-keyboard-up
-- tapOn:
-    point: "50%,44%"
+# iOS moves the form to the top with the keys up, leaving the middle empty;
+# Android keeps the layout, so its tap lands on the page title.
+- runFlow:
+    when:
+      platform: iOS
+    commands:
+      - tapOn:
+          point: "50%,44%"
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Sign in to KGC 2027"
 - waitForAnimationToEnd
 - takeScreenshot: k2-login-keyboard-closed
 # A button still works first time while the keyboard is up.
