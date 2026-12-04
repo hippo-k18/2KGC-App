@@ -1,6 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, SectionList, View } from 'react-native';
-import Animated from 'react-native-reanimated';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 import { TIME_ZONE } from '@kgc/shared';
 import { wallClock } from '@/components/home/home-core';
@@ -13,13 +19,13 @@ import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
 import { groupEdge } from '@/components/list-row';
-import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
 import { TrackFilter } from '@/components/track-filter';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { planHideUnadded, hiddenSummary, type RowPlan } from '@/lib/data/agenda-view-core';
 import { useCommunityPosts } from '@/lib/data/community';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import {
@@ -37,8 +43,12 @@ import {
 } from '@/lib/data/sessions';
 import { useTracks } from '@/lib/data/tracks';
 
-/** Width of one day in the picker. */
-const DAY_WIDTH = 56;
+/** Height of a day chip. */
+const DAY_CHIP = 36;
+/** Row folds: quick, with a little give. */
+const FOLD_SPRING = { damping: 22, stiffness: 340, mass: 0.7 } as const;
+/** The day strip's sliding highlight. */
+const DAY_SPRING = { damping: 20, stiffness: 380, mass: 0.6 } as const;
 /** The round add button on a row. `hitSlop` takes it to HIT_TARGET. */
 const ADD_SIZE = 36;
 const DOT = 7;
@@ -72,10 +82,15 @@ const MONTHS = [
  * The agenda: the screen the app is judged on. Almost every attendee opens it
  * several times a day, often while walking between buildings.
  *
- * T458 layout: a large title with Full / Mine beside it, a search field, a
- * five-column day picker, a Tracks filter button, then the sessions under
+ * Layout (T491): a large title, a search field, a compact strip of day chips
+ * (one per day the programme actually has), then one row with the Tracks
+ * dropdown and the "Only my sessions" switch, then the sessions under
  * time-slot labels, each slot one grouped card. A row is the title, "Room,
  * Speakers", the track as a 7pt dot and its name, and a round add button.
+ *
+ * The Full / Mine segmented control is gone: the owner saw nobody use it.
+ * The switch that replaced it folds the sessions you have not added away in
+ * place, on a spring, so you never lose your spot in the day.
  *
  * Decisions kept from the earlier build:
  *
@@ -93,7 +108,9 @@ const MONTHS = [
  *    results across how many days, and which narrowing is still in force.
  */
 /** The section list on Reanimated, so its scroll offset reaches the header on the UI thread. */
-const AnimatedSectionList = Animated.createAnimatedComponent(SectionList<Session, { title: string }>);
+const AnimatedSectionList = Animated.createAnimatedComponent(
+  SectionList<Session, { title: string; hidden: boolean; rows: Map<string, RowPlan> }>,
+);
 
 export default function AgendaScreen() {
   const collapse = useCollapsingTitle();
@@ -108,6 +125,7 @@ export default function AgendaScreen() {
   const [day, setDay] = useState<string | null>(null);
   const [pickedTrackIds, setTrackIds] = useState<string[]>([]);
   const [search, setSearch] = useState('');
+  // "Only my sessions": sessions you have not added fold away in place.
   const [mine, setMine] = useState(false);
 
   // Open on today when the conference is on, by the venue's clock; otherwise
@@ -127,9 +145,8 @@ export default function AgendaScreen() {
 
   const visible = useMemo(() => {
     if (!sessions) return [];
-    const matched = filterSessions(sessions, { day: activeDay, trackIds, search });
-    return mine ? matched.filter((s) => saved.has(s.id)) : matched;
-  }, [sessions, activeDay, trackIds, search, mine, saved]);
+    return filterSessions(sessions, { day: activeDay, trackIds, search });
+  }, [sessions, activeDay, trackIds, search]);
 
   // Counted over the selected day (the whole agenda while searching), so the
   // number beside a track is what ticking it adds to this list. See
@@ -139,26 +156,23 @@ export default function AgendaScreen() {
     [sessions, activeDay, search],
   );
 
-  const matchedDays = useMemo(() => new Set(visible.map((s) => s.day)).size, [visible]);
-
-  const sections = useMemo(
-    () => (searching ? groupByDay(visible) : groupByStartTime(visible)),
-    [visible, searching],
+  const matchedDays = useMemo(
+    () => new Set(visible.filter((s) => !mine || saved.has(s.id)).map((s) => s.day)).size,
+    [visible, mine, saved],
   );
+
+  // Every matching session stays in the list; the switch only folds rows.
+  const plan = useMemo(
+    () => planHideUnadded(searching ? groupByDay(visible) : groupByStartTime(visible), saved, mine),
+    [visible, searching, saved, mine],
+  );
+  const sections = plan.slots;
+  const foldedAll = mine && plan.total > 0 && plan.shown === 0;
 
   const header = (
     <TabHeader
       collapse={collapse}
       title="Agenda"
-      trailing={
-        <SegmentedControl
-          options={['Full', 'Mine']}
-          value={mine ? 1 : 0}
-          onChange={(next) => setMine(next === 1)}
-          stretch={false}
-          label="Agenda view"
-        />
-      }
       search={{
         value: search,
         onChangeText: setSearch,
@@ -166,7 +180,7 @@ export default function AgendaScreen() {
       }}>
       {searching ? (
         <SearchScope
-          results={visible.length}
+          results={plan.shown}
           days={matchedDays}
           trackName={trackLabel ?? undefined}
           mine={mine}
@@ -176,21 +190,35 @@ export default function AgendaScreen() {
         <DayPicker days={days} active={activeDay} onSelect={setDay} />
       )}
       {tracksError ? <DataErrorBanner error={tracksError} subject="the track list" /> : null}
-      {tracks.length ? (
-        <TrackFilter
-          tracks={tracks}
-          selected={trackIds}
-          counts={trackCounts}
-          countScope={
-            searching
-              ? 'Sessions in your search'
-              : activeDay
-                ? `Sessions on ${formatDayLong(activeDay)}`
-                : 'Sessions'
-          }
-          onChange={setTrackIds}
-        />
-      ) : null}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: Spacing.sm,
+          paddingHorizontal: Layout.cardGutter,
+          paddingTop: 12,
+          paddingBottom: 2,
+        }}>
+        {tracks.length ? (
+          <View style={{ flexShrink: 1 }}>
+            <TrackFilter
+              tracks={tracks}
+              selected={trackIds}
+              counts={trackCounts}
+              countScope={
+                searching
+                  ? 'Sessions in your search'
+                  : activeDay
+                    ? `Sessions on ${formatDayLong(activeDay)}`
+                    : 'Sessions'
+              }
+              onChange={setTrackIds}
+            />
+          </View>
+        ) : null}
+        <View style={{ flex: 1 }} />
+        <MineSwitch on={mine} onChange={setMine} summary={hiddenSummary(plan.shown, plan.total, mine)} />
+      </View>
     </TabHeader>
   );
 
@@ -221,12 +249,34 @@ export default function AgendaScreen() {
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={
-          searching ? null : (
-            <MeetupBanner count={meetups?.length ?? 0} onPress={() => router.push('/community')} />
-          )
+          <>
+            {searching ? null : (
+              <MeetupBanner count={meetups?.length ?? 0} onPress={() => router.push('/community')} />
+            )}
+            {foldedAll ? (
+              <EmptyState
+                icon="calendar.badge.plus"
+                title={
+                  searching
+                    ? 'None of your sessions match'
+                    : activeDay
+                      ? `Nothing added on ${formatDayLong(activeDay)}`
+                      : 'Nothing added yet'
+                }
+                message="Tap + on a session to add it, or turn off Only my sessions."
+              />
+            ) : null}
+          </>
         }
-        renderSectionHeader={({ section }) => <SlotLabel title={section.title} />}
-        renderItem={({ item, index, section }) => (
+        renderSectionHeader={({ section }) => (
+          <Fold hidden={section.hidden}>
+            <SlotLabel title={section.title} />
+          </Fold>
+        )}
+        renderItem={({ item, section }) => {
+          const row: RowPlan = section.rows.get(item.id) ?? { hidden: false, first: false, last: false };
+          return (
+          <Fold hidden={row.hidden}>
           <AgendaRow
             session={item}
             saved={saved.has(item.id)}
@@ -239,15 +289,17 @@ export default function AgendaScreen() {
               }
               void toggle(item.id, item);
             }}
-            first={index === 0}
-            last={index === section.data.length - 1}
+            first={row.first}
+            last={row.last}
             onPress={() => router.push({ pathname: '/agenda/[id]', params: { id: item.id } })}
           />
-        )}
+          </Fold>
+          );
+        }}
         ListEmptyComponent={
           loading ? null : (
             <AgendaEmpty
-              mine={mine}
+              mine={false}
               search={search}
               trackName={trackLabel ?? undefined}
               trackCount={trackIds.length}
@@ -317,6 +369,7 @@ function dayParts(day: string) {
   return {
     weekday,
     number: String(d),
+    monthShort: month.slice(0, 3),
     year: String(y),
     spoken: `${weekdayLong} ${d} ${month} ${y}`,
   };
@@ -324,8 +377,11 @@ function dayParts(day: string) {
 
 
 /**
- * The day picker: one 56pt column per day, weekday over date, the selected day
- * filled with the accent. Five days fit across an iPhone; more scroll.
+ * The day strip: one chip per programme day, sized to its text ("Mon 3"),
+ * left-aligned, scrolling sideways only when there are more days than fit.
+ * A filled highlight springs from the old day to the new one.
+ *
+ * The days come from the sessions (`useDays`), never from a fixed count.
  *
  * A `tablist`, so a screen reader announces "Monday 3 May 2027, tab, 1 of 5".
  */
@@ -339,6 +395,30 @@ function DayPicker({
   onSelect: (day: string) => void;
 }) {
   const colors = useTheme();
+  const reduce = useReducedMotion();
+  const [frames, setFrames] = useState<Record<string, { x: number; width: number }>>({});
+  const x = useSharedValue(0);
+  const width = useSharedValue(0);
+  const target = active ? frames[active] : undefined;
+
+  useEffect(() => {
+    if (!target) return;
+    const first = width.value === 0;
+    if (reduce || first) {
+      x.value = target.x;
+      width.value = target.width;
+    } else {
+      x.value = withSpring(target.x, DAY_SPRING);
+      width.value = withSpring(target.width, DAY_SPRING);
+    }
+  }, [target, reduce, x, width]);
+
+  const highlight = useAnimatedStyle(() => ({
+    opacity: width.value === 0 ? 0 : 1,
+    width: width.value,
+    transform: [{ translateX: x.value }],
+  }));
+
   if (!days.length) return null;
   return (
     <ScrollView
@@ -346,16 +426,23 @@ function DayPicker({
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0 }}
-      contentContainerStyle={{
-        flexGrow: 1,
-        justifyContent: 'space-between',
-        paddingHorizontal: Layout.cardGutter,
-        paddingTop: 14,
-        gap: 4,
-      }}>
-      <View
-        accessibilityRole="tablist"
-        style={{ flexDirection: 'row', flexGrow: 1, justifyContent: 'space-between', gap: 4 }}>
+      contentContainerStyle={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12 }}>
+      <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 6 }}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: 'absolute',
+              left: 0,
+              top: 0,
+              height: DAY_CHIP,
+              borderRadius: DAY_CHIP / 2,
+              backgroundColor: colors.accent,
+            },
+            highlight,
+          ]}
+          {...DECORATIVE}
+        />
         {days.map((d) => {
           const parts = dayParts(d);
           const selected = d === active;
@@ -363,37 +450,171 @@ function DayPicker({
             <Pressable
               key={d}
               onPress={() => onSelect(d)}
+              onLayout={(e) => {
+                const { x: fx, width: fw } = e.nativeEvent.layout;
+                setFrames((prev) =>
+                  prev[d]?.x === fx && prev[d]?.width === fw ? prev : { ...prev, [d]: { x: fx, width: fw } },
+                );
+              }}
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               accessibilityLabel={parts?.spoken ?? d}
+              hitSlop={{ top: (HIT_TARGET - DAY_CHIP) / 2, bottom: (HIT_TARGET - DAY_CHIP) / 2 }}
               style={({ pressed }) => ({
-                alignItems: 'center',
-                gap: 4,
-                minWidth: DAY_WIDTH,
-                minHeight: HIT_TARGET,
-                paddingVertical: 8,
-                borderRadius: Radius.button,
-                backgroundColor: selected
-                  ? colors.accent
-                  : pressed
-                    ? colors.surfacePressed
-                    : 'transparent',
+                flexDirection: 'row',
+                alignItems: 'baseline',
+                gap: 5,
+                height: DAY_CHIP,
+                paddingHorizontal: 14,
+                paddingTop: 8,
+                borderRadius: DAY_CHIP / 2,
+                borderWidth: HAIRLINE,
+                borderColor: selected ? 'transparent' : colors.border,
+                // The selected fill is the sliding highlight behind; before it
+                // has measured, the chip fills itself so nothing flashes empty.
+                backgroundColor:
+                  selected && !target
+                    ? colors.accent
+                    : selected
+                      ? 'transparent'
+                      : pressed
+                        ? colors.surfacePressed
+                        : colors.surface,
               })}>
               <Text
-                variant="caption"
-                style={{ color: selected ? colors.onAccentMuted : colors.textTertiary }}>
+                variant="subhead"
+                style={{ fontWeight: '500', color: selected ? colors.onAccentMuted : colors.textSecondary }}>
                 {parts?.weekday ?? ''}
               </Text>
               <Text
-                variant="title2"
-                style={{ fontSize: 19, color: selected ? colors.onAccent : colors.text }}>
+                variant="callout"
+                style={{ fontWeight: '700', color: selected ? colors.onAccent : colors.text }}>
                 {parts?.number ?? d}
+                {parts?.monthShort ? ` ${parts.monthShort}` : ''}
               </Text>
             </Pressable>
           );
         })}
       </View>
     </ScrollView>
+  );
+}
+
+/**
+ * "Only my sessions": a pill with a small switch in it. On, every session
+ * you have not added folds away; the count of what is left sits under the
+ * pill for screen readers and in its label.
+ */
+function MineSwitch({
+  on,
+  onChange,
+  summary,
+}: {
+  on: boolean;
+  onChange: (next: boolean) => void;
+  summary: string | null;
+}) {
+  const colors = useTheme();
+  const reduce = useReducedMotion();
+  const knob = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    knob.value = reduce ? (on ? 1 : 0) : withSpring(on ? 1 : 0, DAY_SPRING);
+  }, [on, reduce, knob]);
+  const knobStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: interpolate(knob.value, [0, 1], [0, 12]) }],
+  }));
+  const trackStyle = useAnimatedStyle(() => ({ opacity: interpolate(knob.value, [0, 1], [0.35, 1]) }));
+
+  return (
+    <Pressable
+      testID="only-mine"
+      onPress={() => onChange(!on)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={`Only my sessions${summary ? `, ${summary}` : ''}`}
+      hitSlop={{ top: 5, bottom: 5 }}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 34,
+        paddingLeft: 10,
+        paddingRight: 8,
+        borderRadius: Radius.pill,
+        borderWidth: HAIRLINE,
+        borderColor: on ? colors.accentSoft : colors.border,
+        backgroundColor: on ? colors.accentSoft : pressed ? colors.surfacePressed : colors.surface,
+      })}>
+      <Icon name={on ? 'eye.slash' : 'eye'} size={15} color={on ? colors.tint : colors.textSecondary} />
+      <Text variant="callout" style={{ fontSize: 14, fontWeight: '500', color: on ? colors.tint : colors.text }}>
+        Only my sessions
+      </Text>
+      <View
+        style={{ width: 28, height: 16, borderRadius: 8, justifyContent: 'center' }}
+        {...DECORATIVE}>
+        <Animated.View
+          style={[
+            { position: 'absolute', inset: 0, borderRadius: 8, backgroundColor: on ? colors.accent : colors.border },
+            trackStyle,
+          ]}
+        />
+        <Animated.View
+          style={[
+            {
+              width: 12,
+              height: 12,
+              marginLeft: 2,
+              borderRadius: 6,
+              backgroundColor: colors.surface,
+            },
+            knobStyle,
+          ]}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * Folds its child to nothing and back on a short spring: height, opacity and
+ * a slight scale. The natural height is measured from the child, so rows of
+ * any size fold. Reduce Motion: it hides and shows without moving.
+ */
+function Fold({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  const reduce = useReducedMotion();
+  const progress = useSharedValue(hidden ? 0 : 1);
+  const natural = useSharedValue(0);
+
+  useEffect(() => {
+    const to = hidden ? 0 : 1;
+    progress.value = reduce ? to : withSpring(to, FOLD_SPRING);
+  }, [hidden, reduce, progress]);
+
+  const style = useAnimatedStyle(() => {
+    const p = progress.value;
+    if (natural.value === 0) return p < 0.5 ? { height: 0, opacity: 0 } : {};
+    return {
+      height: natural.value * Math.min(1, Math.max(0, p)),
+      opacity: interpolate(p, [0, 0.6], [0, 1], 'clamp'),
+      transform: [{ scale: interpolate(p, [0, 1], [0.97, 1]) }],
+    };
+  });
+
+  return (
+    <Animated.View
+      style={[{ overflow: 'hidden' }, style]}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      accessibilityElementsHidden={hidden}
+      pointerEvents={hidden ? 'none' : 'auto'}>
+      {/* Never shrunk by the folding parent, so this reads the natural height. */}
+      <View
+        style={{ flexShrink: 0 }}
+        onLayout={(e) => {
+          natural.value = e.nativeEvent.layout.height;
+        }}>
+        {children}
+      </View>
+    </Animated.View>
   );
 }
 
