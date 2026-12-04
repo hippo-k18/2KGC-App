@@ -201,14 +201,20 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
               ? "You've sent 20 today. Try again tomorrow."
               : 'Wait 30 seconds before sending more feedback.',
           );
+        } else if (e instanceof FeedbackOffline) {
+          // The save had no answer in time, which can also mean it is only
+          // slow: the SDK may still commit it later (T487 finding 2). Say what
+          // we know, and steer away from an immediate duplicate.
+          Alert.alert(
+            "Couldn't confirm",
+            "We couldn't confirm your feedback was sent. It may still arrive, so wait a few minutes before sending it again.",
+          );
         } else {
           Alert.alert(
             'Not sent',
             e instanceof FeedbackTooLarge
               ? 'The screenshot is too large to send.'
-              : e instanceof FeedbackOffline
-                ? "Couldn't reach the server. Check your connection and try again."
-                : "Couldn't send your feedback. Check your connection and try again.",
+              : "Couldn't send your feedback. Check your connection and try again.",
           );
         }
       } finally {
