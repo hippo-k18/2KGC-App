@@ -2,6 +2,7 @@ import { servableLogoURL } from '@kgc/shared';
 import { Image, View } from 'react-native';
 
 import { DECORATIVE } from '@/components/a11y';
+import { demoLogo } from '@/data/demo/logos';
 import { Text } from '@/components/text';
 import { AVATAR_SIZE, AvatarTints, HAIRLINE, Radius } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
@@ -38,21 +39,28 @@ import { useScheme, useTheme } from '@/hooks/use-theme';
  * did not, so the same sponsor showed a local logo on one surface and a hotlink
  * on the other. A dropped URL falls through to the initials plate below, which
  * is what a sponsor with no logo has always looked like.
+ *
+ * `id` is only for the sample sponsors and exhibitors (`demo-` ids): their
+ * invented marks ship in the bundle (`data/demo/logos.ts`) rather than at a
+ * URL. A real id finds nothing there and falls through to `logoURL`.
  */
 export function SponsorLogo({
   name,
   logoURL,
+  id,
   size = AVATAR_SIZE,
 }: {
   name: string;
   logoURL?: string;
+  id?: string;
   size?: number;
 }) {
   const colors = useTheme();
   const scheme = useScheme();
-  const servable = servableLogoURL(logoURL);
+  const bundled = demoLogo(id);
+  const servable = bundled ? null : servableLogoURL(logoURL);
 
-  if (servable) {
+  if (bundled || servable) {
     return (
       <View
         style={{
@@ -71,7 +79,7 @@ export function SponsorLogo({
         }}
         {...DECORATIVE}>
         <Image
-          source={{ uri: servable }}
+          source={bundled ?? { uri: servable! }}
           style={{ width: '100%', height: '100%' }}
           resizeMode="contain"
           accessibilityIgnoresInvertColors

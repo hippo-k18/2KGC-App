@@ -5,6 +5,7 @@ import { doc } from 'firebase/firestore';
 import { COLLECTIONS, tierName, type SponsorDoc, type WithId } from '@kgc/shared';
 
 import { SponsorLogo } from '@/components/sponsor-logo';
+import { BoothSection, boothLine } from '@/components/sponsors/booth-section';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { PushedHeader } from '@/components/pushed-header';
@@ -14,6 +15,8 @@ import { Text } from '@/components/text';
 import { BUTTON_HEIGHT, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useEventSettings } from '@/lib/data/event-settings';
+import { isFixtureId } from '@/data/demo/ids';
+import { fixtureSponsor } from '@/lib/data/directory';
 import { useDocument } from '@/lib/data/use-document';
 import { getDb } from '@/lib/firebase/client';
 
@@ -47,19 +50,21 @@ export default function SponsorScreen() {
   const colors = useTheme();
   const { tiers } = useEventSettings();
 
-  const {
-    data: sponsor,
-    status,
-    error,
-    retry,
-  } = useDocument<Entry>(
-    () => (id ? doc(getDb(), COLLECTIONS.sponsors, id) : null),
-    [id],
+  // A sample sponsor comes from the bundle and never opens a listener: its id
+  // does not exist in Firestore, and asking would only produce "not found".
+  const fixture = isFixtureId(id);
+  const live = useDocument<Entry>(
+    () => (id && !fixture ? doc(getDb(), COLLECTIONS.sponsors, id) : null),
+    [id, fixture],
     (docId, d) => ({ id: docId, ...d }) as Entry,
   );
+  const sponsor = fixture ? fixtureSponsor(id) : live.data;
+  const status = fixture ? 'ready' : live.status;
+  const error = fixture ? null : live.error;
+  const retry = live.retry;
 
   const missing = status === 'ready' && !sponsor;
-  const header = <PushedHeader backTitle="People" backHref="/people" />;
+  const header = <PushedHeader backTitle="Back" backHref="/people" />;
 
   if (error) {
     return (
@@ -114,16 +119,28 @@ export default function SponsorScreen() {
       <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
         <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingTop: 8 }}>
           <View style={{ marginBottom: 8 }}>
-            <SponsorLogo name={sponsor.name} logoURL={sponsor.logoURL} size={LOGO} />
+            <SponsorLogo name={sponsor.name} logoURL={sponsor.logoURL} id={sponsor.id} size={LOGO} />
           </View>
           <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
             {sponsor.name}
           </Text>
-          <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
-            {[`${tier} sponsor`, sponsor.boothLocation ? `Booth ${sponsor.boothLocation}` : null]
-              .filter(Boolean)
-              .join(', ')}
-          </Text>
+          <View
+            style={{
+              marginTop: 2,
+              paddingHorizontal: 10,
+              paddingVertical: 3,
+              borderRadius: Radius.pill,
+              backgroundColor: colors.accentSoft,
+            }}>
+            <Text variant="label" tone="tint">
+              {tier} sponsor
+            </Text>
+          </View>
+          {sponsor.boothLocation ? (
+            <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
+              {boothLine(sponsor.boothLocation)}
+            </Text>
+          ) : null}
         </View>
 
         {sponsor.website ? (
@@ -159,6 +176,8 @@ export default function SponsorScreen() {
             </Text>
           </View>
         ) : null}
+
+        <BoothSection id={sponsor.id} name={sponsor.name} booth={sponsor.boothLocation} />
 
         {sponsor.offers?.length ? (
           <View style={{ gap: 8, paddingHorizontal: Layout.titleGutter, paddingTop: 24 }}>
