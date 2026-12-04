@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { Pressable, ScrollView, SectionList, View } from 'react-native';
+import { Pressable, SectionList, View } from 'react-native';
 import Animated, {
   interpolate,
   useAnimatedStyle,
@@ -16,6 +16,7 @@ import { isGated } from '@kgc/shared';
 
 import { DECORATIVE } from '@/components/a11y';
 import { DataError, DataErrorBanner } from '@/components/data-error';
+import { DropdownFilter } from '@/components/dropdown-filter';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
 import { groupEdge } from '@/components/list-row';
@@ -44,7 +45,11 @@ import {
 import { useTracks } from '@/lib/data/tracks';
 
 /** Height of a day chip. */
-const DAY_CHIP = 36;
+/** Height of one day segment; the track adds its padding around it. */
+const DAY_SEGMENT = 46;
+const DAY_TRACK_PAD = 3;
+/** More days than this no longer fit a phone's width; the picker becomes a dropdown. */
+const MAX_DAY_SEGMENTS = 6;
 /** Row folds: quick, with a little give. */
 const FOLD_SPRING = { damping: 22, stiffness: 340, mass: 0.7 } as const;
 /** The day strip's sliding highlight. */
@@ -377,9 +382,11 @@ function dayParts(day: string) {
 
 
 /**
- * The day strip: one chip per programme day, sized to its text ("Mon 3"),
- * left-aligned, scrolling sideways only when there are more days than fit.
- * A filled highlight springs from the old day to the new one.
+ * The day picker: one segment per programme day ("Mon" over "3 May") in a
+ * single track the width of the screen, with a filled highlight that springs
+ * from the old day to the new one. No sideways scrolling: past
+ * `MAX_DAY_SEGMENTS` days, which no longer fit a phone, it becomes the same
+ * anchored dropdown as the tracks.
  *
  * The days come from the sessions (`useDays`), never from a fixed count.
  *
@@ -420,23 +427,45 @@ function DayPicker({
   }));
 
   if (!days.length) return null;
+
+  if (days.length > MAX_DAY_SEGMENTS) {
+    return (
+      <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12, flexDirection: 'row' }}>
+        <DropdownFilter
+          mode="single"
+          options={days.map((d) => ({ id: d, label: dayParts(d)?.spoken ?? d }))}
+          selected={active ? [active] : []}
+          onChange={(next) => {
+            if (next[0]) onSelect(next[0]);
+          }}
+          allLabel="Choose a day"
+          noun="Day"
+          title="Day"
+          icon="calendar"
+        />
+      </View>
+    );
+  }
+
   return (
-    <ScrollView
-      keyboardShouldPersistTaps="handled"
-      horizontal
-      showsHorizontalScrollIndicator={false}
-      style={{ flexGrow: 0 }}
-      contentContainerStyle={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12 }}>
-      <View accessibilityRole="tablist" style={{ flexDirection: 'row', gap: 6 }}>
+    <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12 }}>
+      <View
+        accessibilityRole="tablist"
+        style={{
+          flexDirection: 'row',
+          padding: DAY_TRACK_PAD,
+          borderRadius: (DAY_SEGMENT + DAY_TRACK_PAD * 2) / 2,
+          backgroundColor: colors.fill,
+        }}>
         <Animated.View
           pointerEvents="none"
           style={[
             {
               position: 'absolute',
               left: 0,
-              top: 0,
-              height: DAY_CHIP,
-              borderRadius: DAY_CHIP / 2,
+              top: DAY_TRACK_PAD,
+              height: DAY_SEGMENT,
+              borderRadius: DAY_SEGMENT / 2,
               backgroundColor: colors.accent,
             },
             highlight,
@@ -459,35 +488,27 @@ function DayPicker({
               accessibilityRole="tab"
               accessibilityState={{ selected }}
               accessibilityLabel={parts?.spoken ?? d}
-              hitSlop={{ top: (HIT_TARGET - DAY_CHIP) / 2, bottom: (HIT_TARGET - DAY_CHIP) / 2 }}
               style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'baseline',
-                gap: 5,
-                height: DAY_CHIP,
-                paddingHorizontal: 14,
-                paddingTop: 8,
-                borderRadius: DAY_CHIP / 2,
-                borderWidth: HAIRLINE,
-                borderColor: selected ? 'transparent' : colors.border,
+                flex: 1,
+                height: DAY_SEGMENT,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: DAY_SEGMENT / 2,
                 // The selected fill is the sliding highlight behind; before it
-                // has measured, the chip fills itself so nothing flashes empty.
+                // has measured, the segment fills itself so nothing flashes empty.
                 backgroundColor:
-                  selected && !target
-                    ? colors.accent
-                    : selected
-                      ? 'transparent'
-                      : pressed
-                        ? colors.surfacePressed
-                        : colors.surface,
+                  selected && !target ? colors.accent : !selected && pressed ? colors.surfacePressed : 'transparent',
               })}>
               <Text
-                variant="subhead"
+                variant="caption"
+                allowFontScaling={false}
                 style={{ fontWeight: '500', color: selected ? colors.onAccentMuted : colors.textSecondary }}>
                 {parts?.weekday ?? ''}
               </Text>
               <Text
-                variant="callout"
+                variant="subhead"
+                allowFontScaling={false}
+                numberOfLines={1}
                 style={{ fontWeight: '700', color: selected ? colors.onAccent : colors.text }}>
                 {parts?.number ?? d}
                 {parts?.monthShort ? ` ${parts.monthShort}` : ''}
@@ -496,7 +517,7 @@ function DayPicker({
           );
         })}
       </View>
-    </ScrollView>
+    </View>
   );
 }
 
