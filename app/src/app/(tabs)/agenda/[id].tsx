@@ -34,6 +34,7 @@ import { SessionWatch } from '@/components/session-watch';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skeleton';
 import { Text } from '@/components/text';
+import { FindRoomLink } from '@/components/venue/find-on-map';
 import { SITE_ORIGIN } from '@/config/event';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -544,6 +545,7 @@ export default function SessionDetailScreen() {
                 .join(', ')}
             </MetaLine>
             {session.roomName ? <MetaLine icon="mappin">{session.roomName}</MetaLine> : null}
+            <FindRoomLink roomId={session.roomId} roomName={session.roomName} />
           </View>
           {session.status === 'cancelled' ? (
             <Text tone="danger" variant="heading">

@@ -133,6 +133,8 @@ function RootNavigator() {
         "(tabs), back" came from — a group name is not a place.
       */}
       <Stack.Screen name="messages" options={{ headerShown: false }} />
+      {/* The venue map, pushed over any tab; draws its own header like Messages. */}
+      <Stack.Screen name="map" options={{ headerShown: false }} />
       {/* Full screen rather than a modal — it gates the app. */}
       <Stack.Screen name="login" options={{ headerShown: false }} />
       {/*
