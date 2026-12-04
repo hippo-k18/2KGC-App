@@ -28,6 +28,7 @@ import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
 import { formatDayTab, formatTime, useSessions } from '@/lib/data/sessions';
 import {
   boundsOf,
+  clampOffset,
   frameFor,
   KIND_LABEL,
   isRoomKind,
@@ -60,12 +61,6 @@ const LEGEND: { group: PlaceGroup; label: string }[] = [
   { group: 'food', label: 'Food' },
   { group: 'restrooms', label: 'Restrooms' },
 ];
-
-/** Keep the middle of the view over the floor however far it is dragged. */
-function clampOffset(t: number, scaleE: number, view: number, size: number): number {
-  'worklet';
-  return Math.min(view / 2, Math.max(view / 2 - size * scaleE, t));
-}
 
 function clamp(v: number, lo: number, hi: number): number {
   'worklet';
@@ -170,28 +165,32 @@ function MapView({
   const ty = useSharedValue(0);
   const progress = useSharedValue(1);
 
+  // The part of the map the bottom panel leaves showing. Vertical clamping
+  // keeps the middle of this strip over the floor, not the middle of the whole
+  // view, so a framed route is not pushed down under the panel.
+  const visibleH = view.h ? Math.max(120, view.h - panelH) : 0;
+
   const applyFrame = useCallback(
     (scaleE: number, x: number, y: number) => {
       const next = scaleE / k;
       const cx = clampOffset(x, scaleE, view.w, VENUE.width);
-      const cy = clampOffset(y, scaleE, view.h, VENUE.height);
+      const cy = clampOffset(y, scaleE, visibleH, VENUE.height);
       const t = { duration: reduceMotion ? 0 : FRAME_MS };
       s.value = withTiming(next, t);
       tx.value = withTiming(cx, t);
       ty.value = withTiming(cy, t);
     },
-    [k, view.w, view.h, reduceMotion, s, tx, ty],
+    [k, view.w, visibleH, reduceMotion, s, tx, ty],
   );
 
   /** Fit a rect into the part of the map the bottom panel does not cover. */
   const frameRect = useCallback(
     (rect: Rect, pad: number, maxZoom: number) => {
       if (!view.w) return;
-      const visibleH = Math.max(120, view.h - panelH);
       const f = frameFor(rect, view.w, visibleH, pad, VENUE, fit * maxZoom);
       applyFrame(f.scale, f.x, f.y);
     },
-    [view.w, view.h, panelH, fit, applyFrame],
+    [view.w, visibleH, fit, applyFrame],
   );
 
   useEffect(() => {
@@ -248,7 +247,7 @@ function MapView({
 
   const gesture = useMemo(() => {
     const vw = view.w;
-    const vh = view.h;
+    const vh = visibleH;
     const pan = Gesture.Pan()
       .averageTouches(true)
       .onChange((e) => {
@@ -278,7 +277,7 @@ function MapView({
       .runOnJS(true)
       .onEnd((e) => onTap(e.x, e.y));
     return Gesture.Race(Gesture.Simultaneous(pan, pinch), Gesture.Exclusive(doubleTap, tap));
-  }, [view.w, view.h, k, minS, maxS, s, tx, ty, onTap]);
+  }, [view.w, visibleH, k, minS, maxS, s, tx, ty, onTap]);
 
   const zoomBy = (factor: number) => {
     const next = Math.min(maxS, Math.max(minS, s.value * factor));

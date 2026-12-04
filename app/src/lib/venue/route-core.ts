@@ -620,6 +620,18 @@ export function frameFor(
   return { scale, x: viewW / 2 - c.x * scale, y: viewH / 2 - c.y * scale };
 }
 
+/**
+ * Keep the middle of a view over the floor however far it is dragged: the
+ * offset of plan edge 0 along one axis, clamped for a view `view` long. For
+ * the vertical axis of the map, `view` is the strip the bottom panel leaves
+ * uncovered, not the whole view, or a route framed into that strip is pushed
+ * down under the panel (T489, entrance to Bryant Room).
+ */
+export function clampOffset(t: number, scaleE: number, view: number, size: number): number {
+  'worklet';
+  return Math.min(view / 2, Math.max(view / 2 - size * scaleE, t));
+}
+
 /** Bounding box of some points, for framing a route. */
 export function boundsOf(points: Point[]): Rect {
   const xs = points.map((p) => p.x);

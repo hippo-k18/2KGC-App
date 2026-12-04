@@ -4,9 +4,12 @@ import { FIXTURE_ROOMS, FIXTURE_SESSIONS } from '@/data/demo/agenda';
 import { FIXTURE_EXHIBITORS, FIXTURE_SPONSORS } from '@/data/demo/sponsors';
 import { VENUE, type VenuePlan } from '@/data/demo/venue';
 import {
+  boundsOf,
   buildGraph,
+  clampOffset,
   classifyTurn,
   distance,
+  frameFor,
   occupantIndex,
   placeById,
   placeIdForBooth,
@@ -326,5 +329,50 @@ describe('sessionInRoom', () => {
     expect(sessionInRoom(sessions, 'demo-room-bryant', 150)).toEqual({ session: sessions[0], live: true });
     expect(sessionInRoom(sessions, 'demo-room-bryant', 220)).toEqual({ session: sessions[1], live: false });
     expect(sessionInRoom(sessions, 'demo-room-bryant', 500)).toBeNull();
+  });
+});
+
+describe('framing a long route above the directions panel', () => {
+  // An iPhone map view with the directions panel over its lower half: only
+  // the top strip shows the floor.
+  const viewW = 402;
+  const viewH = 660;
+  const visibleH = viewH - 400;
+  const fit = Math.min(viewW / VENUE.width, viewH / VENUE.height);
+  const route = routeTo('entrance', 'demo-room-bryant');
+
+  const frameAndClamp = (clampH: number) => {
+    if (!route) throw new Error('no route from the entrance to the Bryant Room');
+    const f = frameFor(boundsOf(route.points), viewW, visibleH, 70, VENUE, fit * 3);
+    return {
+      scale: f.scale,
+      x: clampOffset(f.x, f.scale, viewW, VENUE.width),
+      y: clampOffset(f.y, f.scale, clampH, VENUE.height),
+    };
+  };
+  const allVisible = (f: { scale: number; x: number; y: number }) =>
+    route!.points.every((p) => {
+      const sx = f.x + p.x * f.scale;
+      const sy = f.y + p.y * f.scale;
+      return sx >= 0 && sx <= viewW && sy >= 0 && sy <= visibleH;
+    });
+
+  it('runs most of the floor north to south', () => {
+    expect(route).not.toBeNull();
+    expect(boundsOf(route!.points).h).toBeGreaterThan(VENUE.height / 2);
+  });
+
+  it('shows the whole route when the clamp uses the uncovered strip', () => {
+    expect(allVisible(frameAndClamp(visibleH))).toBe(true);
+  });
+
+  it('loses part of it under the panel when the clamp uses the whole view (the old bug)', () => {
+    expect(allVisible(frameAndClamp(viewH))).toBe(false);
+  });
+
+  it('leaves an offset alone when the middle of the view is already over the floor', () => {
+    expect(clampOffset(-20, 0.4, 310, 680)).toBe(-20);
+    expect(clampOffset(500, 0.4, 310, 680)).toBe(155);
+    expect(clampOffset(-500, 0.4, 310, 680)).toBeCloseTo(155 - 272);
   });
 });
