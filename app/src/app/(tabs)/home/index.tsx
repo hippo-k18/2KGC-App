@@ -1,29 +1,38 @@
-import { useState } from 'react';
-import { Image, Pressable, useWindowDimensions, View } from 'react-native';
+import { useCallback, useMemo, useState } from 'react';
+import { Image, Pressable, RefreshControl, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
-import { useRouter } from 'expo-router';
+import { useRouter, type Href } from 'expo-router';
+
+import { EVENT, TIME_ZONE } from '@kgc/shared';
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { Icon, type IconName } from '@/components/icon';
+import { heroCountdown, pickDay, preEventLine, wallClock } from '@/components/home/home-core';
+import { Enter, PreEventStrip, RefreshedNote } from '@/components/home/home-motion';
+import { MyDayTimeline } from '@/components/home/my-day';
 import { ListRow } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
 import { SectionCard } from '@/components/section-card';
 import { SessionCard } from '@/components/session-card';
+import { SuggestedCarousel } from '@/components/suggested-people';
 import { ProfileButton, TabHeader } from '@/components/tab-header';
+import { VENUE_MAP_AVAILABLE } from '@/components/venue/find-on-map';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useNow } from '@/lib/clock';
 import { useAnnouncements, useNowNext } from '@/lib/data/announcements';
 import { useAppAccess } from '@/lib/data/app-access';
 import { totalUnread, useThreads } from '@/lib/data/messages';
 import { useBlocked } from '@/lib/data/safety';
 import { unreadNotices, useNotifications } from '@/lib/data/notifications';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
-import { formatTimeRange, useDays, useSessions, type Session } from '@/lib/data/sessions';
+import { formatDayTab, formatTimeRange, useDays, useSessions, type Session } from '@/lib/data/sessions';
+import { useSuggestions } from '@/lib/data/suggestions';
 
 /** Drawn height of an organizer's banner image, when one is saved. */
 const BANNER_HEIGHT = 150;
@@ -43,6 +52,12 @@ const LINK_SLOP = {
 };
 /** Hero pill buttons. */
 const PILL_HEIGHT = 36;
+/** Items on Home's compact "My day" card. The full day is on My schedule. */
+const MY_DAY_ITEMS = 4;
+/** People in the Home carousel. */
+const CAROUSEL_PEOPLE = 10;
+/** How long the refresh spinner stays: long enough to read as an answer. */
+const REFRESH_MS = 700;
 
 /**
  * The event blurb.
@@ -65,17 +80,23 @@ const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
  * A large "Today" title with the date above it and two round buttons
  * (Messages with its unread badge, your avatar), then the one filled card in
  * the app: the navy "Happening now" hero with the KGC graph mesh drawn faintly
- * in its corner. Then "Up next", schedule changes and organizer announcements
- * as grouped cards, the Explore grid (the first seven resources and More,
- * which opens the rest in place), and the event description at the foot.
+ * in its corner, with a countdown that ticks every 30 seconds and a "Watch
+ * live" pill when the session is streaming. Before the event a strip above it
+ * counts the days. Then "My day" (today's saved sessions as a timeline), "Up
+ * next", schedule changes, "People you might want to meet", the Explore grid
+ * (the first seven resources and More, which opens the rest in place),
+ * organizer announcements, and the event description at the foot.
+ *
+ * Sections fade up in a short stagger on first mount, and not at all under
+ * Reduce Motion. Pull to refresh re-opens every listener on the screen.
  *
  * Before the programme starts `useNowNext` falls back to the opening sessions,
  * and the labels say so ("Opens with", "Then") rather than claiming something
  * is live.
  *
- * Every Explore tile opens a screen that reads real data. Floormap, Photos and
- * Leaderboard are not drawn at all: none of them has a screen this app could
- * open, and a tile whose only job is to say what the app cannot do is the
+ * Every Explore tile opens a screen that reads real data; Venue map opens the
+ * floor plan at `/map`. Photos and Leaderboard are not drawn at all: neither
+ * has a screen this app could open, and a tile whose only job is to say what the app cannot do is the
  * product narrating its own incompleteness to someone who can do nothing about
  * it.
  */
@@ -86,13 +107,18 @@ export default function HomeScreen() {
   const { user, profile } = useAuth();
   const { sessions, error: sessionsError, retry: retrySessions } = useSessions();
   const days = useDays(sessions);
-  const { now, next, usingFallback } = useNowNext(sessions);
+  // The clock ticks every 30 s, and `now()` honours EXPO_PUBLIC_FAKE_NOW for
+  // screenshots (see `lib/clock.ts`).
+  const clock = useNow();
+  const stamp = wallClock(clock, TIME_ZONE);
+  const { now, next, usingFallback } = useNowNext(sessions, clock);
   const {
     announcements,
     error: announcementsError,
     retry: retryAnnouncements,
   } = useAnnouncements();
-  const { isSaved, error: savedError, retry: retrySaved } = useSavedSessions();
+  const { saved, isSaved, error: savedError, retry: retrySaved } = useSavedSessions();
+  const { suggestions, retry: retryPeople } = useSuggestions(CAROUSEL_PEOPLE);
   const { threads } = useThreads(user?.uid);
   const { blocked } = useBlocked();
   const unread = totalUnread(threads, user?.uid, blocked);
@@ -113,7 +139,36 @@ export default function HomeScreen() {
   const openSession = (id: string) =>
     router.push({ pathname: '/agenda/[id]', params: { id } });
 
-  const today = new Date();
+  // Pull to refresh re-opens every listener on the screen. They answer on
+  // their own time, so the spinner is held briefly and then an "Updated" note
+  // fades in, rather than spinning until a snapshot that may already be here.
+  const [refreshing, setRefreshing] = useState(false);
+  const [refreshedAt, setRefreshedAt] = useState(0);
+  const onRefresh = useCallback(() => {
+    setRefreshing(true);
+    retrySessions();
+    retryAnnouncements();
+    retrySaved();
+    retryPeople();
+    setTimeout(() => {
+      setRefreshing(false);
+      setRefreshedAt(Date.now());
+    }, REFRESH_MS);
+  }, [retrySessions, retryAnnouncements, retrySaved, retryPeople]);
+
+  // "My day": today's saved sessions, or the next day you saved something on.
+  const myDay = useMemo(() => {
+    const mine = (sessions ?? []).filter((s) => saved.has(s.id));
+    const day = pickDay(
+      mine.map((s) => s.day),
+      stamp,
+    );
+    return day ? { day, sessions: mine.filter((s) => s.day === day) } : null;
+  }, [sessions, saved, stamp]);
+
+  const preEvent = preEventLine(days[0], stamp, EVENT.shortName);
+
+  const today = clock;
   const eyebrow = `${WEEKDAYS_LONG[today.getDay()]} ${today.getDate()} ${MONTHS[today.getMonth()]}`;
   // The hero is what is on now. Before the first session of a day nothing is
   // on, so it carries the next session instead and the list below continues
@@ -121,6 +176,9 @@ export default function HomeScreen() {
   const heroIsNext = now.length === 0;
   const [hero, ...alsoNow] = heroIsNext ? next.slice(0, 1) : now;
   const upNext = heroIsNext ? next.slice(1) : next;
+  const countdown = hero && !usingFallback ? heroCountdown(hero, stamp) : null;
+  // Entrance order, so each section comes in a beat after the one above.
+  let order = 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -148,21 +206,45 @@ export default function HomeScreen() {
       <Animated.ScrollView
         {...collapse.scrollProps}
         contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{ paddingTop: 10, paddingBottom: Spacing.xxl }}>
+        contentContainerStyle={{ paddingTop: 10, paddingBottom: Spacing.xxl }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={onRefresh}
+            tintColor={colors.tint}
+            colors={[colors.accent]}
+            progressBackgroundColor={colors.surface}
+          />
+        }>
         {failure ? <DataErrorBanner {...failure} /> : null}
+        <RefreshedNote stamp={refreshedAt} />
+
+        {preEvent && days[0] ? (
+          <Enter index={order++}>
+            <PreEventStrip line={preEvent} firstDay={days[0]} />
+          </Enter>
+        ) : null}
 
         {hero ? (
-          <HeroCard
-            session={hero}
-            label={heroIsNext ? 'Up next' : usingFallback ? 'Opens with' : 'Happening now'}
-            live={!heroIsNext && !usingFallback}
-            onOpen={() => openSession(hero.id)}
-            onAsk={
-              hero.qaEnabled
-                ? () => router.push({ pathname: '/agenda/[id]', params: { id: hero.id, section: 'qa' } })
-                : undefined
-            }
-          />
+          <Enter index={order++}>
+            <HeroCard
+              session={hero}
+              label={heroIsNext ? 'Up next' : usingFallback ? 'Opens with' : 'Happening now'}
+              live={!heroIsNext && !usingFallback}
+              countdown={countdown}
+              onOpen={() => openSession(hero.id)}
+              onWatch={
+                // The dashboard stamps `streamState` when a stream is running.
+                // The link itself is gated and read on the session screen.
+                hero.streamState === 'live' ? () => openSession(hero.id) : undefined
+              }
+              onAsk={
+                hero.qaEnabled
+                  ? () => router.push({ pathname: '/agenda/[id]', params: { id: hero.id, section: 'qa' } })
+                  : undefined
+              }
+            />
+          </Enter>
         ) : null}
 
         {alsoNow.length ? (
@@ -180,24 +262,44 @@ export default function HomeScreen() {
           </SectionCard>
         ) : null}
 
-        {upNext.length ? (
-          <SectionCard
-            title={usingFallback || heroIsNext ? 'Then' : 'Up next'}
-            actionLabel="Full agenda"
-            onActionPress={() => router.push('/agenda')}
-            inset={false}
-            style={{ paddingTop: 8 }}>
-            {upNext.map((s, i) => (
-              <SessionCard
-                key={s.id}
-                session={s}
-                saved={isSaved(s.id)}
-                first={i === 0}
-                last={i === upNext.length - 1}
-                onPress={() => openSession(s.id)}
+        {myDay ? (
+          <Enter index={order++}>
+            <View style={{ marginHorizontal: Layout.cardGutter }}>
+              <SectionHeading
+                title={myDay.day === stamp.slice(0, 10) ? 'My day' : `My day, ${formatDayTab(myDay.day)}`}
+                actionLabel="Full schedule"
+                onActionPress={() => router.push('/me/schedule')}
               />
-            ))}
-          </SectionCard>
+              <MyDayTimeline
+                sessions={myDay.sessions}
+                stamp={stamp}
+                onOpen={openSession}
+                limit={MY_DAY_ITEMS}
+              />
+            </View>
+          </Enter>
+        ) : null}
+
+        {upNext.length ? (
+          <Enter index={order++}>
+            <SectionCard
+              title={usingFallback || heroIsNext ? 'Then' : 'Up next'}
+              actionLabel="Full agenda"
+              onActionPress={() => router.push('/agenda')}
+              inset={false}
+              style={{ paddingTop: 8 }}>
+              {upNext.map((s, i) => (
+                <SessionCard
+                  key={s.id}
+                  session={s}
+                  saved={isSaved(s.id)}
+                  first={i === 0}
+                  last={i === upNext.length - 1}
+                  onPress={() => openSession(s.id)}
+                />
+              ))}
+            </SectionCard>
+          </Enter>
         ) : null}
 
         {/*
@@ -223,20 +325,31 @@ export default function HomeScreen() {
           </SectionCard>
         ) : null}
 
-        <ExploreGrid unread={unread} messagingEnabled={messagingEnabled} />
+        <Enter index={order++}>
+          <SuggestedCarousel
+            suggestions={suggestions}
+            onSeeAll={() => router.push('/people/suggested')}
+          />
+        </Enter>
+
+        <Enter index={order++}>
+          <ExploreGrid unread={unread} messagingEnabled={messagingEnabled} />
+        </Enter>
 
         {announcements.length ? (
-          <SectionCard title="Announcements" inset={false} style={{ paddingTop: 8 }}>
-            {announcements.slice(0, 4).map((a, i, arr) => (
-              <ListRow
-                key={a.id}
-                title={a.title}
-                subtitle={a.body}
-                first={i === 0}
-                last={i === arr.length - 1}
-              />
-            ))}
-          </SectionCard>
+          <Enter index={order++}>
+            <SectionCard title="Announcements" inset={false} style={{ paddingTop: 8 }}>
+              {announcements.slice(0, 4).map((a, i, arr) => (
+                <ListRow
+                  key={a.id}
+                  title={a.title}
+                  subtitle={a.body}
+                  first={i === 0}
+                  last={i === arr.length - 1}
+                />
+              ))}
+            </SectionCard>
+          </Enter>
         ) : null}
 
         <EventCard dateRange={formatEventDates(days)} />
@@ -258,13 +371,19 @@ function HeroCard({
   session,
   label,
   live,
+  countdown,
   onOpen,
+  onWatch,
   onAsk,
 }: {
   session: Session;
   label: string;
   live: boolean;
+  /** "Ends in 25 min", "Starts in 12 min". Ticks with the Home clock. */
+  countdown: string | null;
   onOpen: () => void;
+  /** Present when the session has a live stream. */
+  onWatch?: () => void;
   /** Opens the session on its Q&A tab. Absent when the session has no Q&A. */
   onAsk?: () => void;
 }) {
@@ -306,6 +425,21 @@ function HeroCard({
         <Text variant="subhead" style={{ fontWeight: '600', color: colors.heroMuted }}>
           {label}
         </Text>
+        {countdown ? (
+          <View
+            style={{
+              marginLeft: 'auto',
+              paddingHorizontal: 10,
+              paddingVertical: 3,
+              borderRadius: Radius.pill,
+              backgroundColor: colors.heroPillFill,
+            }}
+            accessibilityLiveRegion="polite">
+            <Text variant="label" style={{ color: colors.onHero }}>
+              {countdown}
+            </Text>
+          </View>
+        ) : null}
       </View>
       <View style={{ gap: 6, maxWidth: 300 }}>
         <Text
@@ -322,6 +456,14 @@ function HeroCard({
       </View>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
         <HeroPill label="Open session" primary onPress={onOpen} />
+        {onWatch ? (
+          <HeroPill
+            label="Watch live"
+            icon="play.rectangle"
+            onPress={onWatch}
+            accessibilityLabel={`Watch ${session.title} live`}
+          />
+        ) : null}
         {onAsk ? (
           <HeroPill
             label="Ask a question"
@@ -336,11 +478,13 @@ function HeroCard({
 
 function HeroPill({
   label,
+  icon,
   primary,
   onPress,
   accessibilityLabel,
 }: {
   label: string;
+  icon?: IconName;
   primary?: boolean;
   onPress: () => void;
   accessibilityLabel?: string;
@@ -358,11 +502,16 @@ function HeroPill({
         paddingHorizontal: 16,
         paddingVertical: 6,
         borderRadius: PILL_HEIGHT / 2,
-        justifyContent: 'center',
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 6,
         backgroundColor: primary ? colors.heroButton : colors.heroPillFill,
         opacity: pressed ? 0.8 : 1,
         ...webSlop({}, { top: slop, bottom: slop }),
       })}>
+      {icon ? (
+        <Icon name={icon} size={15} color={primary ? colors.onHeroButton : colors.onHero} />
+      ) : null}
       <Text
         variant="callout"
         style={{
@@ -373,6 +522,51 @@ function HeroPill({
         {label}
       </Text>
     </Pressable>
+  );
+}
+
+/**
+ * A section title on the background with a link at the right, for a block
+ * that draws its own card ("My day"). `SectionCard` always draws one.
+ */
+function SectionHeading({
+  title,
+  actionLabel,
+  onActionPress,
+}: {
+  title: string;
+  actionLabel: string;
+  onActionPress: () => void;
+}) {
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'baseline',
+        gap: Spacing.sm,
+        paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+        paddingTop: 22,
+        paddingBottom: Layout.sectionBottom,
+      }}>
+      <Text variant="title2" accessibilityRole="header" style={{ flex: 1 }}>
+        {title}
+      </Text>
+      <Pressable
+        onPress={onActionPress}
+        accessibilityRole="link"
+        accessibilityLabel={`${actionLabel}, ${title}`}
+        hitSlop={LINK_SLOP}
+        style={({ pressed }) => ({
+          minHeight: LINK_HEIGHT,
+          justifyContent: 'center',
+          opacity: pressed ? 0.4 : 1,
+          ...webSlop({}, LINK_SLOP),
+        })}>
+        <Text variant="callout" tone="tint" style={{ fontWeight: '500' }}>
+          {actionLabel}
+        </Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -412,16 +606,23 @@ function ExploreGrid({
     router.push({ pathname: '/home/session-feature', params: { feature: f } });
   const people = (segment: string) => () => router.push({ pathname: '/people', params: { segment } });
 
+  // Watch sits in the first row: a remote attendee's whole conference goes
+  // through it, and it was the last tile behind More. Polls moved to More: it
+  // opens the same session picker as Q&A, which stays in the first row.
   const first: Resource[] = [
     { label: 'Q&A', icon: 'questionmark.circle', onPress: feature('qa') },
-    { label: 'Polls', icon: 'chart.bar', onPress: feature('polls') },
+    { label: 'Watch', icon: 'play.rectangle', onPress: () => router.push('/home/watch') },
     { label: 'Speakers', icon: 'mic', onPress: people('speakers') },
     { label: 'Attendees', icon: 'person.2', onPress: people('attendees') },
-    { label: 'Sponsors', icon: 'star', onPress: people('sponsors') },
+    { label: 'Sponsors', icon: 'star', onPress: () => router.push('/people/sponsors' as Href) },
     { label: 'Exhibitors', icon: 'storefront', onPress: people('exhibitors') },
-    { label: 'Documents', icon: 'doc', onPress: () => router.push('/home/documents') },
+    ...(VENUE_MAP_AVAILABLE
+      ? [{ label: 'Venue map', icon: 'mappin', onPress: () => router.push('/map' as Href) } as Resource]
+      : []),
   ];
   const rest: Resource[] = [
+    { label: 'Polls', icon: 'chart.bar', onPress: feature('polls') },
+    { label: 'Documents', icon: 'doc', onPress: () => router.push('/home/documents') },
     {
       label: 'Community',
       icon: 'bubble.left.and.bubble.right',
@@ -441,7 +642,6 @@ function ExploreGrid({
     { label: 'My profile', icon: 'person.crop.circle', onPress: () => router.push('/me/profile') },
     { label: 'Logistics', icon: 'mappin.and.ellipse', onPress: () => router.push('/home/logistics') },
     { label: 'Surveys', icon: 'list.bullet.clipboard', onPress: () => router.push('/home/surveys') },
-    { label: 'Watch', icon: 'play.rectangle', onPress: () => router.push('/home/watch') },
   ];
   const tiles: Resource[] = more
     ? [...first, ...rest]

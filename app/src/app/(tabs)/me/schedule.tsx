@@ -1,15 +1,21 @@
-import { useMemo } from 'react';
-import { SectionList, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { ScrollView, SectionList, View } from 'react-native';
+
+import { TIME_ZONE } from '@kgc/shared';
 import { useRouter } from 'expo-router';
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
+import { FilterChip } from '@/components/filter-chip';
+import { pickDay, wallClock } from '@/components/home/home-core';
+import { MyDayTimeline } from '@/components/home/my-day';
 import { groupEdge, ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { SessionCard } from '@/components/session-card';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useNow } from '@/lib/clock';
 import { placementWhen, useMyGatherings } from '@/lib/data/gatherings';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import { useSessionSeat } from '@/lib/data/session-seats';
@@ -88,6 +94,9 @@ function ScheduleItem({
  * routinely save two things in the same slot and only discover it when they are
  * standing in the wrong room; Whova shows the conflict but does not surface it
  * until you open the session.
+ *
+ * Above the list, one day as a timeline (`MyDayTimeline`, shared with Home):
+ * the free time between sessions and a marker where the clock is.
  */
 export default function MyScheduleScreen() {
   const colors = useTheme();
@@ -144,6 +153,18 @@ export default function MyScheduleScreen() {
     };
   }, [sessions, saved]);
 
+  // The timeline at the top shows one day: the one picked in the chips, or
+  // today, or the next day with something saved.
+  const stamp = wallClock(useNow(), TIME_ZONE);
+  const savedDays = sections.map((sec) => sec.title);
+  const [pickedDay, setPickedDay] = useState<string | null>(null);
+  const timelineDay =
+    pickedDay && savedDays.includes(pickedDay)
+      ? pickedDay
+      : (pickDay(savedDays, stamp) ?? savedDays[0] ?? null);
+  const timelineSessions = sections.find((sec) => sec.title === timelineDay)?.data ?? [];
+  const openSession = (id: string) => router.push({ pathname: '/agenda/[id]', params: { id } });
+
   return (
     <>
       <PushedHeader title="My schedule" backTitle="Me" backHref="/me" />
@@ -168,6 +189,28 @@ export default function MyScheduleScreen() {
                 style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
                 My schedule
               </Text>
+              {timelineDay && timelineSessions.length ? (
+                <View style={{ gap: 10, paddingTop: 12, paddingBottom: Spacing.sm }}>
+                  {savedDays.length > 1 ? (
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      accessibilityLabel="Day shown on the timeline"
+                      contentContainerStyle={{ gap: Spacing.sm }}>
+                      {savedDays.map((d) => (
+                        <FilterChip
+                          key={d}
+                          label={formatDayTab(d)}
+                          role="tab"
+                          selected={d === timelineDay}
+                          onPress={() => setPickedDay(d)}
+                        />
+                      ))}
+                    </ScrollView>
+                  ) : null}
+                  <MyDayTimeline sessions={timelineSessions} stamp={stamp} onOpen={openSession} />
+                </View>
+              ) : null}
               {placements.length ? (
                 <View>
                   <SectionHeader

@@ -20,6 +20,7 @@ import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
 import { fixtureAttendee, useSavedContacts } from '@/lib/data/directory';
 import { useBlocked } from '@/lib/data/safety';
+import { useSuggestionReason } from '@/lib/data/suggestions';
 import { useDocument } from '@/lib/data/use-document';
 import { getDb } from '@/lib/firebase/client';
 
@@ -75,6 +76,9 @@ export default function PersonScreen() {
   const { blocked } = useBlocked();
   const isBlocked = Boolean(uid && blocked.has(uid));
   const { isSaved, toggle: toggleBookmark } = useSavedContacts();
+  // Set when this person is one of your suggestions, from the same ranking as
+  // Home's carousel, so the reason shown there is the reason shown here.
+  const whyMeet = useSuggestionReason(uid);
   // Report and Block live here even when the profile is gone or hidden, so
   // someone who was blocked can always be unblocked from the same place.
   const header = (
@@ -176,6 +180,15 @@ export default function PersonScreen() {
             </Text>
           ) : null}
         </View>
+
+        {whyMeet && !isBlocked ? (
+          <Text
+            variant="subhead"
+            tone="tint"
+            style={{ textAlign: 'center', paddingHorizontal: Layout.titleGutter, paddingTop: 10 }}>
+            Why meet: {whyMeet}
+          </Text>
+        ) : null}
 
         {isBlocked ? (
           <Text

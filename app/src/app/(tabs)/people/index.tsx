@@ -34,6 +34,8 @@ import { useBlocked } from '@/lib/data/safety';
 import { useExhibitors, type ExhibitorListing } from '@/lib/data/exhibitors';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
+import { SuggestedSection } from '@/components/suggested-people';
+import { useSuggestions } from '@/lib/data/suggestions';
 
 /**
  * Four now, where the segmented control's own note says "two or three".
@@ -123,6 +125,7 @@ type Row =
   | { kind: 'attendee'; key: string; person: DirectoryEntry }
   | { kind: 'speaker'; key: string; speaker: Speaker }
   | { kind: 'sponsor'; key: string; sponsor: Sponsor }
+  | { kind: 'showcase'; key: string }
   | { kind: 'exhibitor'; key: string; exhibitor: ExhibitorListing };
 
 /**
@@ -138,8 +141,9 @@ type Row =
  *
  * ## What is deliberately not here
  *
- * **"Recommended", and its red badge.** That is a matching service, not a
- * filter — there is no interest-similarity score anywhere in this data model.
+ * **Whova's red "Recommended" badge.** Suggestions are a section above the
+ * list ("Suggested for you", ranked in `suggestions-core.ts`), not a filter
+ * chip with a count that nags.
  *
  * **Location.** `DirectoryDoc` carries name, title, company, photo and
  * interests, and nothing else; Whova's third grey line has no field behind it.
@@ -202,6 +206,8 @@ export default function PeopleScreen() {
     [allPeople, blocked],
   );
   const { isSaved } = useSavedContacts();
+  // "Suggested for you" above the attendee list (suggestions-core.ts).
+  const { suggestions } = useSuggestions(3);
   // Whova's "Bookmarked" chip. Real, because the bookmark itself is real.
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const { speakers, error: speakersError, retry: retrySpeakers } = useSpeakers();
@@ -275,7 +281,8 @@ export default function PeopleScreen() {
     if (segment === 2) {
       // One band per tier, in the order and under the names the organizer set on
       // the dashboard. The band is the attendee list's letter band, reused.
-      const out: Row[] = [];
+      // The showcase banner leads the segment while there is anything to show.
+      const out: Row[] = visibleSponsors.length ? [{ kind: 'showcase', key: 'showcase' }] : [];
       for (const g of groupSponsorsByTier(tiers, visibleSponsors)) {
         out.push({ kind: 'index', key: `tier-${g.tier.id}`, letter: g.tier.name });
         for (const s of g.sponsors) out.push({ kind: 'sponsor', key: s.id, sponsor: s });
@@ -392,6 +399,9 @@ export default function PeopleScreen() {
           contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
           renderItem={({ item, index }) => {
             if (item.kind === 'index') return <IndexHeader letter={item.letter} />;
+            if (item.kind === 'showcase') {
+              return <ShowcaseBanner onPress={() => router.push('/people/sponsors')} />;
+            }
 
             // First and last of its band: each letter or tier is one card.
             const first = index === 0 || rows[index - 1]?.kind === 'index';
@@ -433,6 +443,7 @@ export default function PeopleScreen() {
                 <DirectoryRow
                   name={e.name}
                   logoURL={e.logoURL}
+                  logoId={e.id}
                   // The booth number is the line somebody in the hall is
                   // reading; the description is what tells them whether to walk
                   // over. Neither is a tag, because tags on this row are a set
@@ -457,6 +468,7 @@ export default function PeopleScreen() {
                 <DirectoryRow
                   name={s.name}
                   logoURL={s.logoURL}
+                  logoId={s.id}
                   // No tier here: the band above the row is the tier, under the
                   // organizer's own name for it, and printing it again put
                   // "Platinum" three times in the first six centimetres.
@@ -503,6 +515,16 @@ export default function PeopleScreen() {
               />
             );
           }}
+          ListHeaderComponent={
+            // Only on the plain attendee list: under a search or a filter the
+            // list is an answer to a question, and suggestions are not.
+            segment === 0 && !search && !interest && !bookmarkedOnly ? (
+              <SuggestedSection
+                suggestions={suggestions}
+                onSeeAll={() => router.push('/people/suggested')}
+              />
+            ) : null
+          }
           ListEmptyComponent={
             // The error branch comes first, and it is the reason this component
             // exists in its current shape: "Nobody here yet — attendees appear
@@ -553,6 +575,7 @@ function DirectoryRow({
   name,
   photoURL,
   logoURL,
+  logoId,
   lines,
   tags,
   onPress,
@@ -564,6 +587,8 @@ function DirectoryRow({
   name: string;
   photoURL?: string;
   logoURL?: string;
+  /** Sponsor or exhibitor id: sample ones carry a bundled logo instead of a URL. */
+  logoId?: string;
   lines: (string | undefined)[];
   tags: string[];
   onPress?: () => void;
@@ -581,10 +606,10 @@ function DirectoryRow({
 
   const main = (
     <>
-      {logoURL === undefined ? (
+      {logoURL === undefined && logoId === undefined ? (
         <Avatar name={name} photoURL={photoURL} size={ROW_AVATAR} />
       ) : (
-        <SponsorLogo name={name} logoURL={logoURL} size={ROW_AVATAR} />
+        <SponsorLogo name={name} logoURL={logoURL} id={logoId} size={ROW_AVATAR} />
       )}
       <View style={{ flex: 1, gap: 4 }}>
         <Text variant="heading" numberOfLines={2} style={{ fontSize: 15, lineHeight: 20 }}>
@@ -710,5 +735,40 @@ function IndexHeader({ letter }: { letter: string }) {
         {letter}
       </Text>
     </View>
+  );
+}
+
+/** The way into the sponsor showcase, at the top of the Sponsors segment. */
+function ShowcaseBanner({ onPress }: { onPress: () => void }) {
+  const colors = useTheme();
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Sponsor showcase"
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        marginHorizontal: Layout.cardGutter,
+        marginTop: 12,
+        paddingHorizontal: 16,
+        paddingVertical: 14,
+        minHeight: HIT_TARGET,
+        borderRadius: Radius.lg,
+        backgroundColor: colors.heroCard,
+        opacity: pressed ? 0.85 : 1,
+      })}>
+      <Icon name="storefront" size={20} color={colors.onHero} />
+      <View style={{ flex: 1 }}>
+        <Text variant="heading" style={{ color: colors.onHero }}>
+          Sponsor showcase
+        </Text>
+        <Text variant="subhead" style={{ color: colors.heroMuted }}>
+          Every booth, and your passport
+        </Text>
+      </View>
+      <Icon name="chevron.right" size={14} color={colors.heroMuted} />
+    </Pressable>
   );
 }
