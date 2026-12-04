@@ -1,11 +1,13 @@
 import { router, useLocalSearchParams } from 'expo-router';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Keyboard, Modal, Pressable, ScrollView, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
+  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -13,23 +15,36 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { DECORATIVE } from '@/components/a11y';
 import { Button } from '@/components/button';
 import { EmptyState } from '@/components/empty-state';
-import { FilterChip } from '@/components/filter-chip';
+import { DropdownFilter } from '@/components/dropdown-filter';
 import { Chevron, Icon, type IconName } from '@/components/icon';
 import { PushedHeader } from '@/components/pushed-header';
 import { SearchField } from '@/components/search-field';
 import { Text } from '@/components/text';
-import { FloorPlan, groupOf, usePlaceSwatches, type PlaceGroup } from '@/components/venue/floor-plan';
+import { FloorPlan, groupOf, rad, usePlaceSwatches, type PlaceGroup } from '@/components/venue/floor-plan';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
-import { VENUE, type Rect, type VenuePlace } from '@/data/demo/venue';
+import { placeHeight, VENUE, type Rect, type VenuePlace } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
 import { useSponsors } from '@/lib/data/directory';
 import { useExhibitors } from '@/lib/data/exhibitors';
 import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
 import { formatDayTab, formatTime, useSessions } from '@/lib/data/sessions';
 import {
+  bucketYaw,
+  clampAxis,
+  DEFAULT_TILT,
+  DEFAULT_YAW,
+  frameBounds,
+  hitTest,
+  keepAnchor,
+  orderBucket,
+  paintOrder,
+  projectedBounds,
+  walkDurationMs,
+  wrapAngle,
+  type Camera,
+} from '@/lib/venue/projection-core';
+import {
   boundsOf,
-  clampOffset,
-  frameFor,
   unionRect,
   KIND_LABEL,
   isRoomKind,
@@ -45,6 +60,7 @@ import {
   type RouteStep,
   type StepTurn,
 } from '@/lib/venue/route-core';
+import { boxesOf, pivotOf, SLAB, topOf } from '@/lib/venue/scene-core';
 
 /**
  * The plan is laid out at this multiple of "whole floor fits" and scaled down,
@@ -54,7 +70,29 @@ import {
 const RENDER_ZOOM = 3;
 /** Furthest zoom in, as a multiple of "whole floor fits". */
 const MAX_ZOOM = 6;
+/** Furthest out: a little under "whole floor fits", since a turned floor is wider. */
+const MIN_ZOOM = 0.6;
 const FRAME_MS = 450;
+/** How long the route takes to draw in before the walker sets off. */
+const DRAW_MS = 900;
+
+const BOXES = boxesOf(VENUE);
+const PIVOT = pivotOf(VENUE);
+const FLOOR = { ...VENUE.floor };
+const TOP = topOf(VENUE);
+
+/** The floor's extent on screen, in u-space, for the current camera. */
+function floorBounds(yaw: number, tilt: number): Rect {
+  'worklet';
+  return projectedBounds(FLOOR, -SLAB, TOP, { yaw, tilt }, PIVOT);
+}
+
+/** Keep the middle of the (visible) view over the floor. */
+function clampToFloor(x: number, y: number, scaleE: number, vw: number, vh: number, yaw: number, tilt: number) {
+  'worklet';
+  const b = floorBounds(yaw, tilt);
+  return { x: clampAxis(x, scaleE, vw, b.x, b.w), y: clampAxis(y, scaleE, vh, b.y, b.h) };
+}
 
 const LEGEND: { group: PlaceGroup; label: string }[] = [
   { group: 'rooms', label: 'Rooms' },
@@ -156,42 +194,79 @@ function MapView({
   );
   const routeKey = route ? `${route.from.id}>${route.to.id}` : '';
 
-  // ── Pan and zoom ────────────────────────────────────────────────────────
+  // ── Camera: pan, zoom, turn and tilt ───────────────────────────────────
+  // Pan and zoom move one container (translate + scale), so they never touch
+  // the faces. Turning and tilting change `yaw` and `tilt`, which the faces
+  // read on the UI thread.
   const fit = view.w ? Math.min(view.w / VENUE.width, view.h / VENUE.height) : 1;
   const k = fit * RENDER_ZOOM;
-  const minS = 1 / RENDER_ZOOM;
+  const minS = MIN_ZOOM / RENDER_ZOOM;
   const maxS = MAX_ZOOM / RENDER_ZOOM;
   const s = useSharedValue(minS);
   const tx = useSharedValue(0);
   const ty = useSharedValue(0);
+  const yaw = useSharedValue(DEFAULT_YAW);
+  const tilt = useSharedValue(DEFAULT_TILT);
+  const [threeD, setThreeD] = useState(true);
   const progress = useSharedValue(1);
+  const walk = useSharedValue(0);
 
   // The part of the map the bottom panel leaves showing. Vertical clamping
   // keeps the middle of this strip over the floor, not the middle of the whole
   // view, so a framed route is not pushed down under the panel.
   const visibleH = view.h ? Math.max(120, view.h - panelH) : 0;
 
+  const currentCam = useCallback((): Camera => ({ yaw: yaw.value, tilt: tilt.value }), [yaw, tilt]);
+
   const applyFrame = useCallback(
-    (scaleE: number, x: number, y: number) => {
-      const next = scaleE / k;
-      const cx = clampOffset(x, scaleE, view.w, VENUE.width);
-      const cy = clampOffset(y, scaleE, visibleH, VENUE.height);
+    (scaleE: number, x: number, y: number, cam?: Camera) => {
+      const to = cam ?? currentCam();
+      const c = clampToFloor(x, y, scaleE, view.w, visibleH, to.yaw, to.tilt);
       const t = { duration: reduceMotion ? 0 : FRAME_MS };
-      s.value = withTiming(next, t);
-      tx.value = withTiming(cx, t);
-      ty.value = withTiming(cy, t);
+      s.value = withTiming(scaleE / k, t);
+      tx.value = withTiming(c.x, t);
+      ty.value = withTiming(c.y, t);
+      if (cam) {
+        yaw.value = withTiming(cam.yaw, t);
+        tilt.value = withTiming(cam.tilt, t);
+      }
     },
-    [k, view.w, visibleH, reduceMotion, s, tx, ty],
+    [k, view.w, visibleH, reduceMotion, s, tx, ty, yaw, tilt, currentCam],
   );
 
-  /** Fit a rect into the part of the map the bottom panel does not cover. */
+  /** Fit a raised rect into the part of the map the bottom panel does not cover. */
   const frameRect = useCallback(
-    (rect: Rect, pad: number, maxZoom: number) => {
+    (rect: Rect, top: number, pad: number, maxZoom: number, cam?: Camera) => {
       if (!view.w) return;
-      const f = frameFor(rect, view.w, visibleH, pad, VENUE, fit * maxZoom);
-      applyFrame(f.scale, f.x, f.y);
+      const c = cam ?? currentCam();
+      const b = projectedBounds(rect, 0, top, c, PIVOT);
+      const f = frameBounds(b, view.w, visibleH, pad, minS * k, fit * maxZoom);
+      applyFrame(f.scale, f.x, f.y, cam);
     },
-    [view.w, visibleH, fit, applyFrame],
+    [view.w, visibleH, fit, k, minS, applyFrame, currentCam],
+  );
+
+  /** The whole floor, centred in the whole view. */
+  const frameWhole = useCallback(
+    (cam?: Camera) => {
+      if (!view.w) return;
+      const b = floorBounds((cam ?? currentCam()).yaw, (cam ?? currentCam()).tilt);
+      const f = frameBounds(b, view.w, view.h, 8, 0, Infinity);
+      applyFrame(f.scale, f.x, f.y, cam);
+    },
+    [view.w, view.h, applyFrame, currentCam],
+  );
+
+  /** Frame what matters now: the route, else the selection, else the floor. */
+  const frameFocus = useCallback(
+    (cam?: Camera) => {
+      // The route and the whole destination, so a room at the edge of the
+      // floor is not cut off at the top of the map.
+      if (route) frameRect(unionRect(boundsOf(route.points), route.to.rect), placeHeight(route.to), 50, 3, cam);
+      else if (selected) frameRect(selected.rect, placeHeight(selected), 150, 3, cam);
+      else frameWhole(cam);
+    },
+    [route, selected, frameRect, frameWhole],
   );
 
   useEffect(() => {
@@ -203,35 +278,43 @@ function MapView({
   const framedOnce = useRef('');
   useEffect(() => {
     if (!view.w) return;
-    // The route and the whole destination, so a room at the edge of the floor
-    // is not cut off at the top of the map.
-    if (route) frameRect(unionRect(boundsOf(route.points), route.to.rect), 50, 3);
-    else if (selected) frameRect(selected.rect, 150, 3);
-    else if (framedOnce.current !== `${view.w}x${view.h}`) {
-      // The whole floor on arrival, so the first look is an overview.
-      const scaleE = fit;
-      applyFrame(scaleE, view.w / 2 - (VENUE.width / 2) * scaleE, view.h / 2 - (VENUE.height / 2) * scaleE);
-    }
+    if (route || selected || framedOnce.current !== `${view.w}x${view.h}`) frameFocus();
     framedOnce.current = `${view.w}x${view.h}`;
     // Framing follows the route, the selection and the room left for the map,
     // not every new callback identity.
   }, [routeKey, selectedId, panelH, view.w, view.h]);
 
+  // Draw the route in, then walk it. Under Reduce Motion the route is simply
+  // there and the walker stands at the start.
+  const routeMetres = route?.metres ?? 0;
   useEffect(() => {
     if (!routeKey) return;
     if (reduceMotion) {
       progress.value = 1;
+      walk.value = 0;
       return;
     }
     progress.value = 0;
-    progress.value = withTiming(1, { duration: 900 });
-  }, [routeKey, reduceMotion, progress]);
+    progress.value = withTiming(1, { duration: DRAW_MS });
+    walk.value = 0;
+    walk.value = withDelay(DRAW_MS, withTiming(1, { duration: walkDurationMs(routeMetres), easing: Easing.linear }));
+  }, [routeKey, routeMetres, reduceMotion, progress, walk]);
 
   const onTap = useCallback(
     (x: number, y: number) => {
       Keyboard.dismiss();
       const scaleE = s.value * k;
-      const pt = { x: (x - tx.value) / scaleE, y: (y - ty.value) / scaleE };
+      const cam = currentCam();
+      // Back through the camera: the nearest box whose line of sight the tap
+      // crosses, else the floor.
+      const hit = hitTest(
+        { x: (x - tx.value) / scaleE, y: (y - ty.value) / scaleE },
+        cam,
+        PIVOT,
+        BOXES,
+        paintOrder(BOXES, bucketYaw(orderBucket(cam.yaw))),
+      );
+      const pt = hit.point;
       const place = placeAt(pt);
       if (picking) {
         setFromId(place && place.kind !== 'hall' ? place.id : `${NODE_START_PREFIX}${nearestNode(pt).id}`);
@@ -245,7 +328,7 @@ function MapView({
         setSelectedId(null);
       }
     },
-    [k, picking, directions, s, tx, ty],
+    [k, picking, directions, s, tx, ty, currentCam],
   );
 
   const gesture = useMemo(() => {
@@ -254,45 +337,97 @@ function MapView({
     const pan = Gesture.Pan()
       .averageTouches(true)
       .onChange((e) => {
-        const scaleE = s.value * k;
-        tx.value = clampOffset(tx.value + e.changeX, scaleE, vw, VENUE.width);
-        ty.value = clampOffset(ty.value + e.changeY, scaleE, vh, VENUE.height);
+        const c = clampToFloor(tx.value + e.changeX, ty.value + e.changeY, s.value * k, vw, vh, yaw.value, tilt.value);
+        tx.value = c.x;
+        ty.value = c.y;
       });
     const pinch = Gesture.Pinch().onChange((e) => {
       const next = clamp(s.value * e.scaleChange, minS, maxS);
       const f = next / s.value;
       s.value = next;
-      tx.value = clampOffset(e.focalX - (e.focalX - tx.value) * f, next * k, vw, VENUE.width);
-      ty.value = clampOffset(e.focalY - (e.focalY - ty.value) * f, next * k, vh, VENUE.height);
+      const c = clampToFloor(
+        e.focalX - (e.focalX - tx.value) * f,
+        e.focalY - (e.focalY - ty.value) * f,
+        next * k,
+        vw,
+        vh,
+        yaw.value,
+        tilt.value,
+      );
+      tx.value = c.x;
+      ty.value = c.y;
     });
+    // Two fingers turning turn the map about the point between them.
+    const rotate = Gesture.Rotation()
+      .onChange((e) => {
+        const scaleE = s.value * k;
+        const from = { yaw: yaw.value, tilt: tilt.value };
+        const to = { yaw: yaw.value + e.rotationChange, tilt: tilt.value };
+        const t = keepAnchor(e.anchorX, e.anchorY, tx.value, ty.value, scaleE, from, to, PIVOT);
+        const c = clampToFloor(t.x, t.y, scaleE, vw, vh, to.yaw, to.tilt);
+        yaw.value = to.yaw;
+        tx.value = c.x;
+        ty.value = c.y;
+      })
+      .onEnd(() => {
+        yaw.value = wrapAngle(yaw.value);
+      });
     const doubleTap = Gesture.Tap()
       .numberOfTaps(2)
       .onEnd((e) => {
         // Zoom in on the spot, or back out once fully in.
         const next = s.value >= maxS * 0.95 ? minS : clamp(s.value * 2, minS, maxS);
         const f = next / s.value;
+        const c = clampToFloor(
+          e.x - (e.x - tx.value) * f,
+          e.y - (e.y - ty.value) * f,
+          next * k,
+          vw,
+          vh,
+          yaw.value,
+          tilt.value,
+        );
         const t = { duration: 300 };
-        tx.value = withTiming(clampOffset(e.x - (e.x - tx.value) * f, next * k, vw, VENUE.width), t);
-        ty.value = withTiming(clampOffset(e.y - (e.y - ty.value) * f, next * k, vh, VENUE.height), t);
+        tx.value = withTiming(c.x, t);
+        ty.value = withTiming(c.y, t);
         s.value = withTiming(next, t);
       });
     const tap = Gesture.Tap()
       .runOnJS(true)
       .onEnd((e) => onTap(e.x, e.y));
-    return Gesture.Race(Gesture.Simultaneous(pan, pinch), Gesture.Exclusive(doubleTap, tap));
-  }, [view.w, visibleH, k, minS, maxS, s, tx, ty, onTap]);
+    return Gesture.Race(Gesture.Simultaneous(pan, pinch, rotate), Gesture.Exclusive(doubleTap, tap));
+  }, [view.w, visibleH, k, minS, maxS, s, tx, ty, yaw, tilt, onTap]);
 
   const zoomBy = (factor: number) => {
     const next = Math.min(maxS, Math.max(minS, s.value * factor));
     const f = next / s.value;
     const cx = view.w / 2;
-    const cy = (view.h - panelH) / 2;
+    const cy = visibleH / 2;
     applyFrame(next * k, cx - (cx - tx.value) * f, cy - (cy - ty.value) * f);
+  };
+
+  /** Flat top-down view and back, keeping the middle of the map in place. */
+  const toggleTilt = () => {
+    const from = currentCam();
+    const to = { yaw: from.yaw, tilt: threeD ? 0 : DEFAULT_TILT };
+    const scaleE = s.value * k;
+    const t = keepAnchor(view.w / 2, visibleH / 2, tx.value, ty.value, scaleE, from, to, PIVOT);
+    applyFrame(scaleE, t.x, t.y, to);
+    setThreeD(!threeD);
+  };
+
+  /** North up, the 3D angle, and the route or place (or whole floor) in view. */
+  const resetView = () => {
+    // Undo any whole turns first, so the reset does not spin round them.
+    yaw.value = wrapAngle(yaw.value);
+    setThreeD(true);
+    frameFocus({ yaw: DEFAULT_YAW, tilt: DEFAULT_TILT });
   };
 
   const contentStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: s.value }],
   }));
+  const compassStyle = useAnimatedStyle(() => ({ transform: [{ rotate: rad(yaw.value) }] }));
 
   // ── Search ──────────────────────────────────────────────────────────────
   const hits = useMemo(() => searchPlaces(query, occupants).slice(0, 12), [query, occupants]);
@@ -309,17 +444,18 @@ function MapView({
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: Layout.cardGutter, paddingBottom: Spacing.sm, gap: Spacing.sm }}>
         <SearchField value={query} onChangeText={setQuery} placeholder="Search rooms, booths, sponsors" />
-        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm }}>
-          {LEGEND.map((l) => (
-            <FilterChip
-              key={l.group}
-              label={l.label}
-              selected={focusGroup === l.group}
-              dotColor={swatches[l.group].text}
-              onPress={() => setFocusGroup((g) => (g === l.group ? null : l.group))}
-            />
-          ))}
-        </ScrollView>
+        <View style={{ flexDirection: 'row' }}>
+          <DropdownFilter
+            mode="single"
+            options={LEGEND.map((l) => ({ id: l.group, label: l.label, color: swatches[l.group].text }))}
+            selected={focusGroup ? [focusGroup] : []}
+            onChange={(next) => setFocusGroup((next[0] as PlaceGroup | undefined) ?? null)}
+            allLabel="All places"
+            noun="Places"
+            title="Show on the map"
+            icon="mappin.and.ellipse"
+          />
+        </View>
       </View>
 
       <View
@@ -336,22 +472,36 @@ function MapView({
                 <FloorPlan
                   plan={VENUE}
                   k={k}
+                  yaw={yaw}
+                  tilt={tilt}
+                  zoom={s}
                   highlightId={selectedId}
                   focusGroup={focusGroup}
                   occupants={occupants}
-                  zoom={s}
                   route={route?.points}
                   routeProgress={progress}
+                  walk={walk}
                 />
               </Animated.View>
             </View>
           </GestureDetector>
         ) : null}
 
-        {/* Zoom buttons: pinch is not available to everyone. */}
+        {/* Buttons for everything the gestures do: pinch and two-finger turns
+            are not available to everyone. */}
         <View style={{ position: 'absolute', right: Spacing.md, top: Spacing.md, gap: Spacing.sm }}>
           <MapButton icon="plus" label="Zoom in" onPress={() => zoomBy(1.6)} />
           <MapButton label="Zoom out" onPress={() => zoomBy(1 / 1.6)} />
+          <MapButton
+            text={threeD ? '2D' : '3D'}
+            label={threeD ? 'Show flat map' : 'Show 3D map'}
+            onPress={toggleTilt}
+          />
+          <MapButton label="Reset view" onPress={resetView}>
+            <Animated.View style={compassStyle}>
+              <Icon name="arrow.up" size={18} color={colors.text} />
+            </Animated.View>
+          </MapButton>
         </View>
 
         {picking ? (
@@ -462,9 +612,7 @@ function MapView({
                 minutes={route.minutes}
                 steps={route.steps}
                 onChooseFrom={() => setChoosingFrom(true)}
-                onStep={(step) =>
-                  frameRect({ x: step.at.x, y: step.at.y, w: 1, h: 1 }, 110, 4)
-                }
+                onStep={(step) => frameRect({ x: step.at.x, y: step.at.y, w: 1, h: 1 }, 0, 110, 4)}
                 onClose={() => setDirections(false)}
               />
             ) : (
@@ -500,8 +648,20 @@ function MapView({
   );
 }
 
-/** No `icon` draws a minus: the icon table has no minus glyph. */
-function MapButton({ icon, label, onPress }: { icon?: IconName; label: string; onPress: () => void }) {
+/** No `icon`, `text` or children draws a minus: the icon table has no minus glyph. */
+function MapButton({
+  icon,
+  text,
+  label,
+  onPress,
+  children,
+}: {
+  icon?: IconName;
+  text?: string;
+  label: string;
+  onPress: () => void;
+  children?: ReactNode;
+}) {
   const colors = useTheme();
   return (
     <Pressable
@@ -518,7 +678,13 @@ function MapButton({ icon, label, onPress }: { icon?: IconName; label: string; o
         borderWidth: HAIRLINE,
         borderColor: colors.border,
       })}>
-      {icon ? (
+      {children ? (
+        children
+      ) : text ? (
+        <Text allowFontScaling={false} style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
+          {text}
+        </Text>
+      ) : icon ? (
         <Icon name={icon} size={18} color={colors.text} />
       ) : (
         <View {...DECORATIVE} style={{ width: 14, height: 2, borderRadius: 1, backgroundColor: colors.text }} />
