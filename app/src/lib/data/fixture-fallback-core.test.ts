@@ -1,3 +1,4 @@
+import { EVENT_BASICS_FALLBACK } from '@kgc/shared';
 import { describe, expect, it } from 'vitest';
 
 import { FIXTURE_DAYS, FIXTURE_ROOMS, FIXTURE_SESSIONS, FIXTURE_SPEAKERS, FIXTURE_TRACKS } from '@/data/demo/agenda';
@@ -70,6 +71,10 @@ describe('the sample data', () => {
 
   it('is a three-day programme with tracks, rooms and times', () => {
     expect(new Set(FIXTURE_SESSIONS.map((s) => s.day))).toEqual(new Set(FIXTURE_DAYS));
+    // One source of truth with the login screen's "3 to 7 May" (T490).
+    expect(FIXTURE_DAYS).toEqual(['2027-05-03', '2027-05-04', '2027-05-05', '2027-05-06', '2027-05-07']);
+    expect(FIXTURE_DAYS[0]).toBe(EVENT_BASICS_FALLBACK.startDate);
+    expect(FIXTURE_DAYS[FIXTURE_DAYS.length - 1]).toBe(EVENT_BASICS_FALLBACK.endDate);
     const roomIds = new Set(FIXTURE_ROOMS.map((r) => r.id));
     const trackIds = new Set(FIXTURE_TRACKS.map((t) => t.id));
     for (const s of FIXTURE_SESSIONS) {

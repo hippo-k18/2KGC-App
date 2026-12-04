@@ -1,6 +1,6 @@
 import { Timestamp } from 'firebase/firestore';
 
-import { EVENT_ID, TIME_ZONE, type SessionDoc, type SessionFormat, type SpeakerDoc, type TrackDoc, type WithId } from '@kgc/shared';
+import { EVENT_BASICS_FALLBACK, EVENT_ID, TIME_ZONE, type SessionDoc, type SessionFormat, type SpeakerDoc, type TrackDoc, type WithId } from '@kgc/shared';
 
 /**
  * The sample KGC 2027 programme: five days, six tracks, six rooms.
@@ -23,11 +23,29 @@ function instant(local: string): Timestamp {
   return Timestamp.fromMillis(Date.UTC(y, m - 1, d, h + EDT_OFFSET_HOURS, min));
 }
 
+/** Every day from `start` to `end`, both `YYYY-MM-DD`, inclusive. */
+function daysBetween(start: string, end: string): string[] {
+  const [y, m, d] = start.split('-').map(Number);
+  const out: string[] = [];
+  for (let t = Date.UTC(y, m - 1, d); out.length < 31; t += 86_400_000) {
+    const key = new Date(t).toISOString().slice(0, 10);
+    out.push(key);
+    if (key >= end) break;
+  }
+  return out;
+}
+
 /**
  * Monday 3 to Friday 7 May 2027, KGC 2027's real dates: workshops open the
  * week (Monday and Tuesday) and the main conference closes it.
+ *
+ * Read from `EVENT_BASICS_FALLBACK`, the same dates the login screen and Home
+ * print, so the sample programme and the event's dates cannot drift apart.
  */
-export const FIXTURE_DAYS = ['2027-05-03', '2027-05-04', '2027-05-05', '2027-05-06', '2027-05-07'] as const;
+export const FIXTURE_DAYS: readonly string[] = daysBetween(
+  EVENT_BASICS_FALLBACK.startDate,
+  EVENT_BASICS_FALLBACK.endDate,
+);
 
 export interface FixtureRoom {
   id: string;
