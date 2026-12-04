@@ -108,6 +108,21 @@ import { googleMode, signInWithGoogle, signInWithGoogleStandIn } from '@/lib/aut
 const PREVIEW_DEMO_EMAIL = process.env.EXPO_PUBLIC_PREVIEW_DEMO_EMAIL ?? '';
 const PREVIEW_DEMO_PASSWORD = process.env.EXPO_PUBLIC_PREVIEW_DEMO_PASSWORD ?? '';
 const PREVIEW_DEMO = PREVIEW_DEMO_EMAIL !== '' && PREVIEW_DEMO_PASSWORD !== '';
+/**
+ * What VoiceOver and TalkBack add to each greyed-out control in a preview
+ * build, so they are announced as there but unavailable rather than skipped
+ * (T490: iOS left them out of the accessibility tree).
+ */
+const PREVIEW_HINT = PREVIEW_DEMO ? 'Not available in this preview. Use Enter the app.' : undefined;
+/** The locked email box is read as one disabled element through this wrapper. */
+const LOCKED_WRAPPER = PREVIEW_DEMO
+  ? ({
+      accessible: true,
+      accessibilityLabel: 'Email address',
+      accessibilityHint: PREVIEW_HINT,
+      accessibilityState: { disabled: true },
+    } as const)
+  : null;
 /** Props that grey out a text field and take it out of focus and the keyboard. */
 const LOCKED_FIELD = PREVIEW_DEMO
   ? ({
@@ -604,29 +619,36 @@ export default function LoginScreen() {
           <>
             {google !== 'off' ? (
               <>
-                <GoogleButton busy={googleBusy} disabled={busy || PREVIEW_DEMO} onPress={continueWithGoogle} />
+                <GoogleButton
+                  busy={googleBusy}
+                  disabled={busy || PREVIEW_DEMO}
+                  hint={PREVIEW_HINT}
+                  onPress={continueWithGoogle}
+                />
                 <OrRule />
               </>
             ) : null}
             <View style={PREVIEW_DEMO ? { opacity: 0.45 } : undefined}>{label('Email')}</View>
-            <TextInput
-              value={email}
-              onChangeText={setEmail}
-              placeholder="you@company.com"
-              placeholderTextColor={colors.textTertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              textContentType="emailAddress"
-              autoComplete="email"
-              accessibilityLabel="Email address"
-              onSubmitEditing={() => {
-                if (emailLooksValid) void sendCode();
-              }}
-              returnKeyType="send"
-              {...LOCKED_FIELD}
-              style={[field, LOCKED_FIELD?.style]}
-            />
+            <View {...LOCKED_WRAPPER}>
+              <TextInput
+                value={email}
+                onChangeText={setEmail}
+                placeholder="you@company.com"
+                placeholderTextColor={colors.textTertiary}
+                autoCapitalize="none"
+                autoCorrect={false}
+                keyboardType="email-address"
+                textContentType="emailAddress"
+                autoComplete="email"
+                accessibilityLabel="Email address"
+                onSubmitEditing={() => {
+                  if (emailLooksValid) void sendCode();
+                }}
+                returnKeyType="send"
+                {...LOCKED_FIELD}
+                style={[field, LOCKED_FIELD?.style]}
+              />
+            </View>
             {error ? (
               <Text tone="danger" accessibilityLiveRegion="polite">
                 {error}
@@ -640,6 +662,7 @@ export default function LoginScreen() {
               large
               busy={busy}
               disabled={!emailLooksValid || googleBusy || PREVIEW_DEMO}
+              accessibilityHint={PREVIEW_HINT}
               onPress={() => sendCode()}
               style={{ marginTop: 4 }}
             />
@@ -647,6 +670,7 @@ export default function LoginScreen() {
               label="Sign in with a password"
               variant="text"
               disabled={busy || PREVIEW_DEMO}
+              accessibilityHint={PREVIEW_HINT}
               onPress={() => show('password')}
             />
           </>
@@ -721,10 +745,12 @@ function useIosKeyboardHeight(): number {
 function GoogleButton({
   busy,
   disabled,
+  hint,
   onPress,
 }: {
   busy: boolean;
   disabled: boolean;
+  hint?: string;
   onPress: () => void;
 }) {
   const colors = useTheme();
@@ -734,6 +760,7 @@ function GoogleButton({
       disabled={busy || disabled}
       accessibilityRole="button"
       accessibilityLabel="Sign in with Google"
+      accessibilityHint={hint}
       accessibilityState={{ disabled: busy || disabled, busy }}
       style={({ pressed }) => ({
         minHeight: 52,
