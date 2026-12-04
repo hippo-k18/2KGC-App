@@ -213,6 +213,12 @@ export interface UserDoc extends BaseDoc {
    * so absent means "ask", and that is the intended direction.
    */
   joinedAt?: Timestamp;
+  /**
+   * Which graph avatar the attendee picked on Edit profile, an integer from 0
+   * to 3 (constellation, orbit, lattice, monogram). Absent draws the first.
+   * Shown only when there is no `photoURL`. Copied into `directory/{uid}`.
+   */
+  avatarVariant?: number;
 }
 
 /**
@@ -231,6 +237,8 @@ export interface DirectoryDoc {
   company?: string;
   photoURL?: string;
   interests: string[];
+  /** `UserDoc.avatarVariant`, copied: 0 to 3. */
+  avatarVariant?: number;
   updatedAt: Timestamp;
 }
 

@@ -11,6 +11,11 @@ const TITLE_MAX = 120;
 const COMPANY_MAX = 120;
 const INTERESTS_MAX = 20;
 
+/** The rules' range for `avatarVariant`; anything else is left out. */
+function isAvatarVariant(v: unknown): v is number {
+  return typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= 3;
+}
+
 /**
  * `users/{uid}` — see functions/SPEC.md #6.
  *
@@ -68,6 +73,7 @@ export const mirrorDirectory = onDocumentWritten(
       ...(user.title ? { title: user.title.slice(0, TITLE_MAX) } : {}),
       ...(user.company ? { company: user.company.slice(0, COMPANY_MAX) } : {}),
       ...(isFirebaseStorageUrl(user.photoURL) ? { photoURL: user.photoURL } : {}),
+      ...(isAvatarVariant(user.avatarVariant) ? { avatarVariant: user.avatarVariant } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
   },

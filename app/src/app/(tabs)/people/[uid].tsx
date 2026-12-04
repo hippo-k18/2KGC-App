@@ -169,6 +169,9 @@ export default function PersonScreen() {
               photoURL={person.photoURL}
               size={AVATAR_PLACEHOLDER}
               self={isMe}
+              seed={person.uid}
+              interests={person.interests}
+              variant={person.avatarVariant}
             />
           </View>
           <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>

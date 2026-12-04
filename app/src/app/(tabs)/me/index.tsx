@@ -11,6 +11,7 @@ import { Avatar } from '@/components/avatar';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { ICON_TILE, IconTile, ListRow, SectionHeader } from '@/components/list-row';
 import { Icon } from '@/components/icon';
+import { MyNetwork } from '@/components/graph/my-network';
 import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
@@ -28,6 +29,7 @@ import { getDb } from '@/lib/firebase/client';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { setAppearance, useAppearance, type AppearanceChoice } from '@/lib/appearance';
 import { appVersionLabel } from '@/lib/app-version';
+import { normaliseVariant } from '@/lib/avatar/graph-avatar-core';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -119,6 +121,9 @@ export default function MeScreen() {
             ...(profile?.title ? { title: profile.title } : {}),
             ...(profile?.company ? { company: profile.company } : {}),
             interests: (profile?.interests ?? []).slice(0, 20),
+            ...(profile?.avatarVariant !== undefined
+              ? { avatarVariant: normaliseVariant(profile.avatarVariant) }
+              : {}),
             updatedAt: serverTimestamp(),
           });
         } else {
@@ -222,6 +227,9 @@ export default function MeScreen() {
           <ProfileCard
             name={profile?.name ?? 'Your profile'}
             photoURL={profile?.photoURL}
+            seed={user?.uid}
+            interests={profile?.interests}
+            variant={profile?.avatarVariant}
             role={[profile?.title, profile?.company].filter(Boolean).join(', ')}
             tags={[
               profile?.roles?.includes('organizer') ? 'Organizer' : null,
@@ -230,6 +238,8 @@ export default function MeScreen() {
             onEdit={() => router.push('/me/profile')}
             onBadge={() => router.push('/me/badge')}
           />
+
+          {profile ? <MyNetwork threads={threads} /> : null}
         </View>
 
         <SectionHeader>My conference</SectionHeader>
@@ -382,6 +392,9 @@ export default function MeScreen() {
 function ProfileCard({
   name,
   photoURL,
+  seed,
+  interests,
+  variant,
   role,
   tags,
   onEdit,
@@ -389,6 +402,9 @@ function ProfileCard({
 }: {
   name: string;
   photoURL?: string;
+  seed?: string;
+  interests?: string[];
+  variant?: number;
   role: string;
   tags: (string | null)[];
   onEdit: () => void;
@@ -408,7 +424,15 @@ function ProfileCard({
         backgroundColor: colors.surface,
       }}>
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
-        <Avatar name={name} photoURL={photoURL} size={60} self />
+        <Avatar
+          name={name}
+          photoURL={photoURL}
+          size={60}
+          self
+          seed={seed}
+          interests={interests}
+          variant={variant}
+        />
         <View style={{ flex: 1, gap: 3 }}>
           <Text variant="title3" style={{ fontSize: 19 }}>
             {name}

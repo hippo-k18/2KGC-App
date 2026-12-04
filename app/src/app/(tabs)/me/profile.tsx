@@ -6,6 +6,7 @@ import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
+import { AvatarPicker } from '@/components/avatar-picker';
 import { Button } from '@/components/button';
 import { DataErrorBanner } from '@/components/data-error';
 import { FilterChip } from '@/components/filter-chip';
@@ -16,6 +17,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useTracks } from '@/lib/data/tracks';
 import { getDb } from '@/lib/firebase/client';
+import { normaliseVariant } from '@/lib/avatar/graph-avatar-core';
 
 /**
  * Editing your own profile.
@@ -44,6 +46,7 @@ export default function EditProfileScreen() {
   const [company, setCompany] = useState('');
   const [bio, setBio] = useState('');
   const [interests, setInterests] = useState<string[]>([]);
+  const [avatarVariant, setAvatarVariant] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -57,6 +60,7 @@ export default function EditProfileScreen() {
     setCompany(profile.company ?? '');
     setBio(profile.bio ?? '');
     setInterests(profile.interests ?? []);
+    setAvatarVariant(normaliseVariant(profile.avatarVariant));
     setHydrated(true);
   }, [profile, hydrated]);
 
@@ -83,6 +87,7 @@ export default function EditProfileScreen() {
           company: company.trim(),
           bio: bio.trim(),
           interests,
+          avatarVariant,
           onboarded: true,
           updatedAt: serverTimestamp(),
         },
@@ -100,6 +105,7 @@ export default function EditProfileScreen() {
           ...(title.trim() ? { title: title.trim() } : {}),
           ...(company.trim() ? { company: company.trim() } : {}),
           interests: interests.slice(0, 20),
+          avatarVariant,
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -158,8 +164,27 @@ export default function EditProfileScreen() {
             Edit profile
           </Text>
           <View style={{ alignItems: 'center', gap: Spacing.sm }}>
-            <Avatar name={name || 'You'} photoURL={profile?.photoURL} size={88} self />
+            <Avatar
+              name={name || 'You'}
+              photoURL={profile?.photoURL}
+              size={88}
+              self
+              seed={user?.uid}
+              interests={interests}
+              variant={avatarVariant}
+            />
           </View>
+
+          <Labelled label="Avatar">
+            <AvatarPicker
+              name={name || 'You'}
+              seed={user?.uid ?? name}
+              interests={interests}
+              value={avatarVariant}
+              onChange={setAvatarVariant}
+              hasPhoto={Boolean(profile?.photoURL)}
+            />
+          </Labelled>
 
           <Labelled label="Name">
             <TextInput

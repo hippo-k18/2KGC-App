@@ -238,10 +238,17 @@ export function TabHeader({
 export function ProfileButton({
   name,
   photoURL,
+  seed,
+  interests,
+  variant,
   onPress,
 }: {
   name: string;
   photoURL?: string;
+  /** The uid, so the drawing matches Me. */
+  seed?: string;
+  interests?: string[];
+  variant?: number;
   onPress: () => void;
 }) {
   const slop = (HIT_TARGET - ROUND_BUTTON) / 2;
@@ -252,7 +259,15 @@ export function ProfileButton({
       accessibilityLabel={`${name}, profile`}
       hitSlop={slop}
       style={({ pressed }) => ({ opacity: pressed ? 0.7 : 1 })}>
-      <Avatar name={name} photoURL={photoURL} size={ROUND_BUTTON} self />
+      <Avatar
+        name={name}
+        photoURL={photoURL}
+        size={ROUND_BUTTON}
+        self
+        seed={seed}
+        interests={interests}
+        variant={variant}
+      />
     </Pressable>
   );
 }

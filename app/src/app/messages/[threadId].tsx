@@ -174,7 +174,16 @@ export default function ThreadScreen() {
         title={name}
         backTitle="Messages"
         backHref="/messages"
-        headerTitle={() => <ThreadTitle name={name} role={role} photoURL={person?.photoURL} />}
+        headerTitle={() => (
+          <ThreadTitle
+            name={name}
+            role={role}
+            photoURL={person?.photoURL}
+            seed={otherDeleted ? undefined : other}
+            interests={person?.interests}
+            variant={person?.avatarVariant}
+          />
+        )}
         headerRight={() =>
           threadId && other ? (
             <SafetyMenu
@@ -356,14 +365,35 @@ const BUBBLE_MAX = 272;
 const COMPOSER_HEIGHT = 40;
 
 /** The thread's title: the other person's avatar, name and role. */
-function ThreadTitle({ name, role, photoURL }: { name: string; role: string; photoURL?: string }) {
+function ThreadTitle({
+  name,
+  role,
+  photoURL,
+  seed,
+  interests,
+  variant,
+}: {
+  name: string;
+  role: string;
+  photoURL?: string;
+  seed?: string;
+  interests?: string[];
+  variant?: number;
+}) {
   return (
     <View
       accessible
       accessibilityRole="header"
       accessibilityLabel={role ? `${name}, ${role}` : name}
       style={{ flexDirection: 'row', alignItems: 'center', gap: 10, maxWidth: 260 }}>
-      <Avatar name={name || ' '} photoURL={photoURL} size={36} />
+      <Avatar
+        name={name || ' '}
+        photoURL={photoURL}
+        size={36}
+        seed={seed}
+        interests={interests}
+        variant={variant}
+      />
       <View style={{ flexShrink: 1 }}>
         <Text variant="heading" numberOfLines={1}>
           {name}

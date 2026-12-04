@@ -99,7 +99,14 @@ export function SuggestedCarousel({
               gap: 4,
             })}>
             <View style={{ marginBottom: 6 }}>
-              <Avatar name={s.person.name} photoURL={s.person.photoURL} size={CARD_AVATAR} />
+              <Avatar
+                name={s.person.name}
+                photoURL={s.person.photoURL}
+                size={CARD_AVATAR}
+                seed={s.person.uid}
+                interests={s.person.interests}
+                variant={s.person.avatarVariant}
+              />
             </View>
             <Text variant="heading" numberOfLines={2}>
               {s.person.name}
@@ -130,7 +137,15 @@ export function SuggestedRows({ suggestions }: { suggestions: Suggestion[] }) {
       {suggestions.map((s, i) => (
         <ListRow
           key={s.person.uid}
-          leading={<Avatar name={s.person.name} photoURL={s.person.photoURL} />}
+          leading={
+            <Avatar
+              name={s.person.name}
+              photoURL={s.person.photoURL}
+              seed={s.person.uid}
+              interests={s.person.interests}
+              variant={s.person.avatarVariant}
+            />
+          }
           title={s.person.name}
           subtitle={affiliation(s) || undefined}
           meta={s.reason}

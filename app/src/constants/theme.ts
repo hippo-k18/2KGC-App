@@ -205,6 +205,27 @@ export const AvatarTints = {
 } as const;
 
 /**
+ * Tints for the graph avatar (`components/avatar.tsx`): the four above plus
+ * violet and rust, so a long People list repeats a colour less often. A
+ * separate list rather than two more entries in `AvatarTints`, because the
+ * sponsor logo fallback and the floor plan pick from that one by index and
+ * would all change colour. Every pair clears 4.5:1 (the lowest, rust in light,
+ * is 6.0:1), so the monogram letter reads like the initials did.
+ */
+export const GraphAvatarTints = {
+  light: [
+    ...AvatarTints.light,
+    { bg: '#ECE6F5', fg: '#4B2E83' },
+    { bg: '#FBE4DC', fg: '#9A3412' },
+  ],
+  dark: [
+    ...AvatarTints.dark,
+    { bg: '#2E2347', fg: '#DCCFF5' },
+    { bg: '#3D2018', fg: '#F7C6B4' },
+  ],
+} as const;
+
+/**
  * Widened to `string` so the light and dark palettes stay mutually assignable.
  */
 export type ThemeColors = Record<keyof (typeof Colors)['light'], string>;

@@ -411,9 +411,21 @@ service cloud.firestore {
           && (!isDemo() || d.get('visibleInDirectory', false) == false);
       }
 
+      /**
+       * `avatarVariant` is which graph avatar the person picked on Edit
+       * profile: an integer from 0 to 3, or absent. `mirrorDirectory` and the
+       * app copy it into `directory/{uid}`, where every attendee renders it.
+       */
+      function avatarVariantIsSane() {
+        let d = request.resource.data;
+        return !('avatarVariant' in d)
+          || (d.avatarVariant is int && d.avatarVariant >= 0 && d.avatarVariant <= 3);
+      }
+
       allow create: if isSelf(uid)
         && isRegistered()
         && directoryFlagIsSane()
+        && avatarVariantIsSane()
         && (!('email' in request.resource.data)
             || request.resource.data.email == request.auth.token.email.lower())
         && (!('roles' in request.resource.data)
@@ -470,11 +482,12 @@ service cloud.firestore {
       allow update: if isSelf(uid)
         && isRegistered()
         && directoryFlagIsSane()
+        && avatarVariantIsSane()
         && changed().hasOnly([
           'name', 'photoURL', 'title', 'company', 'bio', 'interests',
           'social', 'onboarded', 'visibleInDirectory', 'messagingEnabled',
           'notificationPrefs', 'mustChangePassword', 'joinedAt',
-          'registrationId', 'updatedAt',
+          'registrationId', 'avatarVariant', 'updatedAt',
         ])
         && (!('mustChangePassword' in changed())
             || request.resource.data.mustChangePassword == false)
@@ -629,12 +642,15 @@ service cloud.firestore {
         let d = request.resource.data;
         return d.uid == uid
           && d.keys().hasAll(['eventId', 'uid', 'name'])
-          && d.keys().hasOnly(['eventId', 'uid', 'name', 'title', 'company', 'interests', 'updatedAt'])
+          && d.keys().hasOnly(['eventId', 'uid', 'name', 'title', 'company', 'interests',
+                               'avatarVariant', 'updatedAt'])
           && d.eventId is string
           && d.name is string && d.name.size() > 0 && d.name.size() <= 120
           && (!('title' in d) || (d.title is string && d.title.size() <= 120))
           && (!('company' in d) || (d.company is string && d.company.size() <= 120))
-          && (!('interests' in d) || (d.interests is list && d.interests.size() <= 20));
+          && (!('interests' in d) || (d.interests is list && d.interests.size() <= 20))
+          && (!('avatarVariant' in d)
+              || (d.avatarVariant is int && d.avatarVariant >= 0 && d.avatarVariant <= 3));
       }
 
       allow create, update: if isSelf(uid) && isRegistered() && !isDemo() && validDirectoryEntry();

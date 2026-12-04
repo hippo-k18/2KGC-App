@@ -174,6 +174,9 @@ export default function MessagesScreen() {
             <ThreadRow
               name={nameFor(other)}
               photoURL={personFor(other)?.photoURL}
+              seed={other === DELETED_USER_ID ? undefined : other}
+              interests={personFor(other)?.interests}
+              variant={personFor(other)?.avatarVariant}
               preview={item.lastMessage}
               unread={item.unread?.[user?.uid ?? ''] ?? 0}
               at={item.lastMessageAt}
@@ -318,6 +321,9 @@ function MessagingOffNotice() {
 function ThreadRow({
   name,
   photoURL,
+  seed,
+  interests,
+  variant,
   preview,
   unread,
   at,
@@ -327,6 +333,9 @@ function ThreadRow({
 }: {
   name: string;
   photoURL?: string;
+  seed?: string;
+  interests?: string[];
+  variant?: number;
   preview?: string;
   unread: number;
   at?: Timestamp;
@@ -364,7 +373,14 @@ function ThreadRow({
         }}>
         {/* The badge overhangs the avatar, so the wrapper must not clip it. */}
         <View>
-          <Avatar name={name} photoURL={photoURL} size={INBOX_AVATAR} />
+          <Avatar
+            name={name}
+            photoURL={photoURL}
+            size={INBOX_AVATAR}
+            seed={seed}
+            interests={interests}
+            variant={variant}
+          />
           {unread > 0 ? (
             <View
               style={{
