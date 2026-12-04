@@ -12,6 +12,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
+import { GraphBackdrop } from '@/components/graph/graph-backdrop';
 import { ROUND_BUTTON } from '@/components/round-button';
 import { SearchField, type SearchFieldProps } from '@/components/search-field';
 import { SegmentedControl } from '@/components/segmented-control';
@@ -20,6 +21,10 @@ import { HAIRLINE, HIT_TARGET, Layout } from '@/constants/theme';
 import { COMPACT_BAR, collapseDistance, collapseProgress } from '@/hooks/collapsing-title-core';
 import type { CollapsingTitle } from '@/hooks/use-collapsing-title';
 import { useScheme, useTheme } from '@/hooks/use-theme';
+
+/** The graph backdrop behind a large title: its box at the title's right. */
+const BACKDROP_W = 220;
+const BACKDROP_H = 84;
 
 export interface HeaderSegments {
   options: readonly string[];
@@ -125,6 +130,9 @@ export function TabHeader({
     transform: [{ translateY: interpolate(progress.value, [0, 1], [0, 2]) }],
   }));
   const ruleStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const backdropStyle = useAnimatedStyle(() => ({
+    opacity: interpolate(progress.value, [0, 0.5], [1, 0], 'clamp'),
+  }));
 
   return (
     <View style={{ backgroundColor: colors.background, paddingTop: insets.top }}>
@@ -150,6 +158,15 @@ export function TabHeader({
             paddingTop: 8,
             paddingHorizontal: Layout.titleGutter,
           }}>
+          {/*
+            The app's graph motif, faint behind the large title's right side
+            (T491). It fades with the title as the list scrolls.
+          */}
+          <Animated.View
+            pointerEvents="none"
+            style={[{ position: 'absolute', right: 0, top: 0, bottom: 0, width: BACKDROP_W }, backdropStyle]}>
+            <GraphBackdrop seed={title} width={BACKDROP_W} height={BACKDROP_H} />
+          </Animated.View>
           <Animated.View style={[{ flex: 1, gap: 2, transformOrigin: 'left bottom' }, largeStyle]}>
             {eyebrow ? (
               <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>

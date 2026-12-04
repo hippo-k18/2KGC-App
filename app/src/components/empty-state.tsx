@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 
+import { GraphBackdrop } from '@/components/graph/graph-backdrop';
 import { Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
 import { Spacing } from '@/constants/theme';
@@ -14,6 +15,9 @@ interface EmptyStateProps {
 
 /** A comfortable measure for two or three lines of explanatory text. */
 const MESSAGE_WIDTH = 300;
+/** The faint graph the icon sits in, centred on it. */
+const GRAPH_W = 200;
+const GRAPH_H = 120;
 
 /**
  * Shown when a query returns nothing, or when a record has been removed.
@@ -44,6 +48,15 @@ export function EmptyState({ icon = 'square.dashed', title, message }: EmptyStat
         paddingHorizontal: Spacing.md,
         paddingVertical: Spacing.xl,
       }}>
+      <View style={{ alignItems: 'center', justifyContent: 'center' }}>
+        <GraphBackdrop
+          seed={title}
+          width={GRAPH_W}
+          height={GRAPH_H}
+          count={8}
+          opacity={0.3}
+          style={{ left: -GRAPH_W / 2 + 28, top: -GRAPH_H / 2 + 28 }}
+        />
       <View
         style={{
           width: 56,
@@ -55,6 +68,7 @@ export function EmptyState({ icon = 'square.dashed', title, message }: EmptyStat
           marginBottom: Spacing.xs,
         }}>
         <Icon name={icon} size={26} color={colors.tint} weight="regular" />
+      </View>
       </View>
       <Text variant="heading" style={{ textAlign: 'center', fontSize: 17, lineHeight: 22 }}>
         {title}
