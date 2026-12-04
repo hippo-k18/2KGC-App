@@ -151,6 +151,11 @@ const ANDROID_EQUIVALENT = {
   'play.rectangle': 'smart-display',
   'list.bullet.clipboard': 'assignment',
   'hand.raised': 'front-hand',
+  eye: 'visibility',
+  'eye.slash': 'visibility-off',
+  'line.3.horizontal.decrease': 'filter-list',
+  'arrow.clockwise': 'refresh',
+  sparkles: 'auto-awesome',
 } as const satisfies Record<string, AndroidGlyph>;
 
 /** Every icon the app may draw. Keys are SF Symbol names. */
