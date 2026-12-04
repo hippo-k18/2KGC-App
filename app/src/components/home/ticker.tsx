@@ -71,6 +71,7 @@ export function Ticker({ items }: { items: TickerItem[] }) {
 
   return (
     <View
+      testID="home-ticker"
       style={{
         marginHorizontal: Layout.cardGutter,
         marginBottom: 12,

@@ -6,12 +6,12 @@ import { Chevron } from '@/components/icon';
 import { Text } from '@/components/text';
 import { StaticFloorPlan } from '@/components/venue/floor-plan';
 import { frameStill, STILL_CAMERA } from '@/components/venue/mini-map';
-import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { VENUE } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
 import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
 
-const HEIGHT = 140;
+const HEIGHT = 112;
 
 /**
  * A card for Home: the whole floor in still 3D beside "Venue map", opening the
@@ -30,6 +30,8 @@ export function VenueMapCard() {
       onPress={() => router.push('/map')}
       style={({ pressed }) => ({
         height: HEIGHT,
+        marginHorizontal: Layout.cardGutter,
+        marginTop: Spacing.lg,
         flexDirection: 'row',
         borderRadius: Radius.lg,
         borderWidth: HAIRLINE,

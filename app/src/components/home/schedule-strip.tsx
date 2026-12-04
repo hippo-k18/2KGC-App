@@ -66,6 +66,7 @@ export function ScheduleStrip<S extends { id: string; title: string; startsAtLoc
       }}>
       <Pressable
         onPress={() => setOpen((v) => !v)}
+        testID="schedule-strip"
         accessibilityRole="button"
         accessibilityState={{ expanded: open }}
         accessibilityLabel={`${headline}. ${line}`}
