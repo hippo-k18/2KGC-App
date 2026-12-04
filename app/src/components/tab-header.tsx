@@ -255,6 +255,7 @@ export function TabHeader({
 export function ProfileButton({
   name,
   photoURL,
+  company,
   seed,
   interests,
   variant,
@@ -262,6 +263,7 @@ export function ProfileButton({
 }: {
   name: string;
   photoURL?: string;
+  company?: string;
   /** The uid, so the drawing matches Me. */
   seed?: string;
   interests?: string[];
@@ -279,6 +281,7 @@ export function ProfileButton({
       <Avatar
         name={name}
         photoURL={photoURL}
+        company={company}
         size={ROUND_BUTTON}
         self
         seed={seed}

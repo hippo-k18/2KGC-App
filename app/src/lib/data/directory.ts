@@ -230,15 +230,6 @@ export function useSavedContacts() {
   return { saved, error, toggle, isSaved: (uid: string) => saved.has(uid) };
 }
 
-/** Initials for the avatar fallback. Storage may not be provisioned on Spark. */
-export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('');
-}
-
 /** A sample sponsor, speaker or attendee by id, for the detail screens. */
 export function fixtureSponsor(id: string | undefined): Sponsor | null {
   return isFixtureId(id) ? (FIXTURE_SPONSORS.find((s) => s.id === id) ?? null) : null;

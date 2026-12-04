@@ -53,7 +53,7 @@ export function AvatarPicker({
             label={v.name}
             checked={selected === v.id}
             onPress={() => onChange(v.id)}>
-            <Avatar name={name} seed={seed} interests={interests} variant={v.id} size={OPTION} self />
+            <Avatar name={name} seed={seed} interests={interests} variant={v.id} size={OPTION} self graphOnly />
           </Option>
         ))}
       </View>

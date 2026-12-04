@@ -174,6 +174,7 @@ export default function MessagesScreen() {
             <ThreadRow
               name={nameFor(other)}
               photoURL={personFor(other)?.photoURL}
+              company={personFor(other)?.company}
               seed={other === DELETED_USER_ID ? undefined : other}
               interests={personFor(other)?.interests}
               variant={personFor(other)?.avatarVariant}
@@ -321,6 +322,7 @@ function MessagingOffNotice() {
 function ThreadRow({
   name,
   photoURL,
+  company,
   seed,
   interests,
   variant,
@@ -333,6 +335,7 @@ function ThreadRow({
 }: {
   name: string;
   photoURL?: string;
+  company?: string;
   seed?: string;
   interests?: string[];
   variant?: number;
@@ -376,6 +379,7 @@ function ThreadRow({
           <Avatar
             name={name}
             photoURL={photoURL}
+            company={company}
             size={INBOX_AVATAR}
             seed={seed}
             interests={interests}

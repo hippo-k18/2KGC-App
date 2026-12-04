@@ -74,6 +74,20 @@ function nativeModule(): GoogleSigninModule | null {
 
 export type GoogleResult = { ok: true } | { ok: false; cancelled?: true; message: string };
 
+/**
+ * The Google account's photo URL from the last sign-in on this launch (T496),
+ * handed over once. The session is a Firebase custom token, so the Firebase
+ * user carries no photo; this is the only place the app sees it. Used by
+ * `lib/photo/prompt.ts` as the default photo for a profile that has none.
+ */
+let googlePhoto: string | null = null;
+
+export function takeGooglePhoto(): string | null {
+  const url = googlePhoto;
+  googlePhoto = null;
+  return url;
+}
+
 const NOT_REACHED = 'Could not reach the sign-in service. You are not signed in.';
 
 /** Exchange a Google ID token for a session. */
@@ -118,6 +132,7 @@ export async function signInWithGoogle(): Promise<GoogleResult> {
     const res = await GoogleSignin.signIn();
     if (res.type === 'cancelled') return { ok: false, cancelled: true, message: '' };
     idToken = res.data.idToken;
+    googlePhoto = res.data.user.photo ?? null;
   } catch (e) {
     if (isErrorWithCode(e)) {
       if (e.code === statusCodes.SIGN_IN_CANCELLED) return { ok: false, cancelled: true, message: '' };
@@ -133,8 +148,14 @@ export async function signInWithGoogle(): Promise<GoogleResult> {
     void GoogleSignin.signOut().catch(() => {});
   }
 
-  if (!idToken) return { ok: false, message: 'Google sign-in did not work. Try again, or use an emailed code.' };
-  return redeem(idToken);
+  if (!idToken) {
+    googlePhoto = null;
+    return { ok: false, message: 'Google sign-in did not work. Try again, or use an emailed code.' };
+  }
+  const result = await redeem(idToken);
+  // A refused sign-in must not leave this photo for whoever signs in next.
+  if (!result.ok) googlePhoto = null;
+  return result;
 }
 
 /** The emulator stand-in: an unsigned token naming `email`. */

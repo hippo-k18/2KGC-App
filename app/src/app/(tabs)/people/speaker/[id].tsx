@@ -114,7 +114,7 @@ export default function SpeakerScreen() {
       <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
         <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingTop: 8 }}>
           <View style={{ marginBottom: 8 }}>
-            <Avatar name={speaker.name} photoURL={speaker.photoURL} size={AVATAR} seed={speaker.id} />
+            <Avatar name={speaker.name} photoURL={speaker.photoURL} size={AVATAR} seed={speaker.id} company={speaker.company} />
           </View>
           <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
             {speaker.name}

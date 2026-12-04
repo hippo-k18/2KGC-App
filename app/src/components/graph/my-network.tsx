@@ -172,6 +172,7 @@ export function MyNetwork({ threads }: { threads: Thread[] | null | undefined })
                     <Avatar
                       name={person?.name ?? ' '}
                       photoURL={person?.photoURL}
+                      company={person?.company}
                       seed={model.people[k].uid}
                       interests={person?.interests}
                       variant={person?.avatarVariant}
@@ -192,6 +193,7 @@ export function MyNetwork({ threads }: { threads: Thread[] | null | undefined })
                 <Avatar
                   name={profile?.name ?? 'You'}
                   photoURL={profile?.photoURL}
+                  company={profile?.company}
                   seed={user?.uid}
                   interests={myInterests}
                   variant={profile?.avatarVariant}

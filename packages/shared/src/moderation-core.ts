@@ -11,7 +11,14 @@
  * Pure, so it is tested without an emulator (`moderation-core.test.ts`).
  */
 
-export const REPORT_TARGET_TYPES = ["job", "communityPost", "reply", "message", "user"] as const;
+/**
+ * `photo` (T496) is someone's profile photo, reported on its own so the
+ * organizer can take the picture down and leave the profile, and so a report
+ * of the photo and a report of the profile are two decisions. Its key is
+ * `photo:<uid>` and its path the person's `directory/<uid>`, where the photo
+ * is shown.
+ */
+export const REPORT_TARGET_TYPES = ["job", "communityPost", "reply", "message", "user", "photo"] as const;
 export type ReportTargetType = (typeof REPORT_TARGET_TYPES)[number];
 
 export const REPORT_REASONS = [
@@ -34,6 +41,7 @@ export type ReportTarget =
   | { type: "reply"; postId: string; replyId: string }
   | { type: "message"; threadId: string; messageId?: string }
   | { type: "user"; uid: string }
+  | { type: "photo"; uid: string }
   | { type: "job"; jobId: string };
 
 /**
@@ -55,6 +63,8 @@ export function reportTargetKey(t: ReportTarget): string {
       return t.messageId ? `message:${t.threadId}:${t.messageId}` : `message:${t.threadId}`;
     case "user":
       return `user:${t.uid}`;
+    case "photo":
+      return `photo:${t.uid}`;
     case "job":
       return `job:${t.jobId}`;
   }
@@ -70,6 +80,7 @@ export function reportTargetPath(t: ReportTarget): string {
     case "message":
       return t.messageId ? `threads/${t.threadId}/messages/${t.messageId}` : `threads/${t.threadId}`;
     case "user":
+    case "photo":
       return `directory/${t.uid}`;
     case "job":
       return `jobs/${t.jobId}`;
@@ -110,6 +121,7 @@ export function parseReportTargetKey(key: string): ReportTarget | null {
     case "message":
       return b === undefined ? { type, threadId: a } : { type, threadId: a, messageId: b };
     case "user":
+    case "photo":
       return b === undefined ? { type, uid: a } : null;
     case "job":
       return b === undefined ? { type, jobId: a } : null;

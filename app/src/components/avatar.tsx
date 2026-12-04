@@ -1,22 +1,32 @@
-import { memo, useMemo } from 'react';
-import { Image, View } from 'react-native';
+import { memo, useMemo, useState } from 'react';
+import { Image, View, type ImageSourcePropType } from 'react-native';
 
 import { announced, DECORATIVE } from '@/components/a11y';
 import { Edge, Node } from '@/components/graph/primitives';
 import { Text } from '@/components/text';
 import { AVATAR_SIZE, AvatarTints, GraphAvatarTints } from '@/constants/theme';
+import { DEMO_LOGOS } from '@/data/demo/logos';
 import { useScheme, useTheme } from '@/hooks/use-theme';
+import { useAvatarLookup } from '@/lib/avatar/avatar-lookup';
+import { resolveAvatar, type AvatarSource } from '@/lib/avatar/avatar-source-core';
 import { cachedGraphAvatar, type Tone } from '@/lib/avatar/graph-avatar-core';
+import { hasSamplePhoto, samplePhoto } from '@/lib/avatar/sample-photos';
+import { storageEmulatorOrigin } from '@/lib/firebase/client';
+import { displayUrl } from '@/lib/photo/photo-core';
 
 /** How strong a `soft` mark is against the tint's background. */
 const SOFT = 0.42;
 
 /**
- * Photo when there is one, a small graph when there is not.
+ * The most recognisable picture we have of a person (T496): their photo, a
+ * stock portrait for a sample person, their speaker headshot, their company's
+ * logo inside their colour ring, and only then a small graph. The order lives
+ * in `lib/avatar/avatar-source-core.ts`; headshots and logos come from
+ * `AvatarLookupProvider`. Never initials.
  *
- * The graph path is not a placeholder to be removed later: Storage may not be
- * provisioned, most attendees never upload a photo, and speaker headshots come
- * from an import that may be incomplete. It is the common case.
+ * The graph path is not a placeholder to be removed later: most attendees
+ * never upload a photo. A photo that fails to load falls back to the next
+ * choice rather than leaving an empty grey circle.
  *
  * The drawing comes from `lib/avatar/graph-avatar-core.ts`: the seed (a uid,
  * else the name) picks the colour and the layout, the interests shape the
@@ -51,6 +61,8 @@ export const Avatar = memo(AvatarImpl, (a, b) =>
   a.self === b.self &&
   a.seed === b.seed &&
   a.variant === b.variant &&
+  a.company === b.company &&
+  a.graphOnly === b.graphOnly &&
   (a.interests ?? []).join('\u0000') === (b.interests ?? []).join('\u0000'),
 );
 
@@ -68,6 +80,10 @@ export interface AvatarProps {
   interests?: readonly string[];
   /** The concept they picked, 0 to 3. Anything else draws the default. */
   variant?: number;
+  /** Their company, for the logo fallback. */
+  company?: string;
+  /** Always the graph: the concept previews on Edit profile. */
+  graphOnly?: boolean;
 }
 
 function AvatarImpl({
@@ -79,32 +95,50 @@ function AvatarImpl({
   seed,
   interests,
   variant,
+  company,
+  graphOnly,
 }: AvatarProps) {
   const colors = useTheme();
   const scheme = useScheme();
+  const lookup = useAvatarLookup();
+  // The URL that failed to load, so a broken photo drops to the next choice.
+  const [failed, setFailed] = useState<string | null>(null);
 
   const a11y = label ? announced(label) : DECORATIVE;
 
+  const source: AvatarSource = useMemo(() => {
+    if (graphOnly) return { kind: 'graph' };
+    const picked = resolveAvatar(
+      { id: seed, photoURL: photoURL && photoURL !== failed ? photoURL : undefined, company },
+      lookup,
+      hasSamplePhoto,
+    );
+    return picked.kind === 'headshot' && picked.uri === failed ? { kind: 'graph' } : picked;
+  }, [graphOnly, seed, photoURL, failed, company, lookup]);
+
   const geometry = useMemo(
-    () =>
-      photoURL
-        ? null
-        : cachedGraphAvatar({ seed: seed || name.trim() || '?', interests, variant, size, name }),
+    () => cachedGraphAvatar({ seed: seed || name.trim() || '?', interests, variant, size, name }),
     // `interests` by value: callers pass a fresh array on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [photoURL, seed, name, (interests ?? []).join('\u0000'), variant, size],
+    [seed, name, (interests ?? []).join('\u0000'), variant, size],
   );
 
-  if (photoURL || !geometry) {
+  const tints = GraphAvatarTints[scheme];
+  const tint = self
+    ? { bg: colors.accentSoft, fg: scheme === 'dark' ? AvatarTints.dark[0].fg : colors.accent }
+    : tints[geometry.colorIndex % tints.length];
+  const circle = { width: size, height: size, borderRadius: size / 2 };
+
+  if (source.kind === 'photo' || source.kind === 'headshot' || source.kind === 'sample') {
+    const image: ImageSourcePropType =
+      source.kind === 'sample'
+        ? samplePhoto(source.id)!
+        : { uri: displayUrl(source.uri, storageEmulatorOrigin()) };
     return (
       <Image
-        source={{ uri: photoURL }}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          backgroundColor: colors.surfacePressed,
-        }}
+        source={image}
+        style={{ ...circle, backgroundColor: colors.surfacePressed }}
+        onError={source.kind === 'sample' ? undefined : () => setFailed(source.uri)}
         accessibilityIgnoresInvertColors
         accessibilityRole="image"
         {...a11y}
@@ -112,10 +146,36 @@ function AvatarImpl({
     );
   }
 
-  const tints = GraphAvatarTints[scheme];
-  const tint = self
-    ? { bg: colors.accentSoft, fg: scheme === 'dark' ? AvatarTints.dark[0].fg : colors.accent }
-    : tints[geometry.colorIndex % tints.length];
+  if (source.kind === 'logo') {
+    // The logo on its white plate, inside a ring in the person's own colour,
+    // so two people from one company are still two different circles.
+    const ring = Math.max(2, Math.round(size * 0.06));
+    const logo: ImageSourcePropType = source.logo.sample
+      ? DEMO_LOGOS[source.logo.sampleId]
+      : { uri: source.logo.uri };
+    return (
+      <View
+        style={{
+          ...circle,
+          borderWidth: ring,
+          borderColor: tint.fg,
+          backgroundColor: colors.logoPlate,
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          padding: Math.round(size * 0.14),
+        }}
+        {...a11y}>
+        <Image
+          source={logo}
+          style={{ width: '100%', height: '100%' }}
+          resizeMode="contain"
+          accessibilityIgnoresInvertColors
+        />
+      </View>
+    );
+  }
+
   const opacity = (tone: Tone) => (tone === 'soft' ? SOFT : 1);
 
   return (

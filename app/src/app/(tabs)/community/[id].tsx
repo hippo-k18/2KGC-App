@@ -14,6 +14,7 @@ import {
 } from '@kgc/shared';
 
 import { webSlop } from '@/components/a11y';
+import { Avatar } from '@/components/avatar';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
@@ -37,7 +38,7 @@ import {
   useReactionCounts,
   useReplies,
 } from '@/lib/data/community';
-import { useDirectory } from '@/lib/data/directory';
+import { useDirectory, type DirectoryEntry } from '@/lib/data/directory';
 import { useBlocked } from '@/lib/data/safety';
 import { useDocument } from '@/lib/data/use-document';
 import { getDb } from '@/lib/firebase/client';
@@ -64,7 +65,7 @@ export default function PostScreen() {
   // Android draws edge-to-edge and never resizes for the keyboard.
   const keyboard = useAndroidKeyboardInset();
   const tabBarInset = useTabBarInset();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const { writesOpen } = useAppAccess();
 
   const [draft, setDraft] = useState('');
@@ -112,11 +113,46 @@ export default function PostScreen() {
    * other collection.
    */
   const { people } = useDirectory();
-  const names = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of people ?? []) map.set(p.uid, p.name);
+  const listed = useMemo(() => {
+    const map = new Map<string, DirectoryEntry>();
+    for (const p of people ?? []) map.set(p.uid, p);
     return map;
   }, [people]);
+  const names = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const [uid, p] of listed) map.set(uid, p.name);
+    return map;
+  }, [listed]);
+  /** The author's face beside a byline (T496). Nothing for someone unlisted. */
+  const face = (authorId: string | undefined, size: number) => {
+    if (!authorId) return null;
+    if (authorId === user?.uid) {
+      return (
+        <Avatar
+          name={profile?.name ?? 'You'}
+          photoURL={profile?.photoURL}
+          company={profile?.company}
+          seed={authorId}
+          interests={profile?.interests}
+          variant={profile?.avatarVariant}
+          size={size}
+          self
+        />
+      );
+    }
+    const p = listed.get(authorId);
+    return p ? (
+      <Avatar
+        name={p.name}
+        photoURL={p.photoURL}
+        company={p.company}
+        seed={p.uid}
+        interests={p.interests}
+        variant={p.avatarVariant}
+        size={size}
+      />
+    ) : null;
+  };
   const byline = (authorId: string | undefined, at: Parameters<typeof relative>[0]) => {
     const who =
       authorId && authorId === user?.uid
@@ -292,9 +328,12 @@ export default function PostScreen() {
                   <Text variant="title2" accessibilityRole="header">
                     {post.title}
                   </Text>
-                  <Text variant="subhead" tone="tertiary">
-                    {byline(post.authorId, post.createdAt)}
-                  </Text>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {face(post.authorId, 28)}
+                    <Text variant="subhead" tone="tertiary" style={{ flexShrink: 1 }}>
+                      {byline(post.authorId, post.createdAt)}
+                    </Text>
+                  </View>
                   <Text variant="paragraph" tone="body">
                     {post.body}
                   </Text>
@@ -408,7 +447,8 @@ export default function PostScreen() {
                 ]}>
                 <View style={{ paddingHorizontal: Spacing.md, paddingTop: 12, paddingBottom: 4, gap: 4 }}>
                   <Text variant="callout">{r.body}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    {face(r.authorId, 22)}
                     <Text variant="subhead" tone="tertiary" style={{ flex: 1 }}>
                       {byline(r.authorId, r.createdAt)}
                     </Text>

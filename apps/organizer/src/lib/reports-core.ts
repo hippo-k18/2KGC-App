@@ -124,6 +124,7 @@ export const TARGET_LABEL: Record<ReportTargetType, string> = {
   reply: 'Reply',
   message: 'Message',
   user: 'Profile',
+  photo: 'Profile photo',
   job: 'Job',
 };
 
@@ -136,6 +137,8 @@ export function hideLabel(target: ReportTarget | null): string | null {
       return 'Hide reply';
     case 'message':
       return target.messageId ? 'Hide message' : 'Hide their messages here';
+    case 'photo':
+      return 'Remove photo';
     default:
       return null;
   }

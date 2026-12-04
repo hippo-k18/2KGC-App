@@ -131,6 +131,14 @@
       ],
       "expo-font",
       "expo-status-bar",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "KGC opens your photos so you can choose a profile photo.",
+          "cameraPermission": "KGC uses the camera so you can take a profile photo.",
+          "microphonePermission": false
+        }
+      ],
       "./plugins/with-ios-scene-lifecycle",
       [
         "./plugins/with-android-label",

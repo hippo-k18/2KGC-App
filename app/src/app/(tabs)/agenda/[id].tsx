@@ -773,7 +773,7 @@ function SpeakerRow({ speaker }: { speaker: Speaker }) {
         borderColor: colors.hairline,
         backgroundColor: pressed ? colors.surfacePressed : colors.surface,
       }}>
-      <Avatar name={speaker.name} photoURL={speaker.photoURL} seed={speaker.id} />
+      <Avatar name={speaker.name} photoURL={speaker.photoURL} seed={speaker.id} company={speaker.company} />
       <View style={{ flex: 1, gap: 2 }}>
         <Text variant="heading" style={{ fontSize: 15, lineHeight: 20 }}>
           {speaker.name}

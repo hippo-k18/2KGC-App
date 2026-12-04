@@ -17,7 +17,9 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useTracks } from '@/lib/data/tracks';
 import { getDb } from '@/lib/firebase/client';
+import { directoryEntryFields } from '@/lib/data/directory-entry-core';
 import { normaliseVariant } from '@/lib/avatar/graph-avatar-core';
+import { removeProfilePhoto } from '@/lib/photo/photo';
 
 /**
  * Editing your own profile.
@@ -38,7 +40,8 @@ import { normaliseVariant } from '@/lib/avatar/graph-avatar-core';
 export default function EditProfileScreen() {
   const colors = useTheme();
   const router = useRouter();
-  const { user, profile } = useAuth();
+  const { user, profile, isDemo } = useAuth();
+  const [removing, setRemoving] = useState(false);
   const { tracks, error: tracksError, retry: retryTracks } = useTracks();
 
   const [name, setName] = useState('');
@@ -98,14 +101,16 @@ export default function EditProfileScreen() {
       // so an over-long name or a 21st interest is rejected server-side too.
       const entry = doc(getDb(), COLLECTIONS.directory, user.uid);
       if (profile?.visibleInDirectory) {
+        // Every field, the photo included: this replaces the listing (T496).
         await setDoc(entry, {
-          eventId: EVENT_ID,
-          uid: user.uid,
-          name: trimmed,
-          ...(title.trim() ? { title: title.trim() } : {}),
-          ...(company.trim() ? { company: company.trim() } : {}),
-          interests: interests.slice(0, 20),
-          avatarVariant,
+          ...directoryEntryFields(user.uid, EVENT_ID, {
+            name: trimmed,
+            title,
+            company,
+            interests,
+            avatarVariant,
+            photoURL: profile.photoURL,
+          }),
           updatedAt: serverTimestamp(),
         });
       } else {
@@ -167,12 +172,38 @@ export default function EditProfileScreen() {
             <Avatar
               name={name || 'You'}
               photoURL={profile?.photoURL}
+              company={company}
               size={88}
               self
               seed={user?.uid}
               interests={interests}
               variant={avatarVariant}
             />
+            {isDemo ? null : (
+              <View style={{ flexDirection: 'row', gap: Spacing.lg }}>
+                <Button
+                  label={profile?.photoURL ? 'Change photo' : 'Add a photo'}
+                  variant="text"
+                  icon="camera"
+                  onPress={() => router.push('/add-photo')}
+                  testID="profile-photo"
+                />
+                {profile?.photoURL ? (
+                  <Button
+                    label="Remove photo"
+                    variant="text"
+                    busy={removing}
+                    onPress={async () => {
+                      if (!user) return;
+                      setRemoving(true);
+                      const res = await removeProfilePhoto(user.uid, profile);
+                      setRemoving(false);
+                      if (!res.ok) setError(res.message);
+                    }}
+                  />
+                ) : null}
+              </View>
+            )}
           </View>
 
           <Labelled label="Avatar">

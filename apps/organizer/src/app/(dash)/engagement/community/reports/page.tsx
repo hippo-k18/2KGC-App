@@ -108,6 +108,16 @@ export default async function ReportsPage({
   );
 }
 
+/**
+ * App photos are stored in their production form (`app/src/lib/photo`); a
+ * dashboard on the emulators shows them from the Storage emulator instead.
+ */
+function displayPhotoUrl(url: string): string {
+  const emulator = process.env.FIREBASE_STORAGE_EMULATOR_HOST ?? process.env.STORAGE_EMULATOR_HOST;
+  const origin = 'https://firebasestorage.googleapis.com';
+  return emulator && url.startsWith(origin) ? `http://${emulator.replace(/^https?:\/\//, '')}${url.slice(origin.length)}` : url;
+}
+
 function ReportCard({ item }: { item: ReportQueueItem }) {
   const { content } = item;
   const open = item.status === 'open';
@@ -154,8 +164,19 @@ function ReportCard({ item }: { item: ReportQueueItem }) {
         ) : (
           <>
             <div className="muted" style={{ fontSize: 11, marginBottom: 4 }}>
-              {item.target?.type === 'user' ? 'Profile of' : 'By'} {content.authorName ?? 'unknown'}
+              {item.target?.type === 'user' || item.target?.type === 'photo' ? 'Profile of' : 'By'}{' '}
+              {content.authorName ?? 'unknown'}
             </div>
+            {content.photoURL && (
+              // eslint-disable-next-line @next/next/no-img-element -- a Storage URL, shown as is
+              <img
+                src={displayPhotoUrl(content.photoURL)}
+                alt={`Profile photo of ${content.authorName ?? 'this attendee'}`}
+                width={120}
+                height={120}
+                style={{ borderRadius: 60, display: 'block', margin: '4px 0 8px', objectFit: 'cover' }}
+              />
+            )}
             {content.title && <strong style={{ display: 'block' }}>{content.title}</strong>}
             {content.body && <div style={{ whiteSpace: 'pre-wrap' }}>{content.body}</div>}
             {content.messages && (

@@ -434,6 +434,7 @@ export default function PeopleScreen() {
                 <DirectoryRow
                   name={s.name}
                   photoURL={s.photoURL}
+                  company={s.company}
                   seed={s.id}
                   lines={[[s.title, s.company].filter(Boolean).join(', ')]}
                   tags={
@@ -511,6 +512,7 @@ export default function PeopleScreen() {
               <DirectoryRow
                 name={isMe ? `${p.name} (you)` : p.name}
                 photoURL={p.photoURL}
+                company={p.company}
                 seed={p.uid}
                 avatarInterests={p.interests}
                 avatarVariant={p.avatarVariant}
@@ -607,6 +609,7 @@ export default function PeopleScreen() {
 function DirectoryRow({
   name,
   photoURL,
+  company,
   seed,
   avatarInterests,
   avatarVariant,
@@ -622,6 +625,7 @@ function DirectoryRow({
 }: {
   name: string;
   photoURL?: string;
+  company?: string;
   /** The uid or speaker id the graph avatar is drawn from. */
   seed?: string;
   avatarInterests?: string[];
@@ -650,6 +654,7 @@ function DirectoryRow({
         <Avatar
           name={name}
           photoURL={photoURL}
+          company={company}
           size={ROW_AVATAR}
           seed={seed}
           interests={avatarInterests}

@@ -179,6 +179,7 @@ export default function ThreadScreen() {
             name={name}
             role={role}
             photoURL={person?.photoURL}
+            company={person?.company}
             seed={otherDeleted ? undefined : other}
             interests={person?.interests}
             variant={person?.avatarVariant}
@@ -369,6 +370,7 @@ function ThreadTitle({
   name,
   role,
   photoURL,
+  company,
   seed,
   interests,
   variant,
@@ -376,6 +378,7 @@ function ThreadTitle({
   name: string;
   role: string;
   photoURL?: string;
+  company?: string;
   seed?: string;
   interests?: string[];
   variant?: number;
@@ -389,6 +392,7 @@ function ThreadTitle({
       <Avatar
         name={name || ' '}
         photoURL={photoURL}
+        company={company}
         size={36}
         seed={seed}
         interests={interests}

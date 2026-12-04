@@ -22,6 +22,7 @@ describe("report keys and paths", () => {
     expect(reportTargetKey({ type: "message", threadId: "a_b" })).toBe("message:a_b");
     expect(reportTargetKey({ type: "message", threadId: "a_b", messageId: "m1" })).toBe("message:a_b:m1");
     expect(reportTargetKey({ type: "user", uid: "u1" })).toBe("user:u1");
+    expect(reportTargetKey({ type: "photo", uid: "u1" })).toBe("photo:u1");
     expect(reportTargetKey({ type: "job", jobId: "j1" })).toBe("job:j1");
   });
 
@@ -31,6 +32,7 @@ describe("report keys and paths", () => {
     expect(reportTargetPath({ type: "message", threadId: "a_b", messageId: "m1" })).toBe("threads/a_b/messages/m1");
     expect(reportTargetPath({ type: "message", threadId: "a_b" })).toBe("threads/a_b");
     expect(reportTargetPath({ type: "user", uid: "u1" })).toBe("directory/u1");
+    expect(reportTargetPath({ type: "photo", uid: "u1" })).toBe("directory/u1");
   });
 
   it("reads a key back into the target it names, and nothing else", () => {
@@ -43,6 +45,7 @@ describe("report keys and paths", () => {
       { type: "reply", postId: "seed-post-0", replyId: "seed-reply-0" },
       { type: "message", threadId: "a_b", messageId: "m1" },
       { type: "user", uid: "u1" },
+      { type: "photo", uid: "u1" },
       { type: "job", jobId: "j1" },
     ] as const;
     for (const t of targets) expect(parseReportTargetKey(reportTargetKey(t))).toEqual(t);
@@ -65,6 +68,9 @@ describe("report keys and paths", () => {
       "communityPost:p1\nx",
       "message:..",
       "user:..",
+      "photo:a:b",
+      "photo:..",
+      "photo:",
       `user:${"a".repeat(129)}`,
     ]) {
       expect(parseReportTargetKey(bad)).toBeNull();
@@ -81,7 +87,7 @@ describe("report keys and paths", () => {
     expect(REPORT_REASONS.map((r) => r.id)).toEqual(["spam", "offensive", "scam", "other"]);
     expect(reportReasonLabel("scam")).toBe("Scam or fraud");
     expect(reportReasonLabel("unknown")).toBe("unknown");
-    expect([...REPORT_TARGET_TYPES]).toEqual(["job", "communityPost", "reply", "message", "user"]);
+    expect([...REPORT_TARGET_TYPES]).toEqual(["job", "communityPost", "reply", "message", "user", "photo"]);
   });
 });
 

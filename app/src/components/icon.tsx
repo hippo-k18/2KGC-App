@@ -156,6 +156,8 @@ const ANDROID_EQUIVALENT = {
   'line.3.horizontal.decrease': 'filter-list',
   'arrow.clockwise': 'refresh',
   sparkles: 'auto-awesome',
+  camera: 'photo-camera',
+  'photo.on.rectangle': 'photo-library',
 } as const satisfies Record<string, AndroidGlyph>;
 
 /** Every icon the app may draw. Keys are SF Symbol names. */

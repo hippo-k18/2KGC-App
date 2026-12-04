@@ -635,15 +635,31 @@ service cloud.firestore {
       //     the People tab for everyone;
       //   · a 700 KB `name` blows a ~450 KB budget for every device;
       //   · a free-text `title` impersonates "KGC Registration Desk".
-      // `photoURL` is deliberately NOT writable from a client: it would render
-      // an attacker-controlled URL in every attendee's `<Image>` — a beacon that
-      // collects 1,000 IP addresses. The mirror trigger sets it from the profile.
+      // `photoURL` must never be a URL the writer chose: it renders in every
+      // attendee's `<Image>`, so an arbitrary one is a beacon that collects
+      // 1,000 IP addresses. Until T496 it was not client-writable at all and
+      // only the (still undeployed) mirror trigger could set it, which meant
+      // nobody else ever saw an uploaded photo. Now the owner may write one,
+      // but only the download URL of their own upload in this project's
+      // bucket: `avatars/<uid>/<13-digit ms>.jpg`, the exact name the app
+      // uploads to (`lib/photo/photo-core.ts`). `demo-` buckets are the
+      // emulator's; a real project id cannot start with `demo-`, and an
+      // `.appspot.com` or `.firebasestorage.app` bucket belongs to its project.
+      function isOwnAvatarUrl(url) {
+        return url is string
+          && url.size() <= 400
+          && url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/'
+               + '(kgc-conference-app-and-website|demo-[a-z0-9-]+)[.](firebasestorage[.]app|appspot[.]com)'
+               + '/o/avatars%2F' + uid + '%2F[0-9]{13}[.]jpg[?]alt=media&token=[A-Za-z0-9-]{1,64}');
+      }
+
       function validDirectoryEntry() {
         let d = request.resource.data;
         return d.uid == uid
           && d.keys().hasAll(['eventId', 'uid', 'name'])
           && d.keys().hasOnly(['eventId', 'uid', 'name', 'title', 'company', 'interests',
-                               'avatarVariant', 'updatedAt'])
+                               'avatarVariant', 'photoURL', 'updatedAt'])
+          && (!('photoURL' in d) || isOwnAvatarUrl(d.photoURL))
           && d.eventId is string
           && d.name is string && d.name.size() > 0 && d.name.size() <= 120
           && (!('title' in d) || (d.title is string && d.title.size() <= 120))
@@ -1601,7 +1617,7 @@ service cloud.firestore {
           && d.keys().hasAll(['eventId', 'reporterId', 'targetType', 'targetKey', 'targetPath',
                               'reason', 'status', 'createdAt'])
           && d.eventId is string
-          && d.targetType in ['job', 'communityPost', 'reply', 'message', 'user']
+          && d.targetType in ['job', 'communityPost', 'reply', 'message', 'user', 'photo']
           && d.reason in ['spam', 'offensive', 'scam', 'other']
           && d.targetKey is string && d.targetKey.size() <= 400
           && d.targetKey.matches(d.targetType + '(:[A-Za-z0-9_-]{1,128}){1,2}')
@@ -1645,6 +1661,8 @@ service cloud.firestore {
           || (d.targetType == 'message' && p.size() == 3
                 && d.targetPath == 'threads/' + p[1] + '/messages/' + p[2])
           || (d.targetType == 'user' && p.size() == 2
+                && d.targetPath == 'directory/' + p[1])
+          || (d.targetType == 'photo' && p.size() == 2
                 && d.targetPath == 'directory/' + p[1])
           || (d.targetType == 'job' && p.size() == 2
                 && d.targetPath == 'jobs/' + p[1]);
@@ -1694,7 +1712,18 @@ service cloud.firestore {
           || (d.targetType == 'reply'
               && exists(/databases/$(database)/documents/communityPosts/$(p[1])/replies/$(p[2])))
           || (d.targetType == 'user'
-              && exists(/databases/$(database)/documents/directory/$(p[1])));
+              && exists(/databases/$(database)/documents/directory/$(p[1])))
+          || (d.targetType == 'photo' && photoIsShown(p[1]));
+      }
+
+      /**
+       * A photo report (T496) needs a photo to report: the person is listed
+       * and their listing carries one. The `exists` and the `get` name the
+       * same document, which the rules engine reads once.
+       */
+      function photoIsShown(uid) {
+        let path = /databases/$(database)/documents/directory/$(uid);
+        return exists(path) && 'photoURL' in get(path).data;
       }
 
       allow create: if isRegistered()

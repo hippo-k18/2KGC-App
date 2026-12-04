@@ -50,6 +50,7 @@ export function ListRow({
   accent,
   style,
   accessibilityLabel,
+  testID,
 }: {
   leading?: ReactNode;
   /** Width of `leading`, for the separator inset. 44 for an avatar, ICON_TILE for a tile. */
@@ -70,6 +71,7 @@ export function ListRow({
   accent?: boolean;
   style?: ViewStyle;
   accessibilityLabel?: string;
+  testID?: string;
 }) {
   const colors = useTheme();
   const { fontScale } = useWindowDimensions();
@@ -136,6 +138,7 @@ export function ListRow({
   }
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}

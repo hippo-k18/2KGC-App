@@ -92,6 +92,9 @@ export default function PersonScreen() {
             authorId={uid}
             authorName={person?.name}
             subject="this profile"
+            // Only a photo the person uploaded can be reported as theirs; a
+            // headshot or logo shown in its place is not on their listing.
+            photoUid={person?.photoURL ? uid : undefined}
           />
         ) : null
       }
@@ -167,6 +170,7 @@ export default function PersonScreen() {
             <Avatar
               name={person.name}
               photoURL={person.photoURL}
+              company={person.company}
               size={AVATAR_PLACEHOLDER}
               self={isMe}
               seed={person.uid}

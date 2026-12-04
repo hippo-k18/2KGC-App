@@ -84,6 +84,14 @@ describe('conversationAuthors', () => {
   });
 });
 
+describe('photo reports (T496)', () => {
+  it('read the person from the key and point at their listing', () => {
+    expect(targetOf('photo:u1')).toEqual({ target: { type: 'photo', uid: 'u1' }, path: 'directory/u1' });
+    expect(targetOf('photo:../users')).toBeNull();
+    expect(targetLabel({ type: 'photo', uid: 'u1' })).toBe('Profile photo');
+  });
+});
+
 describe('hideLabel', () => {
   it('offers Hide only where there is content to hide', () => {
     expect(hideLabel({ type: 'communityPost', postId: 'p' })).toBe('Hide post');
@@ -91,6 +99,8 @@ describe('hideLabel', () => {
     expect(hideLabel({ type: 'message', threadId: 't', messageId: 'm' })).toBe('Hide message');
     expect(hideLabel({ type: 'message', threadId: 't' })).toBe('Hide their messages here');
     expect(hideLabel({ type: 'user', uid: 'u' })).toBeNull();
+    // T496: a reported photo can be taken down without touching the profile.
+    expect(hideLabel({ type: 'photo', uid: 'u' })).toBe('Remove photo');
     expect(hideLabel({ type: 'job', jobId: 'j' })).toBeNull();
     expect(hideLabel(null)).toBeNull();
     expect(targetLabel(null)).toBe('Unreadable report');

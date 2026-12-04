@@ -102,6 +102,7 @@ export function SuggestedCarousel({
               <Avatar
                 name={s.person.name}
                 photoURL={s.person.photoURL}
+                company={s.person.company}
                 size={CARD_AVATAR}
                 seed={s.person.uid}
                 interests={s.person.interests}
@@ -141,6 +142,7 @@ export function SuggestedRows({ suggestions }: { suggestions: Suggestion[] }) {
             <Avatar
               name={s.person.name}
               photoURL={s.person.photoURL}
+              company={s.person.company}
               seed={s.person.uid}
               interests={s.person.interests}
               variant={s.person.avatarVariant}

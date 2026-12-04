@@ -26,10 +26,10 @@ import { useAppAccess } from '@/lib/data/app-access';
 import { totalUnread, useThreads } from '@/lib/data/messages';
 import { useBlocked } from '@/lib/data/safety';
 import { getDb } from '@/lib/firebase/client';
+import { directoryEntryFields } from '@/lib/data/directory-entry-core';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { setAppearance, useAppearance, type AppearanceChoice } from '@/lib/appearance';
 import { appVersionLabel } from '@/lib/app-version';
-import { normaliseVariant } from '@/lib/avatar/graph-avatar-core';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -47,7 +47,7 @@ export default function MeScreen() {
   const colors = useTheme();
   const { event, branding } = useEventSettings();
   const router = useRouter();
-  const { user, profile, profileError, retryProfile } = useAuth();
+  const { user, profile, profileError, retryProfile, isDemo } = useAuth();
   const { saved, error: savedError, retry: retrySaved } = useSavedSessions();
   const { threads, error: threadsError, retry: retryThreads } = useThreads(user?.uid);
   const { blocked } = useBlocked();
@@ -113,17 +113,14 @@ export default function MeScreen() {
         const entry = doc(getDb(), COLLECTIONS.directory, user.uid);
         if (value) {
           await setDoc(entry, {
-            eventId: EVENT_ID,
-            uid: user.uid,
             // `name` must be a non-empty string — the rules enforce it, because
             // an entry with no name crashes the People tab for every attendee.
-            name: profile?.name?.trim() || user.email?.split('@')[0] || 'Attendee',
-            ...(profile?.title ? { title: profile.title } : {}),
-            ...(profile?.company ? { company: profile.company } : {}),
-            interests: (profile?.interests ?? []).slice(0, 20),
-            ...(profile?.avatarVariant !== undefined
-              ? { avatarVariant: normaliseVariant(profile.avatarVariant) }
-              : {}),
+            ...directoryEntryFields(
+              user.uid,
+              EVENT_ID,
+              profile ?? {},
+              user.email?.split('@')[0] || 'Attendee',
+            ),
             updatedAt: serverTimestamp(),
           });
         } else {
@@ -227,6 +224,7 @@ export default function MeScreen() {
           <ProfileCard
             name={profile?.name ?? 'Your profile'}
             photoURL={profile?.photoURL}
+            company={profile?.company}
             seed={user?.uid}
             interests={profile?.interests}
             variant={profile?.avatarVariant}
@@ -241,6 +239,24 @@ export default function MeScreen() {
 
           {profile ? <MyNetwork threads={threads} /> : null}
         </View>
+
+        {profile && !profile.photoURL && !isDemo ? (
+          // Always here while there is no photo, so skipping the step after
+          // sign-in never loses it (T496).
+          <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: Spacing.md }}>
+            <ListRow
+              testID="me-add-photo"
+              leading={<IconTile icon="camera" />}
+              leadingSize={ICON_TILE}
+              title="Add a photo"
+              subtitle="So people you meet can find you"
+              onPress={() => router.push('/add-photo')}
+              chevron
+              first
+              last
+            />
+          </View>
+        ) : null}
 
         <SectionHeader>My conference</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
@@ -392,6 +408,7 @@ export default function MeScreen() {
 function ProfileCard({
   name,
   photoURL,
+  company,
   seed,
   interests,
   variant,
@@ -402,6 +419,7 @@ function ProfileCard({
 }: {
   name: string;
   photoURL?: string;
+  company?: string;
   seed?: string;
   interests?: string[];
   variant?: number;
@@ -427,6 +445,7 @@ function ProfileCard({
         <Avatar
           name={name}
           photoURL={photoURL}
+          company={company}
           size={60}
           self
           seed={seed}

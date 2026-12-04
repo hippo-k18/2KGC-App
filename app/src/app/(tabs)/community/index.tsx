@@ -15,6 +15,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WORD_FILTER_MESSAGE, findBlockedWord, type Timestamp } from '@kgc/shared';
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
+import { Avatar } from '@/components/avatar';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { EmptyState } from '@/components/empty-state';
@@ -35,6 +36,7 @@ import { useAnnouncements } from '@/lib/data/announcements';
 import { useAnnouncementsSeen } from '@/lib/data/announcements-seen';
 import { countNew, newLabel } from '@/lib/data/announcements-seen-core';
 import { useBlocked } from '@/lib/data/safety';
+import { useDirectory, type DirectoryEntry } from '@/lib/data/directory';
 import {
   CATEGORIES,
   categoryLabel,
@@ -185,6 +187,15 @@ export default function CommunityScreen() {
   const countsSubtitle =
     (board.posts?.length ?? 0) >= BOARD_PAGE ? `Counts cover the latest ${BOARD_PAGE} topics` : undefined;
   const replyCounts = useReplyCounts(posts);
+  // Who wrote each topic, from the same projection People reads (T496): a face
+  // next to a question is how you find the person later. Someone hidden from
+  // the directory has no entry and stays unnamed, as on the post itself.
+  const { people } = useDirectory();
+  const authors = useMemo(() => {
+    const map = new Map<string, DirectoryEntry>();
+    for (const p of people ?? []) map.set(p.uid, p);
+    return map;
+  }, [people]);
   // Two aggregations per post rather than one. That is the price of two frozen
   // counters, and it is bounded by `PAGE_SIZE`; it comes back to a single field
   // read each the day the triggers deploy.
@@ -327,6 +338,7 @@ export default function CommunityScreen() {
           <TopicCard
             category={categoryLabel(item.category)}
             caption={`Posted ${relative(item.createdAt)}`}
+            author={item.authorId === user?.uid ? undefined : authors.get(item.authorId)}
             title={item.title}
             preview={item.body}
             replies={replyCounts?.[item.id]}
@@ -494,9 +506,12 @@ function TopicCard({
   replies,
   likes,
   onPress,
+  author,
 }: {
   category: string;
   caption: string;
+  /** The listed author, for the byline's avatar and name. */
+  author?: DirectoryEntry;
   title: string;
   preview?: string;
   replies?: number;
@@ -513,6 +528,7 @@ function TopicCard({
         category,
         title,
         preview,
+        author?.name,
         caption,
         replyText,
         likes ? `${likes} ${likes === 1 ? 'like' : 'likes'}` : null,
@@ -539,9 +555,26 @@ function TopicCard({
           {preview}
         </Text>
       ) : null}
-      <Text variant="subhead" tone="tertiary">
-        {caption}
-      </Text>
+      {author ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          <Avatar
+            name={author.name}
+            photoURL={author.photoURL}
+            company={author.company}
+            seed={author.uid}
+            interests={author.interests}
+            variant={author.avatarVariant}
+            size={24}
+          />
+          <Text variant="subhead" tone="tertiary" numberOfLines={1} style={{ flexShrink: 1 }}>
+            {author.name} · {caption}
+          </Text>
+        </View>
+      ) : (
+        <Text variant="subhead" tone="tertiary">
+          {caption}
+        </Text>
+      )}
       {replyText || likes ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>
           {replyText ? (

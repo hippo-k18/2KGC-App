@@ -31,6 +31,7 @@ export function Button({
   accessibilityHint,
   style,
   children,
+  testID,
 }: {
   label: string;
   onPress: () => void;
@@ -45,6 +46,7 @@ export function Button({
   accessibilityHint?: string;
   style?: ViewStyle;
   children?: ReactNode;
+  testID?: string;
 }) {
   const colors = useTheme();
   const filled = variant === 'primary' || variant === 'destructive';
@@ -61,6 +63,7 @@ export function Button({
   const inactive = disabled || busy;
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       disabled={inactive}
       accessibilityRole="button"

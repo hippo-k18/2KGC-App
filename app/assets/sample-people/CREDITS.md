@@ -1,0 +1,58 @@
+# Sample people photo credits
+
+These are stock photos used only for the fictional sample people in the app's demo data. The names are invented and have no connection to the people pictured.
+
+Every photo is from Unsplash, is not an Unsplash+ photo, and is used under the [Unsplash License](https://unsplash.com/license), which allows free use without permission. Credit is given here anyway. Each file was downloaded once, cropped to a 256 x 256 square on the face and stored in this folder; nothing is hotlinked.
+
+| id | sample name | source | photographer | licence |
+|---|---|---|---|---|
+| demo-u-01 | Adaeze Nwosu | https://unsplash.com/photos/womans-portrait-photo-9kQBQqY_xrk | [Clive Thibela](https://unsplash.com/@_clvrt) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-02 | Bastian Holmqvist | https://unsplash.com/photos/a-man-in-a-suit-and-tie-posing-for-a-picture-aChQUTPMhkI | [David Mumma](https://unsplash.com/@dmumma) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-03 | Carmen Iturbide | https://unsplash.com/photos/a-woman-standing-in-front-of-a-sculpture-O3D-teBz0Bg | [Philip White](https://unsplash.com/@philipwhite) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-04 | Dmitri Volkonsky | https://unsplash.com/photos/man-wearing-henley-top-portrait-7YVZYZeITc8 | [Jurica Koletić](https://unsplash.com/@juricakoletic) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-05 | Esme Halloran | https://unsplash.com/photos/a-woman-with-her-arms-crossed-standing-in-front-of-a-building-KmRM8RkL2ZI | [DarceyStone Photography](https://unsplash.com/@darceystone) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-06 | Farid Benali | https://unsplash.com/photos/man-in-black-suit-jacket-YmQ8TrsieE4 | [itay verchik](https://unsplash.com/@itayverchik) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-07 | Gwendolyn Achebe | https://unsplash.com/photos/smiling-woman-sitting-on-black-chair-kXmKqYOGA4Y | [Christina @ wocintechchat.com M](https://unsplash.com/@wocintechchat) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-08 | Hiroshi Tanabe | https://unsplash.com/photos/man-locking-hands-pzOUnvx9c1E | [Redd Francisco](https://unsplash.com/@reddfrancisco) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-09 | Ilse Brandvold | https://unsplash.com/photos/a-woman-with-long-blonde-hair-wearing-a-black-shirt-VzusBjHlKM8 | [Giorgio Trovato](https://unsplash.com/@giorgiotrovato) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-10 | Jonah Whitcombe | https://unsplash.com/photos/man-in-gray-button-up-shirt-EZ4TYgXPNWk | [Ludovic Migneault](https://unsplash.com/@dargonesti) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-11 | Keziah Mensah | https://unsplash.com/photos/a-smiling-woman-in-a-white-shirt-and-black-skirt-zte_MS0BT04 | [Joecalih](https://unsplash.com/@joecalih) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-12 | Leopold Szabo | https://unsplash.com/photos/man-standing-beside-wall-pAtA8xe_iVM | [LinkedIn Sales Solutions](https://unsplash.com/@linkedinsalesnavigator) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-13 | Marguerite Okafor | https://unsplash.com/photos/woman-sitting-next-to-window-Zpzf7TLj_gA | [Christina @ wocintechchat.com M](https://unsplash.com/@wocintechchat) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-14 | Nikhil Varadarajan | https://unsplash.com/photos/a-man-with-black-hair-and-a-beard-smiling-eucPfcmTQig | [Abhishek Rai](https://unsplash.com/@realabhishekrai) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-15 | Odette Lavoisier | https://unsplash.com/photos/a-woman-wearing-glasses-and-a-black-shirt-QuDxxWypu9U | [amirreza momennia](https://unsplash.com/@amirreza_momennia) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-16 | Pascal Ndiaye | https://unsplash.com/photos/man-in-black-suit-jacket-0OczC2-oFsA | [tekimax](https://unsplash.com/@tekimax) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-17 | Quinta Rosales | https://unsplash.com/photos/smiling-woman-in-black-shirt-3uYHxJ7sd2w | [Jose G. Ortega Castro](https://unsplash.com/@j0rt) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-18 | Rasmus Eklund | https://unsplash.com/photos/happy-man-in-blue-jacket-smiling-outdoors-PIMt1Qn_km8 | [Md Ishak Rahman](https://unsplash.com/@mdishakrahman) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-19 | Sakura Ishikawa | https://unsplash.com/photos/woman-in-white-tank-top-i5R8hbZFDdc | [Thanh Duc PHAN](https://unsplash.com/@stiffduc) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-20 | Tomasz Wierzbicki | https://unsplash.com/photos/a-man-in-a-suit-posing-for-a-picture-bbOOTiq-EPA | [Tony Luginsland](https://unsplash.com/@tonyluginsland) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-21 | Ulrike Baumgartner | https://unsplash.com/photos/blonde-woman-in-plaid-blazer-smiling-in-a-wicker-chair-14sDcYjYl9Q | [Md Ishak Rahman](https://unsplash.com/@mdishakrahman) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-22 | Valentina Ospina | https://unsplash.com/photos/woman-in-white-floral-lace-scoop-neck-shirt-qs_TbXSztSg | [Jose G. Ortega Castro](https://unsplash.com/@j0rt) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-23 | Wendell Abernathy | https://unsplash.com/photos/a-man-sitting-in-a-chair-with-his-hand-on-his-chin-JsGZQvd_jkQ | [Humberto Chávez](https://unsplash.com/@betoframe) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-24 | Ximena Carvajal | https://unsplash.com/photos/woman-in-red-cardigan-smiling-mpDV4xaFP8c | [Clay Elliot](https://unsplash.com/@ibidsy) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-25 | Yannick Morel | https://unsplash.com/photos/a-man-in-a-blue-shirt-smiling-at-the-camera-zNxOw2JFNKs | [Danny Postma](https://unsplash.com/@dannypostma) | [Unsplash License](https://unsplash.com/license) |
+| demo-u-26 | Zofia Kaminska | https://unsplash.com/photos/woman-in-gray-cardigan-and-black-and-white-striped-dress-nkWnc-W_GP8 | [Laura Chouette](https://unsplash.com/@laurachouette) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-01 | Imogen Valdés | https://unsplash.com/photos/a-woman-sitting-at-a-desk-with-a-laptop-computer-5SAUtrUsuBs | [Dana Hatch](https://unsplash.com/@dhatchcc) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-02 | Tobias Okonkwo | https://unsplash.com/photos/a-man-in-a-suit-and-glasses-posing-for-a-picture-qpyR0WKV_Cs | [Olawale Munna](https://unsplash.com/@shattathecreator) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-03 | Priya Ramaswamy | https://unsplash.com/photos/woman-in-blue-collared-shirt-y42bcL9_uvc | [Vishal Bhutani](https://unsplash.com/@vishalbhutani) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-04 | Mateo Lindqvist | https://unsplash.com/photos/smiling-man-in-black-t-shirt-0pDEAsCT0Oo | [Ernest Flowers](https://unsplash.com/@ernestflowerss) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-05 | Hana Moriyama | https://unsplash.com/photos/smiling-woman-with-long-dark-hair-against-colorful-wall-ZoSb5J3jU28 | [Vitaly Gariev](https://unsplash.com/@silverkblack) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-06 | Delphine Achterberg | https://unsplash.com/photos/a-smiling-woman-in-a-white-jacket-and-brown-pants-ERbgk96BOGg | [Kawê Rodrigues](https://unsplash.com/@kawerodriguess) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-07 | Kwame Asante-Boateng | https://unsplash.com/photos/man-in-black-dress-shirt-wearing-black-framed-eyeglasses-_ObjhzjnMmc | [Olawale Munna](https://unsplash.com/@shattathecreator) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-08 | Rosalind Prewitt | https://unsplash.com/photos/a-woman-in-a-suit-and-glasses-posing-for-a-picture-U12B9AzPuqg | [Abigail Boone](https://unsplash.com/@aboonefilm) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-09 | Anselm Kowalczyk | https://unsplash.com/photos/a-man-with-grey-hair-and-beard-wearing-a-suit-hc7owNH-O2k | [Vitaly Gariev](https://unsplash.com/@silverkblack) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-10 | Zainab Haddad | https://unsplash.com/photos/a-woman-in-a-suit-and-hijab-posing-for-a-picture-qjIjjAV4j7E | [Muhammad Faiz Zulkeflee](https://unsplash.com/@fzeo) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-11 | Lorenzo Barrientos | https://unsplash.com/photos/smiling-man-in-white-textured-shirt-4CK_FYsdy1A | [Ernest Flowers](https://unsplash.com/@ernestflowerss) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-12 | Freya Castellanos | https://unsplash.com/photos/a-professional-woman-in-a-white-suit-smiles-SLd8M9knkGc | [arthur henrique](https://unsplash.com/@arthurobraga) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-13 | Oluwaseun Adeyemi | https://unsplash.com/photos/man-in-maroon-suit-with-black-lapels-smiling-g9Et-rzQBkA | [Jadon Johnson](https://unsplash.com/@jadonjohnson) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-14 | Greta Thorvaldsen | https://unsplash.com/photos/young-woman-in-black-blazer-posing-against-a-light-wall-8PNDUQtixvs | [ola szkolda](https://unsplash.com/@olaszkolda) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-15 | Ravi Subramanian | https://unsplash.com/photos/a-smiling-man-wearing-glasses-and-a-suit-jacket-zXR0fNWHDDQ | [Kamal Dharma Teja Dasari](https://unsplash.com/@dharma632) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-16 | Camille Dufresne | https://unsplash.com/photos/woman-in-gray-and-black-scarf-pq9npYMirk8 | [Andre Styles](https://unsplash.com/@lovedisorder) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-17 | Yusuf Demirci | https://unsplash.com/photos/man-in-black-crew-neck-shirt-wearing-black-framed-eyeglasses-yIOViGQmjJ4 | [Usman Yousaf](https://unsplash.com/@usmanyousaf) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-18 | Ingrid Mbeki-Larsen | https://unsplash.com/photos/woman-on-focus-photography-SJvDxw0azqw | [Christina @ wocintechchat.com M](https://unsplash.com/@wocintechchat) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-19 | Elias Fairweather | https://unsplash.com/photos/man-in-gray-suit-jacket-standing-beside-brown-brick-wall-HfMCgqOLTyM | [Clay Elliot](https://unsplash.com/@ibidsy) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-20 | Soo-ah Park | https://unsplash.com/photos/a-woman-with-dark-hair-W5l47gdGX2M | [oktavianus mulyadi](https://unsplash.com/@zacks) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-21 | Benedikt Aurelius | https://unsplash.com/photos/smiling-man-looks-at-the-camera-for-a-portrait-Lol1HZqfgiA | [Kam Star](https://unsplash.com/@kamstar) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-22 | Marisol Etxeberria | https://unsplash.com/photos/smiling-woman-in-white-blazer-sitting-in-a-chair-4mUk_DFImbI | [Jonathan Borba](https://unsplash.com/@jonathanborba) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-23 | Theo Vanterpool | https://unsplash.com/photos/a-man-in-a-suit-and-tie-wearing-glasses-olasY6OD8pw | [Dellon Thomas](https://unsplash.com/@elsimage) | [Unsplash License](https://unsplash.com/license) |
+| demo-sp-24 | Ayesha Qureshi | https://unsplash.com/photos/a-close-up-of-a-person-with-long-hair-WYwNK-zW7u4 | [Arnab De](https://unsplash.com/@arnabdey93) | [Unsplash License](https://unsplash.com/license) |

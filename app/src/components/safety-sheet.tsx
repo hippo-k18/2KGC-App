@@ -36,6 +36,7 @@ export function SafetyMenu({
   authorName,
   subject,
   canBlock = true,
+  photoUid,
 }: {
   target: ReportTarget;
   /** Who wrote it. Absent or me: no Block option, and no report of my own words. */
@@ -45,6 +46,11 @@ export function SafetyMenu({
   subject: string;
   /** False for a deleted account: it can still be reported, but there is nobody to block. */
   canBlock?: boolean;
+  /**
+   * On a profile with a photo: whose photo, for a separate "Report photo"
+   * (T496). The organizers can take the photo down and leave the profile.
+   */
+  photoUid?: string;
 }) {
   const colors = useTheme();
   const { user } = useAuth();
@@ -70,6 +76,7 @@ export function SafetyMenu({
           authorName={authorName}
           subject={subject}
           canBlock={canBlock && Boolean(authorId)}
+          photoUid={photoUid}
           onClose={() => setOpen(false)}
         />
       ) : null}
@@ -86,6 +93,7 @@ function SafetySheet({
   authorName,
   subject,
   canBlock,
+  photoUid,
   onClose,
 }: {
   me: string;
@@ -94,6 +102,7 @@ function SafetySheet({
   authorName?: string;
   subject: string;
   canBlock: boolean;
+  photoUid?: string;
   onClose: () => void;
 }) {
   const colors = useTheme();
@@ -104,6 +113,8 @@ function SafetySheet({
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [outcome, setOutcome] = useState<{ title: string; body: string } | null>(null);
+  // What the report step is about: the thing this menu is on, or its photo.
+  const [reporting, setReporting] = useState<{ target: ReportTarget; subject: string }>({ target, subject });
 
   const who = authorName || 'this person';
   const isBlocked = Boolean(authorId && blocked.has(authorId));
@@ -111,7 +122,13 @@ function SafetySheet({
   async function sendReport() {
     if (!reason) return;
     setBusy(true);
-    const res = await fileReport({ reporterId: me, target, reason, note, targetAuthorId: authorId });
+    const res = await fileReport({
+      reporterId: me,
+      target: reporting.target,
+      reason,
+      note,
+      targetAuthorId: authorId,
+    });
     setBusy(false);
     setOutcome(
       res.ok
@@ -121,7 +138,7 @@ function SafetySheet({
           }
         : {
             title: 'Not sent',
-            body: `If you reported ${subject} before, the organizers already have it. Otherwise write to ${contactAddress(branding.supportEmail)}.`,
+            body: `If you reported ${reporting.subject} before, the organizers already have it. Otherwise write to ${contactAddress(branding.supportEmail)}.`,
           },
     );
     setStep('done');
@@ -202,7 +219,16 @@ function SafetySheet({
           }}>
           {step === 'menu' ? (
             <>
-              {row(`Report ${subject}`, () => setStep('report'), 'danger')}
+              {row(`Report ${subject}`, () => {
+                setReporting({ target, subject });
+                setStep('report');
+              }, 'danger')}
+              {photoUid
+                ? row('Report photo', () => {
+                    setReporting({ target: { type: 'photo', uid: photoUid }, subject: 'this photo' });
+                    setStep('report');
+                  }, 'danger')
+                : null}
               {canBlock ? row(isBlocked ? `Unblock ${who}` : `Block ${who}`, () => setStep('block'), 'danger') : null}
               {row('Cancel', onClose, 'tint', true)}
             </>
@@ -212,7 +238,7 @@ function SafetySheet({
             // The app-wide keyboard dismiss does not reach into a Modal.
             <DismissKeyboard style={{ flex: 0, paddingHorizontal: 20, paddingTop: Spacing.sm, gap: Spacing.sm }}>
               <Text variant="title3" accessibilityRole="header">
-                Report {subject}
+                Report {reporting.subject}
               </Text>
               <Text variant="callout" tone="secondary">
                 {authorName

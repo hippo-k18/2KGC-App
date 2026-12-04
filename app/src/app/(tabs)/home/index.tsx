@@ -253,6 +253,7 @@ export default function HomeScreen() {
             <ProfileButton
               name={profile?.name ?? 'Attendee'}
               photoURL={profile?.photoURL}
+              company={profile?.company}
               seed={user?.uid}
               interests={profile?.interests}
               variant={profile?.avatarVariant}

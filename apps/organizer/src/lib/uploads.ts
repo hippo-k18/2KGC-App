@@ -186,6 +186,21 @@ function assertSafeTarget(target: UploadTarget): void {
   }
 }
 
+/**
+ * Delete every profile photo an attendee uploaded (`avatars/<uid>/…`), for a
+ * reported photo an organizer takes down (T496). Returns how many files went.
+ * A uid outside the id alphabet deletes nothing, so a crafted key can never
+ * widen the prefix to the whole folder.
+ */
+export async function deleteAvatarFiles(uid: string): Promise<number> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return 0;
+  assertStorageReachable();
+  const prefix = `avatars/${uid}/`;
+  const [files] = await bucket().getFiles({ prefix });
+  await Promise.all(files.map((f) => f.delete({ ignoreNotFound: true })));
+  return files.length;
+}
+
 function bucket() {
   // `db()` is the only place in this app that calls `initializeApp`, and the
   // Admin SDK needs an app before it will hand over a Storage client. Calling

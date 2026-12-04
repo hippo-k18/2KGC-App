@@ -267,3 +267,13 @@ export function getFirebaseStorage(): FirebaseStorage {
   }
   return storage;
 }
+
+/**
+ * Where an emulator build fetches Storage files from, or null for a real
+ * build. Profile photo URLs are stored in their production form
+ * (`lib/photo/photo-core.ts`), so an emulator build points them back here to
+ * show them.
+ */
+export function storageEmulatorOrigin(): string | null {
+  return useEmulator ? `http://${emulatorHost}:${storagePort}` : null;
+}

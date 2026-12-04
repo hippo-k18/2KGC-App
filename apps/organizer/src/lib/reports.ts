@@ -13,6 +13,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { appendAudit } from './audit';
 import { recordError } from './errors';
 import { db } from './firestore';
+import { deleteAvatarFiles } from './uploads';
 import {
   conversationAuthors,
   groupReports,
@@ -63,6 +64,8 @@ export interface ReportedContent {
   messages?: { id: string; body: string; at: string; hidden: boolean }[];
   /** The read failed. The card says so and offers Keep, so it can still be cleared. */
   unreadable?: boolean;
+  /** For a photo report: the photo as the listing shows it now. */
+  photoURL?: string;
 }
 
 export interface ReportQueueItem extends ReportGroup {
@@ -167,6 +170,13 @@ async function readContent(group: ReportGroup, name: (uid: string) => string): P
   const d = snap.data()!;
   if (target.type === 'user') {
     return { exists: true, title: d.name, body: [d.title, d.company].filter(Boolean).join(' · '), authorId: snap.id, authorName: d.name };
+  }
+  if (target.type === 'photo') {
+    // The photo is the thing reported, so a listing without one is a report
+    // whose content has gone (removed already, or by its owner).
+    const photoURL = typeof d.photoURL === 'string' && d.photoURL.startsWith('https://firebasestorage.googleapis.com/') ? d.photoURL : undefined;
+    if (!photoURL) return { exists: false };
+    return { exists: true, title: d.name, authorId: snap.id, authorName: d.name, photoURL };
   }
   return {
     exists: true,
@@ -378,6 +388,38 @@ async function hideTarget(
       targetId: target.messageId ?? target.threadId,
       before: {},
       after: { hidden: true, kind: 'message', messages: refs.length, via: 'report' },
+    });
+    return { ok: true };
+  }
+
+  if (target.type === 'photo') {
+    // Off the profile, off the listing, and out of the bucket. Not a status
+    // flag like a post: a photo has nowhere to be "hidden" that the app would
+    // respect, and the person can upload another, which a new report covers.
+    const uid = target.uid;
+    const userRef = db().collection(COLLECTIONS.users).doc(uid);
+    const entryRef = db().collection(COLLECTIONS.directory).doc(uid);
+    const [user, entry] = await Promise.all([userRef.get(), entryRef.get()]);
+    const before = (entry.get('photoURL') as string | undefined) ?? (user.get('photoURL') as string | undefined);
+    const batch = db().batch();
+    if (user.exists) batch.update(userRef, { photoURL: FieldValue.delete(), updatedAt: new Date() });
+    if (entry.exists) batch.update(entryRef, { photoURL: FieldValue.delete(), updatedAt: new Date() });
+    await batch.commit();
+    let files = 0;
+    try {
+      files = await deleteAvatarFiles(uid);
+    } catch (err) {
+      // The photo is already off every screen; a file left in the bucket is
+      // unreachable without its token and is recorded rather than fatal.
+      recordError('reports.removePhotoFiles', err);
+    }
+    await appendAudit({
+      actor,
+      action: 'moderation.removePhoto',
+      targetPath: path,
+      targetId: uid,
+      before: { photoURL: before ?? null },
+      after: { photoURL: null, files, via: 'report' },
     });
     return { ok: true };
   }
