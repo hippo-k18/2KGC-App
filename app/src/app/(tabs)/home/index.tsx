@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Image, Pressable, RefreshControl, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
@@ -8,9 +8,19 @@ import { EVENT, TIME_ZONE } from '@kgc/shared';
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { Icon, type IconName } from '@/components/icon';
-import { heroCountdown, pickDay, preEventLine, wallClock } from '@/components/home/home-core';
+import {
+  canWatchLive,
+  heroCountdown,
+  pickDay,
+  preEventLine,
+  scheduleSummary,
+  wallClock,
+} from '@/components/home/home-core';
 import { Enter, PreEventStrip, RefreshedNote } from '@/components/home/home-motion';
 import { MyDayTimeline } from '@/components/home/my-day';
+import { ScheduleStrip } from '@/components/home/schedule-strip';
+import { Ticker } from '@/components/home/ticker';
+import { buildTickerItems } from '@/components/home/ticker-core';
 import { ListRow } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
 import { SectionCard } from '@/components/section-card';
@@ -18,6 +28,7 @@ import { SessionCard } from '@/components/session-card';
 import { SuggestedCarousel } from '@/components/suggested-people';
 import { ProfileButton, TabHeader } from '@/components/tab-header';
 import { VENUE_MAP_AVAILABLE } from '@/components/venue/find-on-map';
+import { VenueMapCard } from '@/components/venue/home-map-card';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
@@ -31,7 +42,15 @@ import { totalUnread, useThreads } from '@/lib/data/messages';
 import { useBlocked } from '@/lib/data/safety';
 import { unreadNotices, useNotifications } from '@/lib/data/notifications';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
-import { formatDayTab, formatTimeRange, useDays, useSessions, type Session } from '@/lib/data/sessions';
+import { useSponsors } from '@/lib/data/directory';
+import {
+  formatDayTab,
+  formatTime,
+  formatTimeRange,
+  useDays,
+  useSessions,
+  type Session,
+} from '@/lib/data/sessions';
 import { useSuggestions } from '@/lib/data/suggestions';
 
 /** Drawn height of an organizer's banner image, when one is saved. */
@@ -52,8 +71,12 @@ const LINK_SLOP = {
 };
 /** Hero pill buttons. */
 const PILL_HEIGHT = 36;
-/** Items on Home's compact "My day" card. The full day is on My schedule. */
+/** Items on the open schedule strip's "My day". The full day is on My schedule. */
 const MY_DAY_ITEMS = 4;
+/** Upcoming sessions listed when the schedule strip is open. */
+const STRIP_SESSIONS = 4;
+/** Sponsors on the ticker loop. */
+const TICKER_SPONSORS = 3;
 /** People in the Home carousel. */
 const CAROUSEL_PEOPLE = 10;
 /** How long the refresh spinner stays: long enough to read as an answer. */
@@ -75,17 +98,23 @@ const EVENT_DESCRIPTION =
 const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 /**
- * Home, in the T458 redesign.
+ * Home, in the T491 layout.
  *
  * A large "Today" title with the date above it and two round buttons
- * (Messages with its unread badge, your avatar), then the one filled card in
- * the app: the navy "Happening now" hero with the KGC graph mesh drawn faintly
- * in its corner, with a countdown that ticks every 30 seconds and a "Watch
- * live" pill when the session is streaming. Before the event a strip above it
- * counts the days. Then "My day" (today's saved sessions as a timeline), "Up
- * next", schedule changes, "People you might want to meet", the Explore grid
- * (the first seven resources and More, which opens the rest in place),
- * organizer announcements, and the event description at the foot.
+ * (Messages with its unread badge, your avatar). Under it the ticker, a line
+ * that scrolls the latest at reading speed: schedule changes, what is on and
+ * next, announcements, sponsors. Then the navy "Happening now" hero with the
+ * KGC graph mesh in its corner, a countdown that ticks every 30 seconds and a
+ * "Watch live" pill only while a streamed session is on or about to start.
+ * Before the event a strip above it counts the days.
+ *
+ * Then the Explore grid, high up where the owner wants it (the first seven
+ * resources and More, which opens the rest in place), the small venue map
+ * card, and ONE compact schedule row ("Next 11:00 ...", "2 more today") that
+ * opens in place to what else is on, the next sessions, My day and the
+ * schedule changes, which are a badge on that row rather than a card of their
+ * own. Then "People you might want to meet", organizer announcements, and the
+ * event description at the foot.
  *
  * Sections fade up in a short stagger on first mount, and not at all under
  * Reduce Motion. Pull to refresh re-opens every listener on the screen.
@@ -94,11 +123,10 @@ const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
  * and the labels say so ("Opens with", "Then") rather than claiming something
  * is live.
  *
- * Every Explore tile opens a screen that reads real data; Venue map opens the
- * floor plan at `/map`. Photos and Leaderboard are not drawn at all: neither
- * has a screen this app could open, and a tile whose only job is to say what the app cannot do is the
- * product narrating its own incompleteness to someone who can do nothing about
- * it.
+ * Photos and Leaderboard are not drawn at all: neither has a screen this app
+ * could open, and a tile whose only job is to say what the app cannot do is
+ * the product narrating its own incompleteness to someone who can do nothing
+ * about it.
  */
 export default function HomeScreen() {
   const collapse = useCollapsingTitle();
@@ -125,6 +153,7 @@ export default function HomeScreen() {
   const { messagingEnabled } = useAppAccess();
   const { notices, markRead } = useNotifications();
   const unreadNotes = unreadNotices(notices);
+  const { sponsors } = useSponsors();
 
   const failure = combineFailures([
     { error: sessionsError, subject: 'what is on now', retry: retrySessions },
@@ -177,6 +206,38 @@ export default function HomeScreen() {
   const [hero, ...alsoNow] = heroIsNext ? next.slice(0, 1) : now;
   const upNext = heroIsNext ? next.slice(1) : next;
   const countdown = hero && !usingFallback ? heroCountdown(hero, stamp) : null;
+  const schedule = scheduleSummary({
+    upcoming: upNext,
+    heroIsNext,
+    saved,
+    changes: unreadNotes.length,
+    stamp,
+    dayLabel: formatDayTab,
+  });
+
+  const tickerItems = useMemo(
+    () =>
+      buildTickerItems({
+        changes: unreadNotes,
+        now: usingFallback ? [] : now,
+        next: next.slice(0, 2).map((s) => ({
+          id: s.id,
+          title: s.title,
+          when:
+            s.day === stamp.slice(0, 10)
+              ? formatTime(s.startsAtLocal)
+              : `${formatDayTab(s.day)}, ${formatTime(s.startsAtLocal)}`,
+        })),
+        announcements,
+        sponsors: (sponsors ?? []).slice(0, TICKER_SPONSORS).map((sp) => ({
+          id: sp.id,
+          name: sp.name,
+          booth: sp.boothLocation,
+        })),
+      }),
+    [unreadNotes, usingFallback, now, next, stamp, announcements, sponsors],
+  );
+
   // Entrance order, so each section comes in a beat after the one above.
   let order = 0;
 
@@ -192,6 +253,9 @@ export default function HomeScreen() {
             <ProfileButton
               name={profile?.name ?? 'Attendee'}
               photoURL={profile?.photoURL}
+              seed={user?.uid}
+              interests={profile?.interests}
+              variant={profile?.avatarVariant}
               onPress={() => router.push('/me/profile')}
             />
           </>
@@ -219,6 +283,8 @@ export default function HomeScreen() {
         {failure ? <DataErrorBanner {...failure} /> : null}
         <RefreshedNote stamp={refreshedAt} />
 
+        <Ticker items={tickerItems} />
+
         {preEvent && days[0] ? (
           <Enter index={order++}>
             <PreEventStrip line={preEvent} firstDay={days[0]} />
@@ -234,9 +300,11 @@ export default function HomeScreen() {
               countdown={countdown}
               onOpen={() => openSession(hero.id)}
               onWatch={
-                // The dashboard stamps `streamState` when a stream is running.
-                // The link itself is gated and read on the session screen.
-                hero.streamState === 'live' ? () => openSession(hero.id) : undefined
+                // The dashboard stamps `streamState` when a stream is running;
+                // the pill shows only while that session is on or about to be
+                // (T490: it showed 151 days early). The link itself is gated
+                // and read on the session screen.
+                !usingFallback && canWatchLive(hero, stamp) ? () => openSession(hero.id) : undefined
               }
               onAsk={
                 hero.qaEnabled
@@ -247,82 +315,89 @@ export default function HomeScreen() {
           </Enter>
         ) : null}
 
-        {alsoNow.length ? (
-          <SectionCard inset={false} style={{ marginTop: 12 }}>
-            {alsoNow.map((s, i) => (
-              <SessionCard
-                key={s.id}
-                session={s}
-                saved={isSaved(s.id)}
-                first={i === 0}
-                last={i === alsoNow.length - 1}
-                onPress={() => openSession(s.id)}
-              />
-            ))}
-          </SectionCard>
-        ) : null}
+        <Enter index={order++}>
+          <ExploreGrid unread={unread} messagingEnabled={messagingEnabled} />
+        </Enter>
 
-        {myDay ? (
+        {VENUE_MAP_AVAILABLE ? (
           <Enter index={order++}>
-            <View style={{ marginHorizontal: Layout.cardGutter }}>
-              <SectionHeading
-                title={myDay.day === stamp.slice(0, 10) ? 'My day' : `My day, ${formatDayTab(myDay.day)}`}
-                actionLabel="Full schedule"
-                onActionPress={() => router.push('/me/schedule')}
-              />
-              <MyDayTimeline
-                sessions={myDay.sessions}
-                stamp={stamp}
-                onOpen={openSession}
-                limit={MY_DAY_ITEMS}
-              />
-            </View>
+            <VenueMapCard />
           </Enter>
         ) : null}
 
-        {upNext.length ? (
+        {schedule ? (
           <Enter index={order++}>
-            <SectionCard
-              title={usingFallback || heroIsNext ? 'Then' : 'Up next'}
-              actionLabel="Full agenda"
-              onActionPress={() => router.push('/agenda')}
-              inset={false}
-              style={{ paddingTop: 8 }}>
-              {upNext.map((s, i) => (
-                <SessionCard
-                  key={s.id}
-                  session={s}
-                  saved={isSaved(s.id)}
-                  first={i === 0}
-                  last={i === upNext.length - 1}
-                  onPress={() => openSession(s.id)}
-                />
-              ))}
-            </SectionCard>
+            <ScheduleStrip summary={schedule}>
+              {alsoNow.length ? (
+                <StripGroup title="Also on now">
+                  {alsoNow.map((s, i) => (
+                    <SessionCard
+                      key={s.id}
+                      session={s}
+                      saved={isSaved(s.id)}
+                      first={i === 0}
+                      last={i === alsoNow.length - 1}
+                      onPress={() => openSession(s.id)}
+                    />
+                  ))}
+                </StripGroup>
+              ) : null}
+              {upNext.length ? (
+                <StripGroup title={usingFallback || heroIsNext ? 'Then' : 'Up next'}>
+                  {upNext.slice(0, STRIP_SESSIONS).map((s, i, arr) => (
+                    <SessionCard
+                      key={s.id}
+                      session={s}
+                      saved={isSaved(s.id)}
+                      first={i === 0}
+                      last={i === arr.length - 1}
+                      onPress={() => openSession(s.id)}
+                    />
+                  ))}
+                </StripGroup>
+              ) : null}
+              {myDay ? (
+                <StripGroup
+                  title={myDay.day === stamp.slice(0, 10) ? 'My day' : `My day, ${formatDayTab(myDay.day)}`}>
+                  <View style={{ paddingHorizontal: Spacing.md }}>
+                    <MyDayTimeline
+                      sessions={myDay.sessions}
+                      stamp={stamp}
+                      onOpen={openSession}
+                      limit={MY_DAY_ITEMS}
+                    />
+                  </View>
+                </StripGroup>
+              ) : null}
+              {/*
+                Unread notices about sessions the attendee saved (room or time
+                moved, session cancelled). Tapping one opens the session and
+                marks it read.
+              */}
+              {unreadNotes.length ? (
+                <StripGroup title="Changes to your schedule">
+                  {unreadNotes.slice(0, 4).map((n, i, arr) => (
+                    <ListRow
+                      key={n.id}
+                      title={n.body ?? n.title}
+                      chevron
+                      first={i === 0}
+                      last={i === arr.length - 1}
+                      onPress={() => {
+                        markRead(n.id);
+                        const id = n.href?.startsWith('/agenda/') ? n.href.slice('/agenda/'.length) : '';
+                        if (id) openSession(id);
+                      }}
+                    />
+                  ))}
+                </StripGroup>
+              ) : null}
+              <View style={{ flexDirection: 'row', gap: Spacing.lg, padding: Spacing.md }}>
+                <StripLink label="Full agenda" onPress={() => router.push('/agenda')} />
+                <StripLink label="My schedule" onPress={() => router.push('/me/schedule')} />
+              </View>
+            </ScheduleStrip>
           </Enter>
-        ) : null}
-
-        {/*
-          Unread notices about sessions the attendee saved (room or time moved,
-          session cancelled). Tapping one opens the session and marks it read.
-        */}
-        {unreadNotes.length ? (
-          <SectionCard title="Changes to your schedule" inset={false} style={{ paddingTop: 8 }}>
-            {unreadNotes.slice(0, 4).map((n, i, arr) => (
-              <ListRow
-                key={n.id}
-                title={n.body ?? n.title}
-                chevron
-                first={i === 0}
-                last={i === arr.length - 1}
-                onPress={() => {
-                  markRead(n.id);
-                  const id = n.href?.startsWith('/agenda/') ? n.href.slice('/agenda/'.length) : '';
-                  if (id) openSession(id);
-                }}
-              />
-            ))}
-          </SectionCard>
         ) : null}
 
         <Enter index={order++}>
@@ -330,10 +405,6 @@ export default function HomeScreen() {
             suggestions={suggestions}
             onSeeAll={() => router.push('/people/suggested')}
           />
-        </Enter>
-
-        <Enter index={order++}>
-          <ExploreGrid unread={unread} messagingEnabled={messagingEnabled} />
         </Enter>
 
         {announcements.length ? (
@@ -525,48 +596,33 @@ function HeroPill({
   );
 }
 
-/**
- * A section title on the background with a link at the right, for a block
- * that draws its own card ("My day"). `SectionCard` always draws one.
- */
-function SectionHeading({
-  title,
-  actionLabel,
-  onActionPress,
-}: {
-  title: string;
-  actionLabel: string;
-  onActionPress: () => void;
-}) {
+/** A titled group inside the open schedule strip. */
+function StripGroup({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'baseline',
-        gap: Spacing.sm,
-        paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
-        paddingTop: 22,
-        paddingBottom: Layout.sectionBottom,
-      }}>
-      <Text variant="title2" accessibilityRole="header" style={{ flex: 1 }}>
+    <View style={{ paddingTop: Spacing.sm }}>
+      <Text
+        variant="label"
+        tone="secondary"
+        accessibilityRole="header"
+        style={{ paddingHorizontal: Spacing.md, paddingBottom: 4, textTransform: 'uppercase' }}>
         {title}
       </Text>
-      <Pressable
-        onPress={onActionPress}
-        accessibilityRole="link"
-        accessibilityLabel={`${actionLabel}, ${title}`}
-        hitSlop={LINK_SLOP}
-        style={({ pressed }) => ({
-          minHeight: LINK_HEIGHT,
-          justifyContent: 'center',
-          opacity: pressed ? 0.4 : 1,
-          ...webSlop({}, LINK_SLOP),
-        })}>
-        <Text variant="callout" tone="tint" style={{ fontWeight: '500' }}>
-          {actionLabel}
-        </Text>
-      </Pressable>
+      {children}
     </View>
+  );
+}
+
+function StripLink({ label, onPress }: { label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="link"
+      hitSlop={LINK_SLOP}
+      style={({ pressed }) => ({ minHeight: LINK_HEIGHT, justifyContent: 'center', opacity: pressed ? 0.4 : 1 })}>
+      <Text variant="callout" tone="tint" style={{ fontWeight: '500' }}>
+        {label}
+      </Text>
+    </Pressable>
   );
 }
 
