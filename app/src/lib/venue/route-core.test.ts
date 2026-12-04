@@ -10,6 +10,7 @@ import {
   classifyTurn,
   distance,
   frameFor,
+  unionRect,
   occupantIndex,
   placeById,
   placeIdForBooth,
@@ -343,7 +344,7 @@ describe('framing a long route above the directions panel', () => {
 
   const frameAndClamp = (clampH: number) => {
     if (!route) throw new Error('no route from the entrance to the Bryant Room');
-    const f = frameFor(boundsOf(route.points), viewW, visibleH, 70, VENUE, fit * 3);
+    const f = frameFor(unionRect(boundsOf(route.points), route.to.rect), viewW, visibleH, 50, VENUE, fit * 3);
     return {
       scale: f.scale,
       x: clampOffset(f.x, f.scale, viewW, VENUE.width),
@@ -351,7 +352,11 @@ describe('framing a long route above the directions panel', () => {
     };
   };
   const allVisible = (f: { scale: number; x: number; y: number }) =>
-    route!.points.every((p) => {
+    [
+      ...route!.points,
+      { x: route!.to.rect.x, y: route!.to.rect.y },
+      { x: route!.to.rect.x + route!.to.rect.w, y: route!.to.rect.y + route!.to.rect.h },
+    ].every((p) => {
       const sx = f.x + p.x * f.scale;
       const sy = f.y + p.y * f.scale;
       return sx >= 0 && sx <= viewW && sy >= 0 && sy <= visibleH;
@@ -362,11 +367,15 @@ describe('framing a long route above the directions panel', () => {
     expect(boundsOf(route!.points).h).toBeGreaterThan(VENUE.height / 2);
   });
 
-  it('shows the whole route when the clamp uses the uncovered strip', () => {
+  it('unionRect holds both rects', () => {
+    expect(unionRect({ x: 0, y: 10, w: 5, h: 5 }, { x: 3, y: 0, w: 10, h: 4 })).toEqual({ x: 0, y: 0, w: 13, h: 15 });
+  });
+
+  it('shows the whole route and the Bryant Room when the clamp uses the uncovered strip', () => {
     expect(allVisible(frameAndClamp(visibleH))).toBe(true);
   });
 
-  it('loses part of it under the panel when the clamp uses the whole view (the old bug)', () => {
+  it('loses part of them under the panel when the clamp uses the whole view (the old bug)', () => {
     expect(allVisible(frameAndClamp(viewH))).toBe(false);
   });
 

@@ -30,6 +30,7 @@ import {
   boundsOf,
   clampOffset,
   frameFor,
+  unionRect,
   KIND_LABEL,
   isRoomKind,
   nearestNode,
@@ -202,7 +203,9 @@ function MapView({
   const framedOnce = useRef('');
   useEffect(() => {
     if (!view.w) return;
-    if (route) frameRect(boundsOf(route.points), 70, 3);
+    // The route and the whole destination, so a room at the edge of the floor
+    // is not cut off at the top of the map.
+    if (route) frameRect(unionRect(boundsOf(route.points), route.to.rect), 50, 3);
     else if (selected) frameRect(selected.rect, 150, 3);
     else if (framedOnce.current !== `${view.w}x${view.h}`) {
       // The whole floor on arrival, so the first look is an overview.

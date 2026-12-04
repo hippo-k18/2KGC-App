@@ -632,6 +632,13 @@ export function clampOffset(t: number, scaleE: number, view: number, size: numbe
   return Math.min(view / 2, Math.max(view / 2 - size * scaleE, t));
 }
 
+/** The smallest rect holding both, for framing a route with its rooms. */
+export function unionRect(a: Rect, b: Rect): Rect {
+  const x = Math.min(a.x, b.x);
+  const y = Math.min(a.y, b.y);
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y };
+}
+
 /** Bounding box of some points, for framing a route. */
 export function boundsOf(points: Point[]): Rect {
   const xs = points.map((p) => p.x);
