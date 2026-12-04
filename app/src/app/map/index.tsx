@@ -102,7 +102,10 @@ export default function VenueMapScreen() {
   return (
     <>
       {header}
+      {/* Keyed on the link, so "Show on map" from another screen re-opens the
+          map on the new destination instead of keeping the old state. */}
       <MapView
+        key={[params.to, params.from, params.q].map((v) => (typeof v === 'string' ? v : '')).join('|')}
         initialTo={typeof params.to === 'string' ? params.to : undefined}
         initialFrom={typeof params.from === 'string' ? params.from : undefined}
         initialQuery={typeof params.q === 'string' ? params.q : ''}
@@ -195,18 +198,19 @@ function MapView({
     if (!selectedId) setPanelH(0);
   }, [selectedId]);
 
-  const framedOnce = useRef(false);
+  // The size the overview was last framed for. The first layout can arrive
+  // before the search row and legend settle, so a later size reframes it.
+  const framedOnce = useRef('');
   useEffect(() => {
     if (!view.w) return;
     if (route) frameRect(boundsOf(route.points), 70, 3);
     else if (selected) frameRect(selected.rect, 150, 3);
-    else if (!framedOnce.current) {
-      // Fill the height and crop the sides rather than letterbox a wide floor
-      // into a tall phone: labels are readable from the first frame.
-      const scaleE = Math.max(fit, Math.min(view.h / VENUE.height, fit * 1.8));
+    else if (framedOnce.current !== `${view.w}x${view.h}`) {
+      // The whole floor on arrival, so the first look is an overview.
+      const scaleE = fit;
       applyFrame(scaleE, view.w / 2 - (VENUE.width / 2) * scaleE, view.h / 2 - (VENUE.height / 2) * scaleE);
     }
-    framedOnce.current = true;
+    framedOnce.current = `${view.w}x${view.h}`;
     // Framing follows the route, the selection and the room left for the map,
     // not every new callback identity.
   }, [routeKey, selectedId, panelH, view.w, view.h]);

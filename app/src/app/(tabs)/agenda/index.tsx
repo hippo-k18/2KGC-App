@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import { Pressable, ScrollView, SectionList, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
+import { TIME_ZONE } from '@kgc/shared';
+import { wallClock } from '@/components/home/home-core';
+import { now } from '@/lib/clock';
 
 import { isGated } from '@kgc/shared';
 
@@ -107,7 +110,10 @@ export default function AgendaScreen() {
   const [search, setSearch] = useState('');
   const [mine, setMine] = useState(false);
 
-  const activeDay = day ?? days[0] ?? null;
+  // Open on today when the conference is on, by the venue's clock; otherwise
+  // on the first day.
+  const todayKey = wallClock(now(), TIME_ZONE).slice(0, 10);
+  const activeDay = day ?? (days.includes(todayKey) ? todayKey : days[0]) ?? null;
   // A ticked track the organizers have since deleted would narrow the list
   // with nothing on screen naming it, so only listed tracks count.
   const trackIds = useMemo(
