@@ -54,6 +54,54 @@ export interface VenuePlace {
   keywords?: string[];
   /** Booth number, for booths. */
   booth?: number;
+  /** The `VenueFloor` id it is on. Absent means the plan's first floor. */
+  floor?: string;
+  /** Height in plan units, for the 3D map. Absent means `KIND_HEIGHT`. */
+  height?: number;
+}
+
+/**
+ * One storey. `elevation` is the floor's height above the street, in plan
+ * units, so a second storey stacks above the first in the 3D map. Places,
+ * nodes and edges are still one flat list: a place says which floor it is on,
+ * and a stair is an edge between two floors' nodes.
+ */
+export interface VenueFloor {
+  id: string;
+  name: string;
+  elevation: number;
+  /** The storey's outline, drawn as its slab. */
+  outline: Rect;
+}
+
+/**
+ * Default heights per kind, in plan units (0.1 m). Not true to life: real
+ * rooms are 3 to 5 m tall and would hide the corridors at a tilt, so they are
+ * drawn low enough to read as blocks. The hall is a raised floor the booths
+ * stand on.
+ */
+export const KIND_HEIGHT: Record<PlaceKind, number> = {
+  stage: 34,
+  room: 28,
+  hall: 3,
+  booth: 12,
+  registration: 9,
+  food: 20,
+  restroom: 22,
+  entrance: 5,
+  info: 9,
+  service: 9,
+  quiet: 22,
+};
+
+export function placeHeight(p: VenuePlace): number {
+  return p.height ?? KIND_HEIGHT[p.kind];
+}
+
+/** The base height of the place's floor. */
+export function placeElevation(p: VenuePlace, plan: VenuePlan): number {
+  const f = plan.floors.find((fl) => fl.id === p.floor) ?? plan.floors[0];
+  return f ? f.elevation : 0;
 }
 
 export interface VenueNode {
@@ -77,6 +125,8 @@ export interface VenuePlan {
   height: number;
   /** The building's outline, drawn as the floor. */
   floor: Rect;
+  /** Storeys, lowest first. The sample has one. */
+  floors: VenueFloor[];
   places: VenuePlace[];
   nodes: VenueNode[];
   /** Walkable connections, both ways. Length is the straight distance. */
@@ -363,6 +413,7 @@ export const VENUE: VenuePlan = {
   width: 1000,
   height: 680,
   floor: { x: 20, y: 20, w: 960, h: 640 },
+  floors: [{ id: 'ground', name: 'Ground floor', elevation: 0, outline: { x: 20, y: 20, w: 960, h: 640 } }],
   places,
   nodes,
   edges,
