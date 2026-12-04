@@ -141,3 +141,80 @@ export function pickDay(savedDays: string[], stamp: string): string | null {
   const days = [...new Set(savedDays)].sort();
   return days.find((d) => d >= today) ?? null;
 }
+
+/**
+ * Whether the hero shows "Watch live": the session is streaming and it is on
+ * now, or starts within `WATCH_LEAD_MINUTES`. A session 151 days away never
+ * offers it, whatever its `streamState` says (T490).
+ */
+export const WATCH_LEAD_MINUTES = 15;
+
+export function canWatchLive(
+  session: Timed & { streamState?: string },
+  stamp: string,
+): boolean {
+  if (session.streamState !== 'live') return false;
+  const toStart = minutesBetween(stamp, session.startsAtLocal);
+  const toEnd = minutesBetween(stamp, session.endsAtLocal);
+  if (!Number.isFinite(toStart) || !Number.isFinite(toEnd)) return false;
+  return toStart <= WATCH_LEAD_MINUTES && toEnd > 0;
+}
+
+export interface ScheduleSummary<S> {
+  /** "Next" or "Then" (when the hero already holds the next session). */
+  label: string;
+  /** The session the collapsed line names. */
+  first: S | null;
+  /** Sessions after `first` on its day: "2 more today". */
+  more: number;
+  /** "today", or the day's tab label when `first` is on a later day. */
+  dayWord: string;
+  /** Saved sessions still to come on `first`'s day. */
+  savedLeft: number;
+  /** Unread schedule changes: the badge on the strip. */
+  changes: number;
+}
+
+/**
+ * The one compact schedule line on Home, collapsed: "Next 11:00 Finding the
+ * bottleneck", then "2 more today · 1 saved". Null when there is nothing to
+ * say at all, so Home drops the strip.
+ */
+export function scheduleSummary<S extends Timed & { id: string; day?: string }>({
+  upcoming,
+  heroIsNext,
+  saved,
+  changes,
+  stamp,
+  dayLabel,
+}: {
+  /** Sessions after the hero, in order. */
+  upcoming: S[];
+  heroIsNext: boolean;
+  saved: Set<string>;
+  changes: number;
+  stamp: string;
+  dayLabel: (day: string) => string;
+}): ScheduleSummary<S> | null {
+  const first = upcoming[0] ?? null;
+  if (!first && !changes) return null;
+  const day = first ? (first.day ?? first.startsAtLocal.slice(0, 10)) : '';
+  const sameDay = upcoming.filter((s) => (s.day ?? s.startsAtLocal.slice(0, 10)) === day);
+  return {
+    label: heroIsNext ? 'Then' : 'Next',
+    first,
+    more: Math.max(0, sameDay.length - 1),
+    dayWord: !first ? '' : day === stamp.slice(0, 10) ? 'today' : dayLabel(day),
+    savedLeft: sameDay.filter((s) => saved.has(s.id)).length,
+    changes,
+  };
+}
+
+/** The collapsed strip's second line: "2 more today · 1 saved". */
+export function summaryLine(s: ScheduleSummary<unknown>): string {
+  const parts: string[] = [];
+  if (s.first) parts.push(s.more ? `${s.more} more ${s.dayWord}` : `Nothing else ${s.dayWord}`);
+  if (s.savedLeft) parts.push(`${s.savedLeft} saved`);
+  if (s.changes) parts.push(s.changes === 1 ? '1 change' : `${s.changes} changes`);
+  return parts.join(' · ');
+}

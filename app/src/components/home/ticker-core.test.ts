@@ -82,3 +82,17 @@ describe('loopDuration', () => {
     expect(loopDuration(0)).toBe(0);
   });
 });
+
+describe('next items', () => {
+  it('sit after now and before announcements, with their time first', () => {
+    const items = buildTickerItems({
+      now: [{ id: 's1', title: 'Opening keynote' }],
+      next: [{ id: 's2', title: 'Finding the bottleneck', when: '11:00' }],
+      announcements: [{ id: 'a1', title: 'Wifi: KGC-guest' }],
+    });
+    expect(items.map((i) => i.kind)).toEqual(['now', 'next', 'announcement']);
+    expect(items[1].text).toBe('11:00 Finding the bottleneck');
+    expect(items[1].tag).toBe('Next');
+    expect(items[1].href).toEqual({ pathname: '/agenda/[id]', params: { id: 's2' } });
+  });
+});

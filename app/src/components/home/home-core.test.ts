@@ -3,6 +3,9 @@ import { describe, expect, it } from 'vitest';
 import { fakeClock } from '@/lib/clock';
 import {
   buildMyDay,
+  canWatchLive,
+  scheduleSummary,
+  summaryLine,
   formatSpan,
   heroCountdown,
   pickDay,
@@ -110,5 +113,52 @@ describe('fakeClock', () => {
   it('ignores a missing or broken value', () => {
     expect(fakeClock(undefined, 0, 0)).toBeNull();
     expect(fakeClock('soon', 0, 0)).toBeNull();
+  });
+});
+
+describe('canWatchLive', () => {
+  const s = { startsAtLocal: '2027-05-03T10:00', endsAtLocal: '2027-05-03T11:00', streamState: 'live' };
+  it('never shows months before the event', () => {
+    expect(canWatchLive(s, '2026-12-04T09:00')).toBe(false);
+  });
+  it('shows just before and during a streaming session', () => {
+    expect(canWatchLive(s, '2027-05-03T09:50')).toBe(true);
+    expect(canWatchLive(s, '2027-05-03T10:30')).toBe(true);
+  });
+  it('hides after it ends, too early, or without a stream', () => {
+    expect(canWatchLive(s, '2027-05-03T11:00')).toBe(false);
+    expect(canWatchLive(s, '2027-05-03T09:30')).toBe(false);
+    expect(canWatchLive({ ...s, streamState: 'idle' }, '2027-05-03T10:30')).toBe(false);
+  });
+});
+
+describe('scheduleSummary', () => {
+  const mk = (id: string, start: string) => ({
+    id,
+    day: start.slice(0, 10),
+    startsAtLocal: start,
+    endsAtLocal: start.replace(/T(\d\d)/, (_, h) => `T${String(Number(h) + 1).padStart(2, '0')}`),
+  });
+  const up = [mk('a', '2027-05-03T11:00'), mk('b', '2027-05-03T13:00'), mk('c', '2027-05-03T15:00'), mk('d', '2027-05-04T09:00')];
+  const label = (d: string) => `Day ${d.slice(8)}`;
+
+  it('names the next session and counts the rest of its day', () => {
+    const s = scheduleSummary({ upcoming: up, heroIsNext: false, saved: new Set(['b']), changes: 1, stamp: '2027-05-03T10:20', dayLabel: label })!;
+    expect(s.label).toBe('Next');
+    expect(s.first?.id).toBe('a');
+    expect(s.more).toBe(2);
+    expect(summaryLine(s)).toBe('2 more today · 1 saved · 1 change');
+  });
+
+  it('says Then when the hero already holds the next one, and names a later day', () => {
+    const s = scheduleSummary({ upcoming: up, heroIsNext: true, saved: new Set(), changes: 0, stamp: '2026-12-04T09:00', dayLabel: label })!;
+    expect(s.label).toBe('Then');
+    expect(summaryLine(s)).toBe('2 more Day 03');
+  });
+
+  it('is null with nothing to say, and keeps a changes-only strip', () => {
+    expect(scheduleSummary({ upcoming: [], heroIsNext: false, saved: new Set(), changes: 0, stamp: 'x', dayLabel: label })).toBeNull();
+    const only = scheduleSummary({ upcoming: [], heroIsNext: false, saved: new Set(), changes: 2, stamp: 'x', dayLabel: label })!;
+    expect(summaryLine(only)).toBe('2 changes');
   });
 });

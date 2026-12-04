@@ -4,11 +4,11 @@
  *
  * The ticker is the scrolling line at the very top of Home. It carries the
  * things worth glancing at in passing, most urgent first: schedule changes
- * to sessions you saved, what is on now, organizer announcements, then
- * sponsor shout-outs. Every item opens something when tapped.
+ * to sessions you saved, what is on now, what is next, organizer
+ * announcements, then sponsor shout-outs. Every item opens something when tapped.
  */
 
-export type TickerKind = 'change' | 'now' | 'announcement' | 'sponsor';
+export type TickerKind = 'change' | 'now' | 'next' | 'announcement' | 'sponsor';
 
 export interface TickerItem {
   id: string;
@@ -38,11 +38,14 @@ export function clip(text: string, max = TICKER_TEXT_MAX): string {
 export function buildTickerItems({
   changes = [],
   now = [],
+  next = [],
   announcements = [],
   sponsors = [],
 }: {
   changes?: { id: string; title?: string; body?: string; href?: string }[];
   now?: { id: string; title: string; roomName?: string }[];
+  /** Sessions coming up, with the time already written ("11:00", "Mon 3 May, 9:00"). */
+  next?: { id: string; title: string; when?: string }[];
   announcements?: { id: string; title: string }[];
   sponsors?: { id: string; name: string; tagline?: string; booth?: string }[];
 }): TickerItem[] {
@@ -71,6 +74,15 @@ export function buildTickerItems({
       kind: 'now',
       tag: 'Now',
       text: clip(s.roomName ? `${s.title}, ${s.roomName}` : s.title),
+      href: { pathname: '/agenda/[id]', params: { id: s.id } },
+    });
+  }
+  for (const s of next) {
+    push({
+      id: s.id,
+      kind: 'next',
+      tag: 'Next',
+      text: clip(s.when ? `${s.when} ${s.title}` : s.title),
       href: { pathname: '/agenda/[id]', params: { id: s.id } },
     });
   }
