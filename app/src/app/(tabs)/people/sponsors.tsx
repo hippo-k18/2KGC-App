@@ -120,7 +120,7 @@ export default function SponsorShowcaseScreen() {
   return (
     <>
       {header}
-      <Animated.ScrollView
+      <Animated.ScrollView keyboardShouldPersistTaps="handled"
         onScroll={onScroll}
         scrollEventThrottle={16}
         contentInsetAdjustmentBehavior="automatic"

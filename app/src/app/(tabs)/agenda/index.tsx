@@ -342,6 +342,7 @@ function DayPicker({
   if (!days.length) return null;
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0 }}

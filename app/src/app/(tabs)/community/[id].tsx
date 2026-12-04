@@ -210,6 +210,7 @@ export default function PostScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={90}>
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{
               paddingHorizontal: Layout.cardGutter,

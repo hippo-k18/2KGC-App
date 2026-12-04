@@ -79,7 +79,7 @@ export function SuggestedCarousel({
           </Text>
         </Pressable>
       </View>
-      <ScrollView
+      <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: Layout.cardGutter, gap: Layout.cardGap }}>

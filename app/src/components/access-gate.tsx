@@ -205,6 +205,13 @@ export function JoinCodeScreen({ uid }: { uid: string }) {
           disabled={typed.trim().length === 0}
           busy={busy}
         />
+        {/* Somebody on the wrong account has no other way off this screen. */}
+        <Button
+          variant="text"
+          label="Sign out"
+          onPress={() => void logout()}
+          style={{ alignSelf: 'center' }}
+        />
       </Screen>
     </KeyboardAvoidingView>
   );

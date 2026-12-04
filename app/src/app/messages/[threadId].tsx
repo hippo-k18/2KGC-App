@@ -198,6 +198,7 @@ export default function ThreadScreen() {
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
           keyboardVerticalOffset={90}>
           <FlatList
+            keyboardShouldPersistTaps="handled"
             ref={listRef}
             data={rows}
             keyExtractor={(row) => row.key}

@@ -8,6 +8,7 @@ import { Platform } from 'react-native';
 import { joinCodeNeeded } from '@kgc/shared';
 
 import { EventClosedScreen, JoinCodeScreen } from '@/components/access-gate';
+import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
@@ -141,7 +142,7 @@ function RootNavigator() {
         No header, and therefore no back button, on purpose. This screen is
         reached by a redirect that fires again the moment anything navigates
         away from it, so a back affordance would be a control that visibly does
-        nothing. Signing out is the only other way off it.
+        nothing. Its Sign out link is the way off it.
       */}
       <Stack.Screen name="change-password" options={{ headerShown: false }} />
     </Stack>
@@ -190,7 +191,10 @@ function Themed() {
             </Head>
           ) : null}
           <StatusBar style="auto" />
-          <RootNavigator />
+          {/* A tap outside a text field closes the keyboard, on every screen. */}
+          <DismissKeyboard>
+            <RootNavigator />
+          </DismissKeyboard>
         </ThemeProvider>
       </AppAccessProvider>
     </AuthProvider>

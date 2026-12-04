@@ -203,7 +203,7 @@ export default function HomeScreen() {
         view under the tab bar on its own, and without it "See more" sat under
         the bar (T456).
       */}
-      <Animated.ScrollView
+      <Animated.ScrollView keyboardShouldPersistTaps="handled"
         {...collapse.scrollProps}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingTop: 10, paddingBottom: Spacing.xxl }}

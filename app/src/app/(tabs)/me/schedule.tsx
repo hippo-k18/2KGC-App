@@ -192,7 +192,7 @@ export default function MyScheduleScreen() {
               {timelineDay && timelineSessions.length ? (
                 <View style={{ gap: 10, paddingTop: 12, paddingBottom: Spacing.sm }}>
                   {savedDays.length > 1 ? (
-                    <ScrollView
+                    <ScrollView keyboardShouldPersistTaps="handled"
                       horizontal
                       showsHorizontalScrollIndicator={false}
                       accessibilityLabel="Day shown on the timeline"

@@ -25,9 +25,9 @@ interface ScreenProps {
    */
   avoidKeyboard?: boolean;
   /**
-   * Let a tap on a button reach it while the keyboard is up, rather than only
-   * dismissing the keyboard. Implied by `avoidKeyboard`; set it on its own for
-   * a screen that moves its content clear of the keyboard some other way.
+   * No longer changes anything: every screen now lets a tap on a button reach
+   * it while the keyboard is up, and a tap on empty space closes the keyboard
+   * (`DismissKeyboard`, T480 round 4). Kept for callers.
    */
   persistTaps?: boolean;
 }
@@ -44,7 +44,6 @@ export function Screen({
   padded = true,
   contentStyle,
   avoidKeyboard = false,
-  persistTaps = false,
 }: ScreenProps) {
   const colors = useTheme();
   const background = colors.background;
@@ -65,7 +64,9 @@ export function Screen({
       style={{ backgroundColor: background }}
       contentInsetAdjustmentBehavior="automatic"
       automaticallyAdjustKeyboardInsets={avoidKeyboard}
-      keyboardShouldPersistTaps={avoidKeyboard || persistTaps ? 'handled' : undefined}
+      // A tap on a control works first time with the keyboard up; a tap on
+      // empty space falls through to the app-wide `DismissKeyboard`.
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={inner}>
       {children}
     </ScrollView>

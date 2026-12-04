@@ -10,7 +10,7 @@ import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
 import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useAuth } from '@/lib/auth/auth-provider';
+import { logout, useAuth } from '@/lib/auth/auth-provider';
 import { passwordSetFlags } from '@/lib/auth/password-flags';
 import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 
@@ -279,6 +279,15 @@ export default function ChangePasswordScreen() {
           onPress={submit}
           disabled={!canSubmit}
           busy={busy}
+        />
+        {/* The way off this screen for somebody who is on the wrong account
+            or wants to stop here (T480 round 4). It has no back button. */}
+        <Button
+          variant="text"
+          label="Sign out"
+          disabled={busy}
+          onPress={() => void logout()}
+          style={{ alignSelf: 'center' }}
         />
       </Screen>
     </KeyboardAvoidingView>

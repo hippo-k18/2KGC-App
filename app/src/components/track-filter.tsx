@@ -221,7 +221,7 @@ function TrackSheet({
             <SheetAction label="Done" bold onPress={onClose} a11y="Done" />
           </View>
 
-          <ScrollView
+          <ScrollView keyboardShouldPersistTaps="handled"
             style={{ flexGrow: 0 }}
             contentContainerStyle={{ paddingHorizontal: Layout.cardGutter, paddingTop: Spacing.sm }}>
             {tracks.map((t, i) => {

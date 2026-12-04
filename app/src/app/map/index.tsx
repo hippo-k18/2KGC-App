@@ -307,7 +307,7 @@ function MapView({
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: Layout.cardGutter, paddingBottom: Spacing.sm, gap: Spacing.sm }}>
         <SearchField value={query} onChangeText={setQuery} placeholder="Search rooms, booths, sponsors" />
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm }}>
+        <ScrollView keyboardShouldPersistTaps="handled" horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: Spacing.sm }}>
           {LEGEND.map((l) => (
             <FilterChip
               key={l.group}
@@ -752,7 +752,7 @@ function DirectionsPanel({
         </Text>
         <Icon name="chevron.down" size={14} color={colors.textTertiary} />
       </Pressable>
-      <ScrollView style={{ maxHeight: 210 }} contentContainerStyle={{ paddingVertical: 2 }}>
+      <ScrollView keyboardShouldPersistTaps="handled" style={{ maxHeight: 210 }} contentContainerStyle={{ paddingVertical: 2 }}>
         {steps.map((step, i) => (
           <Pressable
             key={i}
@@ -833,7 +833,7 @@ function FromSheet({
           </Text>
           <CloseButton label="Close" onPress={onClose} />
         </View>
-        <ScrollView>
+        <ScrollView keyboardShouldPersistTaps="handled">
           <SheetRow icon="mappin" title="Pick a spot on the map" onPress={onPickOnMap} />
           {VENUE.startPoints.map((sp) => (
             <SheetRow

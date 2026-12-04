@@ -8,6 +8,7 @@ import {
   type ReportTarget,
 } from '@kgc/shared';
 
+import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
@@ -208,7 +209,8 @@ function SafetySheet({
           ) : null}
 
           {step === 'report' ? (
-            <View style={{ paddingHorizontal: 20, paddingTop: Spacing.sm, gap: Spacing.sm }}>
+            // The app-wide keyboard dismiss does not reach into a Modal.
+            <DismissKeyboard style={{ flex: 0, paddingHorizontal: 20, paddingTop: Spacing.sm, gap: Spacing.sm }}>
               <Text variant="title3" accessibilityRole="header">
                 Report {subject}
               </Text>
@@ -278,7 +280,7 @@ function SafetySheet({
                   </Text>
                 </Pressable>
               </View>
-            </View>
+            </DismissKeyboard>
           ) : null}
 
           {step === 'block' ? (
