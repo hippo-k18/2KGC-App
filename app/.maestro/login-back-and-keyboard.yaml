@@ -1,0 +1,69 @@
+# T480 round 4: on the sign-in screen a tap outside a text field closes the
+# keyboard, and every panel after the first has a way back to it (the Back at
+# the top, and Android's Back key). Needs a site that answers code requests
+# (PREVIEW_SITE_PORT); EMAIL is any address.
+appId: tech.knowledgegraph.kgc.preview
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Cancel"
+    optional: true
+- extendedWaitUntil:
+    visible: "Email me a sign-in code"
+    timeout: 30000
+- takeScreenshot: g1-login-no-google
+- assertNotVisible: "Sign in with Google"
+# Keyboard: up on the field, closed by a tap on the empty page under the
+# form. (With the keys up the logo steps aside and the form moves to the top.)
+- tapOn: "Email address"
+- inputText: ${EMAIL}
+- waitForAnimationToEnd
+- takeScreenshot: k1-login-keyboard-up
+- tapOn:
+    point: "50%,44%"
+- waitForAnimationToEnd
+- takeScreenshot: k2-login-keyboard-closed
+# A button still works first time while the keyboard is up.
+- tapOn: "Email address"
+- tapOn: "Email me a sign-in code"
+- extendedWaitUntil:
+    visible: "Enter your 6-digit code"
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: b1-code-panel
+# The code field takes focus on arrival; a tap on the heading closes the keys.
+- tapOn: "Enter your 6-digit code"
+- waitForAnimationToEnd
+- takeScreenshot: k3-code-keyboard-closed
+- tapOn: "Back to sign-in options"
+- extendedWaitUntil:
+    visible: "Email me a sign-in code"
+    timeout: 10000
+- assertVisible: ${EMAIL}
+- takeScreenshot: b2-back-to-email
+# The password panel has the same way back.
+- tapOn: "Sign in with a password"
+- extendedWaitUntil:
+    visible: "Back to sign-in options"
+    timeout: 10000
+- takeScreenshot: b3-password-panel
+- tapOn: "Back to sign-in options"
+- extendedWaitUntil:
+    visible: "Email me a sign-in code"
+    timeout: 10000
+# Android's Back key does the same from the code panel, and does not leave.
+- runFlow:
+    when:
+      platform: Android
+    commands:
+      - tapOn: "Email me a sign-in code"
+      - extendedWaitUntil:
+          visible: "Enter your 6-digit code"
+          timeout: 20000
+      - hideKeyboard
+      - pressKey: back
+      - extendedWaitUntil:
+          visible: "Email me a sign-in code"
+          timeout: 10000
+      - takeScreenshot: b4-android-back-key
