@@ -133,6 +133,7 @@ export const ALIASES: Record<string, string[]> = {
   // ── Running it ─────────────────────────────────────────────────────────
   'tools/report': ['report', 'reports', 'stats', 'statistics', 'analytics', 'metrics', 'numbers'],
   'tools/moderator-tools/community-board': ['moderate', 'moderation', 'flagged', 'abuse', 'spam'],
+  'tools/moderator-tools/app-feedback': ['bug', 'bug report', 'app bug', 'screenshot', 'app issue'],
   'tools/admin-control/code-access-control': ['access code', 'invite code', 'join code', 'private event'],
   'tools/app-adoption/app-download-button': ['download app', 'app link', 'get the app'],
   'content/project-management/projects-and-checklists': ['project', 'tasks', 'planning'],

@@ -108,6 +108,50 @@ service firebase.storage {
       allow write: if false;
     }
 
+    // In-app feedback screenshots (T481): `feedback/{uid}/{id}.png`, the
+    // marked-up screen an attendee sent with the three-finger long press. The
+    // id is the `feedback/{id}` document it belongs to.
+    //
+    // The document comes first (round 2): an upload is admitted only when
+    // `feedback/{id}` exists, is the caller's and names this path, and
+    // `resource == null` (Storage counts a re-upload to an existing name as
+    // `create`) means one PNG per document, never swapped later. So the
+    // Firestore cap on documents (`feedbackLimits`) caps uploads too, and
+    // there are no orphan files. The `firestore.get` is a cross-service read:
+    // deploying it needs the Storage rules service agent to be allowed to read
+    // Firestore, which the Firebase console or CLI asks to grant.
+    //
+    // Create only, in the sender's own folder, a PNG of at most 5 MB, never by
+    // the demo login (its password is public). No attendee reads one back,
+    // the sender included: a screenshot can hold anything that was on their
+    // screen. Organizers may read. A client SDK upload does get a download
+    // token, so an app account with the organizer claim could mint a lasting
+    // link with getDownloadURL; attendees cannot, because that call needs
+    // read. The dashboard reads with the Admin SDK and never hands out the
+    // token. No client delete.
+    match /feedback/{uid}/{fileName} {
+      allow read: if isRegistered()
+        && request.auth.token.roles is list
+        && 'organizer' in request.auth.token.roles;
+      allow create: if isRegistered()
+        && resource == null
+        && request.auth.uid == uid
+        && request.auth.token.get('demo', false) != true
+        && fileName.matches('[A-Za-z0-9]{20}[.]png')
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType == 'image/png'
+        && feedbackDocAdmits(uid, fileName);
+    }
+
+    /** `feedback/{id}` exists, is this sender's, and points at this file. */
+    function feedbackDocAdmits(uid, fileName) {
+      let doc = firestore.get(/databases/(default)/documents/feedback/$(fileName.split('[.]')[0]));
+      return doc != null
+        && doc.data.uid == uid
+        && doc.data.imagePath == 'feedback/' + uid + '/' + fileName;
+    }
+
     // Screenshots sent with a change request on the public form (T428).
     // Anything on the sender's screen can be in one, so no client may read
     // them, signed in or not, and the objects carry no download token. The

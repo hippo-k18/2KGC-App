@@ -75,6 +75,7 @@ const AUDIT_PLACES: Record<string, string> = {
   documents: 'A handout',
   emailLog: 'An email campaign',
   exhibitors: 'An exhibitor',
+  feedback: 'App feedback',
   gatherings: 'A meeting slot',
   orders: 'An order',
   pageContent: 'The website copy',

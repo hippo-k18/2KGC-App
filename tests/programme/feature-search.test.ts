@@ -34,8 +34,9 @@ describe('the index itself', () => {
     // Whova's 215, plus Engagement › Community › Reports (T210) and Tools ›
     // Email Log (T274), which Whova has no screens for, and the call for
     // speakers' five screens (T293), Content › Learn Page (T309) and Tools ›
-    // Change requests (T428) and the call for speakers' Speakers (T444).
-    expect(ENTRIES.length).toBe(225);
+    // Change requests (T428), the call for speakers' Speakers (T444) and Tools ›
+    // Moderator Tools › App Feedback (T481).
+    expect(ENTRIES.length).toBe(226);
   });
 
   it('finds the Reports queue', () => {

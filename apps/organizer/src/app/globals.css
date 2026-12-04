@@ -1813,6 +1813,68 @@ select[multiple].whova-text-input {
   -webkit-line-clamp: 2;
 }
 
+/* Tools › Moderator Tools › App Feedback (T481). Phone screenshots are tall, so the thumbnail is sized by height. */
+.feedback-thumb {
+  background: var(--line);
+  border: 1px solid var(--line);
+  border-radius: 3px;
+  display: inline-block;
+  line-height: 0;
+  overflow: hidden;
+}
+
+.feedback-thumb img {
+  display: block;
+  height: 88px;
+  max-width: 80px;
+  object-fit: cover;
+  width: auto;
+}
+
+.feedback-thumb-missing {
+  align-items: center;
+  color: var(--muted);
+  display: inline-flex;
+  font-size: 11px;
+  height: 88px;
+  justify-content: center;
+  line-height: 1.3;
+  text-align: center;
+  width: 60px;
+}
+
+.feedback-text {
+  min-width: 0;
+}
+
+/* Shown in full: there is no detail screen, and a cut comment hides the part that matters. */
+.feedback-comment {
+  line-height: 1.45;
+  margin: 0 0 6px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.feedback-screen {
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.feedback-device,
+.feedback-status {
+  align-items: flex-start;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.feedback-device .muted {
+  font-size: 12px;
+}
+
 /* ───────────────────────── placeholder (not built) ─────────────────────── */
 
 .gap-grid {

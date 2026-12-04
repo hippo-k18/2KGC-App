@@ -8,6 +8,8 @@ import { IMPLEMENTED, NAV, allPaths, searchIndex, type NavNode } from '@/lib/nav
 import { canOpen, seesEventStats } from '@/lib/team-core';
 import { newCountLabel } from '@/lib/change-requests-core';
 import { newChangeRequestCount } from '@/lib/change-requests';
+import { APP_FEEDBACK_NAV_PATH } from '@/lib/app-feedback-core';
+import { newFeedbackCount } from '@/lib/app-feedback';
 import { AccountMenu, AccountProvider } from './account-menu';
 import { Sidebar, TopNav, type SlimNode } from './dash-nav';
 import { NavProgress } from './nav-progress';
@@ -128,8 +130,11 @@ export default async function DashLayout({ children }: { children: React.ReactNo
     countWhereEvent(COLLECTIONS.speakers),
     countWhereEvent(COLLECTIONS.sponsors),
   ]);
-  // One count aggregation, only for someone who can open the screen (T428).
-  const changeRequestsNew = open('tools/change-requests') ? await newChangeRequestCount() : 0;
+  // One count aggregation each, only for someone who can open the screen (T428, T481).
+  const [changeRequestsNew, feedbackNew] = await Promise.all([
+    open('tools/change-requests') ? newChangeRequestCount() : 0,
+    open(APP_FEEDBACK_NAV_PATH) ? newFeedbackCount() : 0,
+  ]);
   const { registrations, cancelled, signedIn } = adoption;
 
   const days = [...new Set(sessions.map((s) => s.day))].sort();
@@ -143,7 +148,11 @@ export default async function DashLayout({ children }: { children: React.ReactNo
         : `${prettyDay(days[0])} – ${prettyDay(days[days.length - 1])}`;
 
   const published = sessions.filter((s) => s.status === 'published').length;
-  const nav = withCount(slim(NAV, open), 'tools/change-requests', newCountLabel(changeRequestsNew));
+  const nav = withCount(
+    withCount(slim(NAV, open), 'tools/change-requests', newCountLabel(changeRequestsNew)),
+    APP_FEEDBACK_NAV_PATH,
+    newCountLabel(feedbackNew),
+  );
   // For the rail's fixed links, which are not in the tree. Null for an owner,
   // so the common case ships no list at all.
   const allowed = roles.includes('owner')

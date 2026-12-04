@@ -97,6 +97,8 @@ export interface AuditEntry {
      * to have an answer that is not a shrug.
      */
     | 'moderation.setStatus'
+    /** A piece of in-app feedback marked Done or reopened (Tools › Moderator Tools › App Feedback, T481). */
+    | 'feedback.setStatus'
     /**
      * A community post or reply destroyed, not hidden.
      *

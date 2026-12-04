@@ -104,6 +104,12 @@ const nextConfig: NextConfig = {
         source: '/tools/change-requests/:id/shot/:n',
         headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox; frame-ancestors 'self'" }],
       },
+      {
+        // An in-app feedback screenshot (T481), for the same reason as above.
+        // `app-feedback-core.test.ts` checks these match IMAGE_ROUTE_SOURCE and IMAGE_CSP.
+        source: '/tools/moderator-tools/app-feedback/:id/image',
+        headers: [{ key: 'Content-Security-Policy', value: "default-src 'none'; sandbox; frame-ancestors 'self'" }],
+      },
     ];
   },
 

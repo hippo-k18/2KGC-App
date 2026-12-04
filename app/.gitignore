@@ -11,3 +11,6 @@ expo-env.d.ts
 /preview-out
 # Logs from scripts/expo-go-share.sh.
 /expo-go-out
+
+# hang-proxy.mjs test switch
+/scripts/preview/mode

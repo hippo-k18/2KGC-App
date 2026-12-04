@@ -9,6 +9,7 @@ import { joinCodeNeeded } from '@kgc/shared';
 
 import { EventClosedScreen, JoinCodeScreen } from '@/components/access-gate';
 import { DismissKeyboard } from '@/components/dismiss-keyboard';
+import { FeedbackLayer } from '@/components/feedback-layer';
 import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
@@ -191,10 +192,16 @@ function Themed() {
             </Head>
           ) : null}
           <StatusBar style="auto" />
-          {/* A tap outside a text field closes the keyboard, on every screen. */}
-          <DismissKeyboard>
-            <RootNavigator />
-          </DismissKeyboard>
+          {/*
+            Three fingers held on any screen opens feedback (T481), and a tap
+            outside a text field closes the keyboard (T480 round 4). The
+            feedback layer is outermost so its capture sees every touch first.
+          */}
+          <FeedbackLayer>
+            <DismissKeyboard>
+              <RootNavigator />
+            </DismissKeyboard>
+          </FeedbackLayer>
         </ThemeProvider>
       </AppAccessProvider>
     </AuthProvider>

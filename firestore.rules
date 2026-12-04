@@ -1691,6 +1691,115 @@ service cloud.firestore {
       allow read, update, delete: if false;
     }
 
+    /**
+     * In-app feedback (T481): a marked-up screenshot and a comment, sent with
+     * the three-finger long press. `packages/shared/src/feedback.ts` builds
+     * the document and holds the same limits as here.
+     *
+     * An attendee creates their own and nothing more: they cannot read it
+     * back, change it or delete it, because a screenshot can hold anything
+     * that was on their screen and the team is the only audience. Every key
+     * is pinned, the image path is the one their upload went to (and only
+     * `storage.rules` can admit that upload), `status` starts at `new` and
+     * `createdAt` is the server's clock. The demo login is refused: its
+     * password is public, so anything it sent would be anyone's.
+     *
+     * Organizers read the queue and move `status` between `new` and `done`,
+     * and nothing else. The dashboard does the same through the Admin SDK.
+     *
+     * Every create also moves `feedbackLimits/{uid}` in the same batch, which
+     * is where the per-attendee cap lives (below).
+     *
+     * Access calls on create: 2 (`appAccess` inside `isRegistered()`, and the
+     * `getAfter` on the limit document).
+     */
+    match /feedback/{feedbackId} {
+      /**
+       * The same batch moved the sender's `feedbackLimits` document past the
+       * cap for this feedback and no other: one limit write admits one
+       * document, so two in a batch cannot share it.
+       */
+      function limitAdmits(id) {
+        let limit = getAfter(/databases/$(database)/documents/feedbackLimits/$(request.auth.uid));
+        return limit != null && limit.data.lastId == id && limit.data.lastAt == request.time;
+      }
+
+      function validFeedback(d) {
+        return d.keys().hasOnly(['eventId', 'uid', 'comment', 'screen', 'deviceModel', 'os', 'osVersion',
+                                 'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt'])
+          && d.keys().hasAll(['eventId', 'uid', 'comment', 'screen', 'deviceModel', 'os', 'osVersion',
+                              'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt'])
+          && d.eventId is string && d.eventId.size() <= 64
+          && d.uid == request.auth.uid
+          && d.comment is string && d.comment.size() <= 2000
+          && d.screen is string && d.screen.size() >= 1 && d.screen.size() <= 200
+          && d.deviceModel is string && d.deviceModel.size() <= 100
+          && d.os in ['ios', 'android']
+          && d.osVersion is string && d.osVersion.size() <= 40
+          && d.appVersion is string && d.appVersion.size() <= 40
+          && d.buildNumber is string && d.buildNumber.size() <= 40
+          && d.imagePath == 'feedback/' + request.auth.uid + '/' + feedbackId + '.png'
+          && d.status == 'new'
+          && d.createdAt == request.time;
+      }
+
+      allow create: if isRegistered()
+        && !isDemo()
+        && feedbackId.matches('[A-Za-z0-9]{20}')
+        && validFeedback(request.resource.data)
+        && limitAdmits(feedbackId);
+      allow get, list: if isOrganizer();
+      allow update: if isOrganizer()
+        && changed().hasOnly(['status'])
+        && request.resource.data.status in ['new', 'done'];
+      allow delete: if false;
+    }
+
+    /**
+     * The per-attendee cap on in-app feedback (T481 round 2): at least 30 s
+     * between two, at most 20 in a day. Since T477 every app sign-in holds
+     * `registered`, so without a cap one script could bury the dashboard's
+     * queue. The numbers are `FEEDBACK_MIN_GAP_MS` and `FEEDBACK_DAILY_MAX`
+     * in `packages/shared/src/feedback.ts`.
+     *
+     * The attendee writes it in the same batch as each `feedback/{id}`, and
+     * the feedback rule refuses a document this write did not name
+     * (`lastId`). The day is a window that starts with the first send and
+     * restarts with the first send after it has run 24 hours. The owner may
+     * read it, so the app can say why a send was refused.
+     */
+    match /feedbackLimits/{uid} {
+      function limitShape(d) {
+        return d.keys().hasOnly(['lastAt', 'windowStart', 'count', 'lastId'])
+          && d.keys().hasAll(['lastAt', 'windowStart', 'count', 'lastId'])
+          && d.lastAt == request.time
+          && d.count is int
+          && d.lastId is string && d.lastId.matches('[A-Za-z0-9]{20}');
+      }
+
+      function newDay(d) {
+        return d.windowStart == request.time && d.count == 1;
+      }
+
+      allow get: if isRegistered() && request.auth.uid == uid;
+      allow create: if isRegistered()
+        && !isDemo()
+        && request.auth.uid == uid
+        && limitShape(request.resource.data)
+        && newDay(request.resource.data);
+      allow update: if isRegistered()
+        && !isDemo()
+        && request.auth.uid == uid
+        && limitShape(request.resource.data)
+        && request.time > resource.data.lastAt + duration.value(30, 's')
+        && ((request.time >= resource.data.windowStart + duration.value(1, 'd')
+              && newDay(request.resource.data))
+            || (request.resource.data.windowStart == resource.data.windowStart
+              && request.resource.data.count == resource.data.count + 1
+              && request.resource.data.count <= 20));
+      allow list, delete: if false;
+    }
+
     match /communityPosts/{postId} {
       /**
        * A hidden post is not readable, on a `get` OR on a query (T459).
