@@ -78,8 +78,6 @@ export const POPULAR_REASON = 'Popular with attendees';
 /** How many interests to name in a reason before stopping. */
 const NAMED_INTERESTS = 3;
 
-/** Below this many real candidates the sample attendees top the pool up. */
-export const MIN_REAL_CANDIDATES = 8;
 
 /** Title words too general to mean two people do similar work. */
 const STOP_WORDS = new Set([
@@ -119,9 +117,10 @@ function titleWords(title: string | undefined): Set<string> {
 }
 
 /**
- * The candidate pool: real directory rows, topped up with the sample
- * attendees when there are too few real ones and the directory switch allows
- * samples at all.
+ * The candidate pool: the real directory rows, or the sample attendees when
+ * there is not one real person to suggest and the directory switch allows
+ * samples at all. Never a mix: a sample person next to a real one reads as a
+ * real attendee you cannot message (T490).
  *
  * `realIsFixture` is true when `useDirectory` already fell back to the sample,
  * in which case the rows are the sample and nothing is added twice.
@@ -132,12 +131,10 @@ export function candidatePool(
   mode: 'auto' | 'real' | 'fixture',
   fixtures: Candidate[],
   exclude: (uid: string) => boolean,
-  minReal = MIN_REAL_CANDIDATES,
 ): Candidate[] {
   const base = (rows ?? []).filter((p) => !exclude(p.uid));
-  if (realIsFixture || mode === 'real' || base.length >= minReal) return base;
-  const have = new Set(base.map((p) => p.uid));
-  return [...base, ...fixtures.filter((p) => !have.has(p.uid) && !exclude(p.uid))];
+  if (realIsFixture || mode === 'real' || base.length > 0) return base;
+  return fixtures.filter((p) => !exclude(p.uid));
 }
 
 /** Interests shared, in the candidate's own spelling and order. */

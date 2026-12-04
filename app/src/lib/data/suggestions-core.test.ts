@@ -142,28 +142,33 @@ describe('candidatePool', () => {
   const fixtures = [person('demo-u-1', 'Sample', ['RAG']), person('demo-u-2', 'Other', ['KG'])];
   const none = () => false;
 
-  it('tops up a thin real directory with the sample', () => {
-    expect(candidatePool(real, false, 'auto', fixtures, none).map((p) => p.uid)).toEqual([
-      'r1',
+  it('never mixes the sample in when one real person exists', () => {
+    expect(candidatePool(real, false, 'auto', fixtures, none)).toEqual(real);
+  });
+
+  it('uses the sample when there is no real person to suggest', () => {
+    expect(candidatePool([], false, 'auto', fixtures, none).map((p) => p.uid)).toEqual([
       'demo-u-1',
       'demo-u-2',
     ]);
   });
 
-  it('never tops up in real mode', () => {
-    expect(candidatePool(real, false, 'real', fixtures, none)).toEqual(real);
+  it('counts a directory holding only yourself as empty', () => {
+    const me = [person('me', 'Me', [])];
+    const out = candidatePool(me, false, 'auto', fixtures, (uid) => uid === 'me');
+    expect(out.map((p) => p.uid)).toEqual(['demo-u-1', 'demo-u-2']);
   });
 
-  it('does not top up once there are enough real people', () => {
-    expect(candidatePool(real, false, 'auto', fixtures, none, 1)).toEqual(real);
+  it('never uses the sample in real mode', () => {
+    expect(candidatePool([], false, 'real', fixtures, none)).toEqual([]);
   });
 
   it('does not add the sample twice when the directory already is the sample', () => {
     expect(candidatePool(fixtures, true, 'auto', fixtures, none)).toEqual(fixtures);
   });
 
-  it('counts only people who are not excluded', () => {
-    const out = candidatePool(real, false, 'auto', fixtures, (uid) => uid === 'demo-u-2');
-    expect(out.map((p) => p.uid)).toEqual(['r1', 'demo-u-1']);
+  it('leaves out excluded sample people', () => {
+    const out = candidatePool([], false, 'auto', fixtures, (uid) => uid === 'demo-u-2');
+    expect(out.map((p) => p.uid)).toEqual(['demo-u-1']);
   });
 });
