@@ -91,18 +91,32 @@ import { googleMode, signInWithGoogle, signInWithGoogleStandIn } from '@/lib/aut
  * phone, which is the demo-panel mistake in a smaller box.
  */
 /**
- * The shared Expo Go preview (`scripts/expo-go-share.sh`) signs straight in to
- * the read-only demo login, so somebody who scans the QR lands on Home. The two
- * values are compiled in only by that script; every other build leaves them
- * empty and this screen behaves exactly as described above. The account is
- * read-only by claim and rules (T224/T227), and its password is already printed
- * on the handout that carries the QR, so the bundle discloses nothing new.
+ * Click-through login for preview builds (T489, the owner's TestFlight ask):
+ * the email box, "Email me a code" and "Sign in with a password" stay on the
+ * screen but are greyed out and disabled, and one "Enter the app" button signs
+ * in to the read-only demo login. Nothing signs in by itself, so Sign out lands
+ * back here and stays here.
+ *
+ * The two values are compiled in only by the preview and share scripts (and a
+ * TestFlight preview build's shell); every other build leaves them empty and
+ * this screen behaves exactly as described above. They must never go in
+ * `app/.env*`, `eas.json` or EAS environment variables (AGENTS.md). The account
+ * is read-only by claim and rules (T224/T227), so it cannot send messages,
+ * feedback or survey answers, and its password is already printed on the
+ * handout for the shared preview, so the bundle discloses nothing new.
  */
 const PREVIEW_DEMO_EMAIL = process.env.EXPO_PUBLIC_PREVIEW_DEMO_EMAIL ?? '';
 const PREVIEW_DEMO_PASSWORD = process.env.EXPO_PUBLIC_PREVIEW_DEMO_PASSWORD ?? '';
 const PREVIEW_DEMO = PREVIEW_DEMO_EMAIL !== '' && PREVIEW_DEMO_PASSWORD !== '';
-/** Once per launch, so signing out of the preview stays signed out. */
-let previewAutoTried = false;
+/** Props that grey out a text field and take it out of focus and the keyboard. */
+const LOCKED_FIELD = PREVIEW_DEMO
+  ? ({
+      editable: false,
+      focusable: false,
+      accessibilityState: { disabled: true },
+      style: { opacity: 0.45 },
+    } as const)
+  : null;
 
 /** The KGC lockup's drawn width; the artwork is 400 by 207. */
 const LOGO_WIDTH = 168;
@@ -166,13 +180,6 @@ export default function LoginScreen() {
     return () => sub.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [step, busy]);
-
-  useEffect(() => {
-    if (!PREVIEW_DEMO || loading || user || previewAutoTried) return;
-    previewAutoTried = true;
-    void signInPreviewDemo();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, user]);
 
   async function signInPreviewDemo() {
     setError(null);
@@ -424,7 +431,7 @@ export default function LoginScreen() {
 
       <View style={{ paddingHorizontal: 28, paddingTop: 28, gap: 12 }}>
         {PREVIEW_DEMO ? (
-          <Button label="View the demo" large busy={busy} onPress={signInPreviewDemo} />
+          <Button label="Enter the app" large busy={busy} onPress={signInPreviewDemo} />
         ) : null}
 
         {step === 'code' ? (
@@ -547,15 +554,27 @@ export default function LoginScreen() {
               accessibilityLabel="Email address"
               returnKeyType="next"
             />
+            {/*
+              Its own key and an explicit keyboardType: on Android, Fabric
+              recycled the email field's native view for this one and the
+              email keyboard type outlived secureTextEntry, so the password
+              showed in plain text and Gboard offered it as a suggestion
+              (T490). Every secure field in the app gets the same treatment.
+            */}
             <TextInput
+              key="login-password"
               value={password}
               onChangeText={setPassword}
               style={field}
               secureTextEntry
+              keyboardType="default"
               placeholder="Password"
               placeholderTextColor={colors.textTertiary}
               autoCapitalize="none"
+              autoCorrect={false}
+              autoComplete="current-password"
               textContentType="password"
+              importantForAutofill="yes"
               accessibilityLabel="Password"
               onSubmitEditing={submit}
               returnKeyType="go"
@@ -585,15 +604,14 @@ export default function LoginScreen() {
           <>
             {google !== 'off' ? (
               <>
-                <GoogleButton busy={googleBusy} disabled={busy} onPress={continueWithGoogle} />
+                <GoogleButton busy={googleBusy} disabled={busy || PREVIEW_DEMO} onPress={continueWithGoogle} />
                 <OrRule />
               </>
             ) : null}
-            {label('Email')}
+            <View style={PREVIEW_DEMO ? { opacity: 0.45 } : undefined}>{label('Email')}</View>
             <TextInput
               value={email}
               onChangeText={setEmail}
-              style={field}
               placeholder="you@company.com"
               placeholderTextColor={colors.textTertiary}
               autoCapitalize="none"
@@ -606,6 +624,8 @@ export default function LoginScreen() {
                 if (emailLooksValid) void sendCode();
               }}
               returnKeyType="send"
+              {...LOCKED_FIELD}
+              style={[field, LOCKED_FIELD?.style]}
             />
             {error ? (
               <Text tone="danger" accessibilityLiveRegion="polite">
@@ -619,14 +639,14 @@ export default function LoginScreen() {
               variant={google === 'off' ? 'primary' : 'secondary'}
               large
               busy={busy}
-              disabled={!emailLooksValid || googleBusy}
+              disabled={!emailLooksValid || googleBusy || PREVIEW_DEMO}
               onPress={() => sendCode()}
               style={{ marginTop: 4 }}
             />
             <Button
               label="Sign in with a password"
               variant="text"
-              disabled={busy}
+              disabled={busy || PREVIEW_DEMO}
               onPress={() => show('password')}
             />
           </>
