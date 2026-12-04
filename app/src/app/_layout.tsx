@@ -4,6 +4,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { joinCodeNeeded } from '@kgc/shared';
 
@@ -164,9 +165,15 @@ function RootNavigator() {
  */
 export default function RootLayout() {
   return (
-    <EventSettingsProvider>
-      <Themed />
-    </EventSettingsProvider>
+    // Gesture handler's root view sits at the very top, as its docs require.
+    // When it sat in the map's layout instead, below the native stack, the map's
+    // pan, pinch and turn mostly did nothing on Android, and every drag flooded
+    // logcat with "didn't get starting ACTION_DOWN" (T495 must fix 3).
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <EventSettingsProvider>
+        <Themed />
+      </EventSettingsProvider>
+    </GestureHandlerRootView>
   );
 }
 

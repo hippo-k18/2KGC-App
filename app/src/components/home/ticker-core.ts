@@ -109,6 +109,25 @@ export function buildTickerItems({
 }
 
 /**
+ * Identity of the item list as drawn. When it changes the moving row is
+ * mounted afresh (`key` in `ticker.tsx`), because the widths it scrolls by
+ * come from `onLayout`, and `onLayout` does not fire again for a View whose
+ * size did not change. Resetting the widths in place left them empty for
+ * good, and the strip froze at the next session boundary (T495 must fix 1).
+ */
+export function tickerKey(items: readonly TickerItem[]): string {
+  return items.map((i) => `${i.kind}:${i.id}:${i.tag}:${i.text}`).join('|');
+}
+
+/** Left inset of the moving row inside the strip; taps are measured from the strip. */
+export const TICKER_ROW_INSET = 12;
+
+/** The item under a tap at `locationX` in the strip, allowing for the row's inset. */
+export function itemUnderTap(locationX: number, scrolled: number, widths: number[]): number {
+  return itemAt(locationX - TICKER_ROW_INSET, scrolled, widths);
+}
+
+/**
  * Which item sits under a tap at `x` (points from the strip's left edge),
  * given how far the loop has scrolled and each item's drawn width. The loop
  * is drawn twice end to end, so the position wraps.

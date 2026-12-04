@@ -1,24 +1,29 @@
-import { useIsFocused } from 'expo-router';
 import { memo, useEffect, useMemo } from 'react';
 import { View, type ViewStyle } from 'react-native';
 import Animated, {
   cancelAnimation,
   Easing,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
-  withRepeat,
   withTiming,
   type SharedValue,
 } from 'react-native-reanimated';
 
 import { DECORATIVE } from '@/components/a11y';
+import { useMotionAllowed } from '@/hooks/use-motion-allowed';
 import { useTheme } from '@/hooks/use-theme';
 
 import { backdropLayout, drift, type BackdropNode } from './backdrop-core';
 
 /** One full drift cycle. Slow enough to read as alive, not as moving. */
 const CYCLE_MS = 14000;
+/**
+ * Cycles drawn each time the screen comes into view, then the graph settles
+ * where it started (a whole cycle ends where it began). It used to loop for
+ * as long as the screen was open, so Home, Agenda and Me redrew every frame
+ * while idle (T495 frame stats): bad for the battery and for UI tests.
+ */
+const CYCLES_PER_VISIT = 1;
 const AMP = 3.5;
 
 /**
@@ -27,7 +32,8 @@ const AMP = 3.5;
  *
  * Each screen passes its own `seed`, so Agenda, People, Community and Me each
  * have their own constellation, the same on every visit. The nodes drift on
- * a slow loop on the UI thread, and only while the screen is focused; under
+ * the UI thread for one slow cycle when the screen comes into view, then rest.
+ * Not while the screen is hidden or the app is in the background; under
  * Reduce Motion they hold still. Decorative and untouchable.
  *
  * About twenty views, each a plain circle or a hairline bar.
@@ -48,19 +54,21 @@ export const GraphBackdrop = memo(function GraphBackdrop({
   style?: ViewStyle;
 }) {
   const colors = useTheme();
-  const reduce = useReducedMotion();
-  const focused = useIsFocused();
+  const motion = useMotionAllowed();
   const layout = useMemo(() => backdropLayout(seed, width, height, count), [seed, width, height, count]);
   const t = useSharedValue(0);
 
   useEffect(() => {
-    if (reduce || !focused) {
+    if (!motion) {
       cancelAnimation(t);
       return;
     }
-    t.value = withRepeat(withTiming(t.value + 1, { duration: CYCLE_MS, easing: Easing.linear }), -1, false);
+    // On to the next whole cycle from wherever it stopped, then rest there.
+    const end = Math.floor(t.value) + CYCLES_PER_VISIT;
+    const ms = Math.max(0, (end - t.value) * CYCLE_MS);
+    t.value = withTiming(end, { duration: ms, easing: Easing.inOut(Easing.sin) });
     return () => cancelAnimation(t);
-  }, [reduce, focused, t]);
+  }, [motion, t]);
 
   return (
     <View

@@ -10,14 +10,15 @@ import Animated, {
   withSequence,
   withTiming,
 } from 'react-native-reanimated';
-import { useRouter, type Href } from 'expo-router';
+import { useIsFocused, useRouter, type Href } from 'expo-router';
 
 import { DECORATIVE } from '@/components/a11y';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius } from '@/constants/theme';
+import { useAppActive } from '@/hooks/use-motion-allowed';
 import { useTheme } from '@/hooks/use-theme';
 
-import { itemAt, loopDuration, type TickerItem } from './ticker-core';
+import { itemUnderTap, loopDuration, TICKER_ROW_INSET, tickerKey, type TickerItem } from './ticker-core';
 
 /** Strip height. The whole strip is the touch target, so it is 44 with its slop. */
 const HEIGHT = 34;
@@ -88,7 +89,9 @@ export function Ticker({ items }: { items: TickerItem[] }) {
       {still ? (
         <StillTicker items={items} onOpen={open} cycle={!reader} />
       ) : (
-        <MovingTicker items={items} onOpen={open} />
+        // Keyed on the items: a changed list is a fresh row whose items all
+        // report their widths again (see `tickerKey`).
+        <MovingTicker key={tickerKey(items)} items={items} onOpen={open} />
       )}
     </View>
   );
@@ -158,12 +161,11 @@ function MovingTicker({
   const measured = widths.length === items.length && widths.every((w) => w > 0);
   const total = measured ? widths.reduce((a, b) => a + b, 0) : 0;
   const held = useRef(false);
-
-  // Measure again when the items change.
-  const key = items.map((i) => `${i.kind}:${i.id}:${i.text}`).join('|');
-  useEffect(() => {
-    setWidths([]);
-  }, [key]);
+  // Home stays mounted under the other tabs: only move while it is on show and
+  // the app is in front, so a hidden strip does not draw every frame.
+  const focused = useIsFocused();
+  const active = useAppActive();
+  const showing = focused && active;
 
   const run = useCallback(
     (from: number) => {
@@ -183,10 +185,13 @@ function MovingTicker({
     [total, tx],
   );
 
+  // Starts once measured, and carries on from where it stopped when Home
+  // comes back into view.
   useEffect(() => {
-    if (!held.current) run(0);
+    if (!showing) return;
+    if (!held.current) run(tx.value);
     return () => cancelAnimation(tx);
-  }, [run, tx]);
+  }, [run, tx, showing]);
 
   const style = useAnimatedStyle(() => ({ transform: [{ translateX: tx.value }] }));
 
@@ -231,16 +236,16 @@ function MovingTicker({
       }}
       onPressOut={() => {
         held.current = false;
-        run(tx.value);
+        if (showing) run(tx.value);
       }}
       onPress={(e) => {
-        const i = itemAt(e.nativeEvent.locationX, -tx.value, widths);
+        const i = itemUnderTap(e.nativeEvent.locationX, -tx.value, widths);
         onOpen(items[i]);
       }}
       accessibilityRole="button"
       accessibilityLabel={`Latest: ${items.map((i) => `${i.tag}, ${i.text}`).join('. ')}`}
       accessibilityHint="Opens the item under your finger">
-      <Animated.View style={[{ flexDirection: 'row', paddingLeft: 12 }, style]}>
+      <Animated.View style={[{ flexDirection: 'row', paddingLeft: TICKER_ROW_INSET }, style]}>
         {row(0)}
         {measured ? row(1) : null}
       </Animated.View>

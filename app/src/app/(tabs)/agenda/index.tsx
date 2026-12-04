@@ -26,7 +26,7 @@ import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { planHideUnadded, hiddenSummary, type RowPlan } from '@/lib/data/agenda-view-core';
+import { foldFrame, planHideUnadded, hiddenSummary, type RowPlan } from '@/lib/data/agenda-view-core';
 import { useCommunityPosts } from '@/lib/data/community';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import {
@@ -599,7 +599,8 @@ function MineSwitch({
 /**
  * Folds its child to nothing and back on a short spring: height, opacity and
  * a slight scale. The natural height is measured from the child, so rows of
- * any size fold. Reduce Motion: it hides and shows without moving.
+ * any size fold. Reduce Motion: it hides and shows without moving. A row that
+ * mounted folded has no height yet; it opens at the spring's midpoint.
  */
 function Fold({ hidden, children }: { hidden: boolean; children: ReactNode }) {
   const reduce = useReducedMotion();
@@ -611,15 +612,8 @@ function Fold({ hidden, children }: { hidden: boolean; children: ReactNode }) {
     progress.value = reduce ? to : withSpring(to, FOLD_SPRING);
   }, [hidden, reduce, progress]);
 
-  const style = useAnimatedStyle(() => {
-    const p = progress.value;
-    if (natural.value === 0) return p < 0.5 ? { height: 0, opacity: 0 } : {};
-    return {
-      height: natural.value * Math.min(1, Math.max(0, p)),
-      opacity: interpolate(p, [0, 0.6], [0, 1], 'clamp'),
-      transform: [{ scale: interpolate(p, [0, 1], [0.97, 1]) }],
-    };
-  });
+  // Every key on every frame; see `foldFrame` for why.
+  const style = useAnimatedStyle(() => foldFrame(progress.value, natural.value));
 
   return (
     <Animated.View

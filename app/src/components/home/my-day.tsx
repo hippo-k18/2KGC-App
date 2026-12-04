@@ -14,6 +14,7 @@ import { DECORATIVE } from '@/components/a11y';
 import { Text } from '@/components/text';
 import { buildMyDay, formatSpan, type DayItem } from '@/components/home/home-core';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { useMotionAllowed } from '@/hooks/use-motion-allowed';
 import { useTheme } from '@/hooks/use-theme';
 import { formatDuration, formatTime, type Session } from '@/lib/data/sessions';
 
@@ -245,16 +246,21 @@ function Progress({ value }: { value: number }) {
 /** The accent dot that marks now. It breathes, unless motion is reduced. */
 export function NowDot({ color }: { color?: string }) {
   const colors = useTheme();
-  const reduce = useReducedMotion();
+  // Breathes only while Home is on show and the app is in front.
+  const motion = useMotionAllowed();
   const halo = useSharedValue(0);
   useEffect(() => {
-    if (reduce) return;
+    if (!motion) {
+      cancelAnimation(halo);
+      halo.value = 0;
+      return;
+    }
     halo.value = withRepeat(
       withSequence(withTiming(1, { duration: 1100 }), withTiming(0, { duration: 0 })),
       -1,
     );
     return () => cancelAnimation(halo);
-  }, [reduce, halo]);
+  }, [motion, halo]);
   const haloStyle = useAnimatedStyle(() => ({
     opacity: 0.45 * (1 - halo.value),
     transform: [{ scale: 1 + halo.value * 1.4 }],
@@ -262,14 +268,14 @@ export function NowDot({ color }: { color?: string }) {
   const fill = color ?? colors.accent;
   return (
     <View style={{ width: DOT, height: DOT }} {...DECORATIVE}>
-      {reduce ? null : (
+      {motion ? (
         <Animated.View
           style={[
             { position: 'absolute', width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: fill },
             haloStyle,
           ]}
         />
-      )}
+      ) : null}
       <View style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: fill }} />
     </View>
   );

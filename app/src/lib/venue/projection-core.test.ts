@@ -11,6 +11,7 @@ import {
   faceSize,
   faceTransform,
   frameBounds,
+  frameClearOf,
   hitTest,
   keepAnchor,
   paintOrder,
@@ -345,5 +346,29 @@ describe('shade', () => {
     expect(shade('#fff', 0)).toBe('#ffffff');
     expect(shade('#20406080', 0.5)).toBe('#10203080');
     expect(shade('rgb(1,2,3)', 0.5)).toBe('rgb(1,2,3)');
+  });
+});
+
+describe('frameClearOf (map opening view)', () => {
+  // A wide floor on a portrait phone, buttons 56 wide down to y=230.
+  const floor = { x: 0, y: 0, w: 400, h: 200 };
+  const controls = { left: 320, bottom: 230 };
+
+  it('puts a wide floor under the buttons, full width, with no band above', () => {
+    const f = frameClearOf(floor, 375, 560, controls, 8);
+    expect(f.scale).toBeCloseTo(375 / 416);
+    const top = f.y;
+    const bottom = f.y + floor.h * f.scale;
+    expect(top).toBeGreaterThanOrEqual(controls.bottom);
+    expect(bottom).toBeLessThanOrEqual(560);
+    // Centred in the space below the buttons.
+    expect(top - controls.bottom).toBeCloseTo(560 - bottom);
+  });
+
+  it('puts a tall floor left of the buttons when that fits it bigger', () => {
+    const tall = { x: 0, y: 0, w: 100, h: 400 };
+    const f = frameClearOf(tall, 375, 560, controls, 8);
+    expect(f.x + tall.w * f.scale).toBeLessThanOrEqual(controls.left);
+    expect(f.scale).toBeCloseTo(560 / 416);
   });
 });

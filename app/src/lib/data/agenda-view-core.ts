@@ -60,3 +60,34 @@ export function hiddenSummary(shown: number, total: number, on: boolean): string
   if (total === 0) return null;
   return `${shown} of ${total} ${total === 1 ? 'session' : 'sessions'}`;
 }
+
+/** Fold limit for a row that is fully open: large enough never to clip a row. */
+export const FOLD_OPEN = 100000;
+
+/**
+ * One frame of the agenda's fold (`Fold` in the Agenda tab), from the spring's
+ * progress `p` (0 folded, 1 open) and the row's measured height (0 while not
+ * measured yet). Every key is always set, because Reanimated keeps the last
+ * value of a key the style stops returning: the old version returned `{}` for
+ * an unmeasured open row, so a row that had mounted folded kept `height: 0`
+ * for good, and "Only my sessions" off never brought it back (T495 must fix 2).
+ * It limits `maxHeight`, not `height`, and lifts the limit once fully open, so
+ * a row that grows later is never clipped.
+ */
+export function foldFrame(
+  p: number,
+  natural: number,
+): { maxHeight: number; opacity: number; transform: { scale: number }[] } {
+  'worklet';
+  const c = Math.min(1, Math.max(0, p));
+  if (natural <= 0) {
+    // Not measured (it mounted folded): snap at the midpoint, fade the rest.
+    const open = c >= 0.5;
+    return { maxHeight: open ? FOLD_OPEN : 0, opacity: open ? (c - 0.5) * 2 : 0, transform: [{ scale: 1 }] };
+  }
+  return {
+    maxHeight: c >= 1 ? FOLD_OPEN : natural * c,
+    opacity: Math.min(1, c / 0.6),
+    transform: [{ scale: 0.97 + 0.03 * c }],
+  };
+}

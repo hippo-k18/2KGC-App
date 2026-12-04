@@ -469,6 +469,27 @@ export function frameBounds(
 }
 
 /**
+ * The whole floor, framed clear of the map's button column (`controls`, its
+ * right and bottom edges in view points; the column sits in the top right).
+ * Two spaces are tried: the full width under the column, and the full height
+ * left of it. The bigger fit wins. On a portrait phone the wide venue goes
+ * under the buttons, so there is no empty band above it and Main entrance is
+ * not under the buttons (T495 cosmetic finding).
+ */
+export function frameClearOf(
+  b: Rect,
+  viewW: number,
+  viewH: number,
+  controls: { left: number; bottom: number },
+  pad: number,
+): Framing {
+  const below = frameBounds(b, viewW, Math.max(1, viewH - controls.bottom), pad, 0, Infinity);
+  const beside = frameBounds(b, Math.max(1, controls.left), viewH, pad, 0, Infinity);
+  if (below.scale >= beside.scale) return { ...below, y: below.y + controls.bottom };
+  return beside;
+}
+
+/**
  * The offset that keeps the plan point under screen point (fx, fy) in place
  * when the camera changes from `from` to `to` (a two-finger turn).
  */

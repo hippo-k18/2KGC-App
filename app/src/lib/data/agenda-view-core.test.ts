@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { hiddenSummary, planHideUnadded } from './agenda-view-core';
+import { FOLD_OPEN, foldFrame, hiddenSummary, planHideUnadded } from './agenda-view-core';
 
 const slots = [
   { title: '9:00 AM', data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }] },
@@ -52,5 +52,35 @@ describe('hiddenSummary', () => {
     expect(hiddenSummary(1, 1, true)).toBe('1 of 1 session');
     expect(hiddenSummary(2, 14, false)).toBeNull();
     expect(hiddenSummary(0, 0, true)).toBeNull();
+  });
+});
+
+describe('foldFrame (T495 must fix 2: "Only my sessions" off restores every row)', () => {
+  const KEYS = ['maxHeight', 'opacity', 'transform'];
+
+  it('sets every key on every frame, so no stale value survives', () => {
+    for (const natural of [0, 72]) {
+      for (const p of [-0.1, 0, 0.3, 0.5, 0.9, 1, 1.08]) {
+        expect(Object.keys(foldFrame(p, natural)).sort()).toEqual(KEYS);
+      }
+    }
+  });
+
+  it('opens a row that mounted folded and was never measured', () => {
+    expect(foldFrame(0, 0)).toMatchObject({ maxHeight: 0, opacity: 0 });
+    expect(foldFrame(1, 0)).toMatchObject({ maxHeight: FOLD_OPEN, opacity: 1 });
+  });
+
+  it('folds a measured row smoothly and lifts the limit once open', () => {
+    expect(foldFrame(0, 80).maxHeight).toBe(0);
+    expect(foldFrame(0.5, 80).maxHeight).toBe(40);
+    expect(foldFrame(1, 80)).toMatchObject({ maxHeight: FOLD_OPEN, opacity: 1 });
+    // A spring overshoot stays open, never taller than open.
+    expect(foldFrame(1.1, 80).maxHeight).toBe(FOLD_OPEN);
+  });
+
+  it('Reduce Motion jumps straight between the two ends', () => {
+    expect(foldFrame(1, 0).opacity).toBe(1);
+    expect(foldFrame(0, 50)).toMatchObject({ maxHeight: 0, opacity: 0 });
   });
 });

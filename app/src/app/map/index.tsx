@@ -34,6 +34,7 @@ import {
   DEFAULT_TILT,
   DEFAULT_YAW,
   frameBounds,
+  frameClearOf,
   hitTest,
   keepAnchor,
   orderBucket,
@@ -215,6 +216,8 @@ function MapView({
   // keeps the middle of this strip over the floor, not the middle of the whole
   // view, so a framed route is not pushed down under the panel.
   const visibleH = view.h ? Math.max(120, view.h - panelH) : 0;
+  // Where the button column ends, so the overview frames the floor clear of it.
+  const [controls, setControls] = useState<{ left: number; bottom: number } | null>(null);
 
   const currentCam = useCallback((): Camera => ({ yaw: yaw.value, tilt: tilt.value }), [yaw, tilt]);
 
@@ -246,15 +249,17 @@ function MapView({
     [view.w, visibleH, fit, k, minS, applyFrame, currentCam],
   );
 
-  /** The whole floor, centred in the whole view. */
+  /** The whole floor, as big as it goes clear of the buttons in the top right. */
   const frameWhole = useCallback(
     (cam?: Camera) => {
       if (!view.w) return;
       const b = floorBounds((cam ?? currentCam()).yaw, (cam ?? currentCam()).tilt);
-      const f = frameBounds(b, view.w, view.h, 8, 0, Infinity);
+      const f = controls
+        ? frameClearOf(b, view.w, view.h, controls, 8)
+        : frameBounds(b, view.w, view.h, 8, 0, Infinity);
       applyFrame(f.scale, f.x, f.y, cam);
     },
-    [view.w, view.h, applyFrame, currentCam],
+    [view.w, view.h, controls, applyFrame, currentCam],
   );
 
   /** Frame what matters now: the route, else the selection, else the floor. */
@@ -278,11 +283,12 @@ function MapView({
   const framedOnce = useRef('');
   useEffect(() => {
     if (!view.w) return;
-    if (route || selected || framedOnce.current !== `${view.w}x${view.h}`) frameFocus();
-    framedOnce.current = `${view.w}x${view.h}`;
+    const size = `${view.w}x${view.h}:${controls?.left ?? 0},${controls?.bottom ?? 0}`;
+    if (route || selected || framedOnce.current !== size) frameFocus();
+    framedOnce.current = size;
     // Framing follows the route, the selection and the room left for the map,
     // not every new callback identity.
-  }, [routeKey, selectedId, panelH, view.w, view.h]);
+  }, [routeKey, selectedId, panelH, view.w, view.h, controls]);
 
   // Draw the route in, then walk it. Under Reduce Motion the route is simply
   // there and the walker stands at the start.
@@ -489,7 +495,13 @@ function MapView({
 
         {/* Buttons for everything the gestures do: pinch and two-finger turns
             are not available to everyone. */}
-        <View style={{ position: 'absolute', right: Spacing.md, top: Spacing.md, gap: Spacing.sm }}>
+        <View
+          style={{ position: 'absolute', right: Spacing.md, top: Spacing.md, gap: Spacing.sm }}
+          onLayout={(e) => {
+            const { x, y, height } = e.nativeEvent.layout;
+            const next = { left: Math.round(x - Spacing.sm), bottom: Math.round(y + height + Spacing.sm) };
+            setControls((prev) => (prev && prev.left === next.left && prev.bottom === next.bottom ? prev : next));
+          }}>
           <MapButton icon="plus" label="Zoom in" onPress={() => zoomBy(1.6)} />
           <MapButton label="Zoom out" onPress={() => zoomBy(1 / 1.6)} />
           <MapButton

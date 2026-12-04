@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildTickerItems, clip, itemAt, loopDuration, TICKER_MAX_ITEMS, TICKER_TEXT_MAX } from './ticker-core';
+import {
+  buildTickerItems,
+  clip,
+  itemAt,
+  itemUnderTap,
+  loopDuration,
+  TICKER_MAX_ITEMS,
+  TICKER_ROW_INSET,
+  TICKER_TEXT_MAX,
+  tickerKey,
+  type TickerItem,
+} from './ticker-core';
 
 describe('buildTickerItems', () => {
   const input = {
@@ -94,5 +105,31 @@ describe('next items', () => {
     expect(items[1].text).toBe('11:00 Finding the bottleneck');
     expect(items[1].tag).toBe('Next');
     expect(items[1].href).toEqual({ pathname: '/agenda/[id]', params: { id: 's2' } });
+  });
+});
+
+describe('T495 must fix 1: the ticker after its items change', () => {
+  const item = (id: string, text: string): TickerItem => ({
+    id,
+    kind: 'announcement',
+    tag: 'News',
+    text,
+    href: { pathname: '/community' },
+  });
+
+  it('gets a new key whenever what it draws changes, so the row is re-measured', () => {
+    const a = [item('a1', 'Coffee in the lobby'), item('a2', 'Wifi: KGC')];
+    expect(tickerKey(a)).toBe(tickerKey([...a]));
+    expect(tickerKey([item('a1', 'Coffee in the foyer'), a[1]])).not.toBe(tickerKey(a));
+    expect(tickerKey([a[1], a[0]])).not.toBe(tickerKey(a));
+    expect(tickerKey(a.slice(0, 1))).not.toBe(tickerKey(a));
+  });
+
+  it('finds the tapped item allowing for the row inset', () => {
+    const widths = [100, 100];
+    // Just right of the strip edge is still inside the inset, before item 0 starts.
+    expect(itemUnderTap(TICKER_ROW_INSET + 99, 0, widths)).toBe(0);
+    expect(itemUnderTap(TICKER_ROW_INSET + 101, 0, widths)).toBe(1);
+    expect(itemAt(TICKER_ROW_INSET + 99, 0, widths)).toBe(1);
   });
 });
