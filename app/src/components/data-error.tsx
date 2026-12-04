@@ -64,7 +64,7 @@ interface Copy {
   short: string;
   /** Label for the retry button, when one is offered. */
   retryLabel: string;
-  /** True where signing in again is the reliable fix. */
+  /** Offered for every failure except no connection, where signing out cannot help and signing back in needs the network (T480 round 4: an error screen must never strand a signed-in attendee). */
   offerSignOut: boolean;
 }
 
@@ -111,7 +111,7 @@ function copyFor(error: unknown, subject: string): Copy {
         message: 'Something is wrong on our side. Tell the registration desk.',
         short: 'Something is wrong on our side. Tell the registration desk.',
         retryLabel: 'Try again',
-        offerSignOut: false,
+        offerSignOut: true,
       };
     default:
       return {
@@ -120,7 +120,7 @@ function copyFor(error: unknown, subject: string): Copy {
         message: 'If it keeps happening, tell the registration desk.',
         short: 'If it keeps happening, tell the registration desk.',
         retryLabel: 'Try again',
-        offerSignOut: false,
+        offerSignOut: true,
       };
   }
 }

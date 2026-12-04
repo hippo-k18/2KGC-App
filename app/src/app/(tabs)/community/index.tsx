@@ -17,6 +17,7 @@ import { WORD_FILTER_MESSAGE, findBlockedWord, type Timestamp } from '@kgc/share
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { DataError, DataErrorBanner } from '@/components/data-error';
+import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { EmptyState } from '@/components/empty-state';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { FilterChip } from '@/components/filter-chip';
@@ -201,6 +202,7 @@ export default function CommunityScreen() {
           placeholder: 'Search topics',
         }}>
         <ScrollView
+          keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           accessibilityLabel="Categories"
@@ -643,6 +645,7 @@ function Composer({
         Android does not resize the window for. On iOS a page sheet starts
         below the status bar on its own.
       */}
+      <DismissKeyboard>
       <View
         ref={keyboard.ref}
         style={{
@@ -691,6 +694,7 @@ function Composer({
           </View>
 
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             /*
@@ -741,6 +745,7 @@ function Composer({
           ) : null}
         </KeyboardAvoidingView>
       </View>
+      </DismissKeyboard>
     </Modal>
   );
 }

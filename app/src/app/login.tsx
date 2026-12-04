@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ActivityIndicator,
+  BackHandler,
   Image,
   Keyboard,
   Linking,
@@ -19,6 +20,7 @@ import { useEventSettings } from '@/lib/data/event-settings';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { DECORATIVE } from '@/components/a11y';
 import { Button } from '@/components/button';
+import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
@@ -152,6 +154,18 @@ export default function LoginScreen() {
   // Pro the logo still left the link under the keyboard; on an SE it left the
   // button there.
   const compact = keyboardHeight > 0;
+
+  // Android's Back steps back to the first panel, as the on-screen Back does,
+  // rather than leaving the app from the middle of a sign-in (T480 round 4).
+  useEffect(() => {
+    if (step === 'email' || busy) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      show('email');
+      return true;
+    });
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, busy]);
 
   useEffect(() => {
     if (!PREVIEW_DEMO || loading || user || previewAutoTried) return;
@@ -324,7 +338,44 @@ export default function LoginScreen() {
         {...DECORATIVE}
       />
 
-      <View style={{ paddingHorizontal: 28, paddingTop: compact ? 24 : 96, gap: 20 }}>
+      {/*
+        Back to the first panel from the code, password and test-Google
+        panels, so a mistyped address or a change of mind is one tap away
+        (T480 round 4). Pinned to the top-left like a pushed screen's back.
+      */}
+      {step === 'email' ? null : (
+        <Pressable
+          onPress={() => show('email')}
+          disabled={busy}
+          accessibilityRole="button"
+          accessibilityLabel="Back to sign-in options"
+          hitSlop={Spacing.sm}
+          style={({ pressed }) => ({
+            position: 'absolute',
+            top: insets.top + 4,
+            left: 12,
+            zIndex: 1,
+            minHeight: HIT_TARGET,
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 2,
+            paddingRight: Spacing.sm,
+            opacity: pressed || busy ? 0.4 : 1,
+          })}>
+          {Platform.OS === 'android' ? (
+            <Icon name="arrow.left" size={24} color={colors.tint} />
+          ) : (
+            <>
+              <Icon name="chevron.left" size={22} color={colors.tint} />
+              <Text variant="body" tone="tint">
+                Back
+              </Text>
+            </>
+          )}
+        </Pressable>
+      )}
+
+      <View style={{ paddingHorizontal: 28, paddingTop: compact ? (step === 'email' ? 24 : 24 + HIT_TARGET) : 96, gap: 20 }}>
         {compact ? null : (
           <>
             {/*

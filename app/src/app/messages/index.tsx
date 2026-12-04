@@ -12,6 +12,7 @@ import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
 import { groupEdge } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
+import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { AVATAR_SIZE, HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
@@ -193,7 +194,24 @@ export default function MessagesScreen() {
           // state of one — so it is also the one that hides longest.
           error ? (
             <DataError error={error} subject="your inbox" onRetry={retry} />
-          ) : loading ? null : (
+          ) : loading ? (
+            // Was a blank body under the title until the first answer, which
+            // read as broken on a slow connection (T480 round 4). Rows in the
+            // shape of the inbox instead, and a line if it runs long.
+            <View style={{ paddingHorizontal: Layout.cardGutter }}>
+              <SkeletonScreen label="your conversations" slowNotice="Still loading. Check your connection.">
+                {[0, 1, 2].map((i) => (
+                  <View key={i} style={{ flexDirection: 'row', alignItems: 'center', gap: GUTTER }}>
+                    <SkeletonBlock width={INBOX_AVATAR} height={INBOX_AVATAR} radius={INBOX_AVATAR / 2} />
+                    <View style={{ flex: 1, gap: Spacing.sm }}>
+                      <SkeletonBlock width="45%" height={14} />
+                      <SkeletonBlock width="75%" height={12} />
+                    </View>
+                  </View>
+                ))}
+              </SkeletonScreen>
+            </View>
+          ) : (
             <EmptyState
               icon="envelope"
               title="No messages"

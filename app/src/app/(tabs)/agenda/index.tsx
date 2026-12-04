@@ -152,6 +152,7 @@ export default function AgendaScreen() {
       {tracksError ? <DataErrorBanner error={tracksError} subject="the track list" /> : null}
       {tracks.length ? (
         <ScrollView
+          keyboardShouldPersistTaps="handled"
           horizontal
           showsHorizontalScrollIndicator={false}
           accessibilityLabel="Tracks"
@@ -324,6 +325,7 @@ function DayPicker({
   if (!days.length) return null;
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       horizontal
       showsHorizontalScrollIndicator={false}
       style={{ flexGrow: 0 }}

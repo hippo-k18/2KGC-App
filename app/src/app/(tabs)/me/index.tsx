@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Linking, Pressable, Switch, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, Switch, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
@@ -27,6 +27,7 @@ import { useBlocked } from '@/lib/data/safety';
 import { getDb } from '@/lib/firebase/client';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { setAppearance, useAppearance, type AppearanceChoice } from '@/lib/appearance';
+import { appVersionLabel } from '@/lib/app-version';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -134,6 +135,22 @@ export default function MeScreen() {
     }
   }
 
+  /**
+   * Asked first on a phone: the header button sits where a stray tap lands,
+   * and getting back in means a new emailed code. Alerts do nothing on web,
+   * so there it signs out straight away, as the row always did.
+   */
+  function confirmSignOut() {
+    if (Platform.OS === 'web') {
+      void logout();
+      return;
+    }
+    Alert.alert('Sign out?', user?.email ? `You are signed in as ${user.email}.` : undefined, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void logout() },
+    ]);
+  }
+
   const switchColors = {
     trackColor: { true: colors.accent, false: colors.fill },
     ios_backgroundColor: colors.fill,
@@ -141,7 +158,32 @@ export default function MeScreen() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
-      <TabHeader title="Me" collapse={collapse} />
+      {/*
+        Sign out in the header, where it is found without scrolling (T480
+        round 4: the owner looked for it and did not find it at the foot of
+        the tab). The Account section below keeps its row too.
+      */}
+      <TabHeader
+        title="Me"
+        collapse={collapse}
+        trailing={
+          <Pressable
+            onPress={confirmSignOut}
+            accessibilityRole="button"
+            accessibilityLabel="Sign out"
+            hitSlop={Spacing.sm}
+            style={({ pressed }) => ({
+              minHeight: 40,
+              justifyContent: 'center',
+              paddingHorizontal: Spacing.xs,
+              opacity: pressed ? 0.4 : 1,
+            })}>
+            <Text variant="body" tone="tint" style={{ fontWeight: '600' }}>
+              Sign out
+            </Text>
+          </Pressable>
+        }
+      />
       {/*
         Automatic insets: without them Terms, the last row, sat under the iOS
         tab bar (T456).
@@ -293,7 +335,7 @@ export default function MeScreen() {
         <SectionHeader>Account</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
           <ListRow title="Email" value={user?.email ?? 'Signed in'} first />
-          <ListRow title="Sign out" accent onPress={() => logout()} />
+          <ListRow title="Sign out" accent onPress={confirmSignOut} />
           <ListRow
             title="Delete account"
             destructive
@@ -319,6 +361,15 @@ export default function MeScreen() {
           />
           <ListRow title="Terms" last onPress={() => void Linking.openURL(TERMS_URL)} chevron />
         </View>
+
+        {/* Which build this is, for testers reporting a problem. */}
+        <Text
+          variant="subhead"
+          tone="secondary"
+          selectable
+          style={{ textAlign: 'center', paddingTop: Spacing.lg }}>
+          {appVersionLabel()}
+        </Text>
       </Animated.ScrollView>
     </View>
   );

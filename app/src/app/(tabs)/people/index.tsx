@@ -333,6 +333,7 @@ export default function PeopleScreen() {
         }}>
         {segment === 0 && interests.length ? (
           <ScrollView
+            keyboardShouldPersistTaps="handled"
             horizontal
             showsHorizontalScrollIndicator={false}
             accessibilityLabel="Browse attendees by"
