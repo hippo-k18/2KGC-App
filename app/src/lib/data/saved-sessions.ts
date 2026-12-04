@@ -8,6 +8,11 @@ import { getDb } from '@/lib/firebase/client';
 import { useCollection } from '@/lib/data/use-collection';
 import { joinSession, leaveSession, type SeatChange } from '@/lib/data/session-seats-tx';
 import { runWrite, type WriteResult } from '@/lib/data/write';
+import { isFixtureId } from '@/data/demo/ids';
+import { useLocalSet } from '@/lib/local-set';
+
+/** Saved sample sessions live on the device; their ids never reach Firestore. */
+const LOCAL_SAVED_KEY = 'kgc.saved-sample-sessions';
 
 /** A toggle's result, with a line to show when it did not do what was pressed. */
 export interface ToggleResult extends WriteResult {
@@ -57,7 +62,8 @@ export function useSavedSessions() {
     (id) => id,
   );
 
-  const saved = useMemo(() => new Set(data ?? []), [data]);
+  const local = useLocalSet(LOCAL_SAVED_KEY);
+  const saved = useMemo(() => new Set([...(data ?? []), ...local.values]), [data, local.values]);
 
   /**
    * Pass the session when the caller has it. One with a cap or a ticket list
@@ -68,6 +74,10 @@ export function useSavedSessions() {
   const toggle = useCallback(
     async (sessionId: string, session?: SeatGate): Promise<ToggleResult> => {
       if (!user) return { ok: false, error: new Error('Not signed in'), message: null };
+      if (isFixtureId(sessionId)) {
+        local.toggle(sessionId);
+        return { ok: true, error: null, message: null };
+      }
       if (session && isGated(session)) {
         return saved.has(sessionId)
           ? runSeatChange('leave session', () => leaveSession(getDb(), user.uid, sessionId))
@@ -92,7 +102,7 @@ export function useSavedSessions() {
           ));
       return { ...result, message: null };
     },
-    [user, saved],
+    [user, saved, local],
   );
 
   return { saved, error, retry, toggle, isSaved: (id: string) => saved.has(id) };

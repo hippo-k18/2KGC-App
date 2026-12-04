@@ -7,7 +7,10 @@ import {
   type WithId,
 } from '@kgc/shared';
 
+import { FIXTURE_EXHIBITORS } from '@/data/demo/sponsors';
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useCollection } from '@/lib/data/use-collection';
 import { useDocument } from '@/lib/data/use-document';
 
@@ -60,15 +63,28 @@ export function useExhibitors() {
       return boothA.localeCompare(boothB) || a.name.localeCompare(b.name);
     },
   );
-  return { exhibitors: data, error, loading, status, retry };
+  const chosen = withFallback('exhibitors', data, status, FIXTURE_EXHIBITORS);
+  return {
+    exhibitors: chosen.data,
+    isFixture: chosen.isFixture,
+    error,
+    loading: loading && !chosen.isFixture,
+    status: chosen.isFixture ? ('ready' as const) : status,
+    retry,
+  };
 }
 
 /** One exhibitor's listing, for the detail card. */
 export function useExhibitor(id: string | undefined) {
+  const fixture = isFixtureId(id);
   const { data, error, status, retry } = useDocument<ExhibitorListing>(
-    () => (id ? doc(getDb(), COLLECTIONS.exhibitorListings, id) : null),
+    () => (id && !fixture ? doc(getDb(), COLLECTIONS.exhibitorListings, id) : null),
     [id],
     (docId, d) => ({ id: docId, ...d }) as ExhibitorListing,
   );
-  return { exhibitor: data, error, status, retry };
+  if (fixture) {
+    const sample = FIXTURE_EXHIBITORS.find((e) => e.id === id) ?? null;
+    return { exhibitor: sample, error: null, status: 'ready' as const, retry, isFixture: true };
+  }
+  return { exhibitor: data, error, status, retry, isFixture: false };
 }

@@ -12,7 +12,12 @@ import {
   groupSponsorsByTier,
 } from '@kgc/shared';
 
+import { FIXTURE_SPEAKERS } from '@/data/demo/agenda';
+import { FIXTURE_ATTENDEES } from '@/data/demo/attendees';
+import { FIXTURE_SPONSORS } from '@/data/demo/sponsors';
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useCollection } from '@/lib/data/use-collection';
@@ -42,13 +47,29 @@ export type Sponsor = WithId<SponsorDoc>;
  * reaches the device, which is a stronger guarantee than any client-side filter.
  */
 export function useDirectory() {
-  const { data, error, loading, retry } = useCollection<DirectoryEntry>(
+  const { data, error, loading, status, retry } = useCollection<DirectoryEntry>(
     () => query(collection(getDb(), COLLECTIONS.directory), where('eventId', '==', EVENT_ID)),
     [],
     (id, d) => ({ id, ...d }) as DirectoryEntry,
     (a, b) => a.name.localeCompare(b.name),
   );
-  return { people: data, error, loading, retry };
+  const chosen = useMemo(
+    () =>
+      withFallback(
+        'directory',
+        data,
+        status,
+        [...FIXTURE_ATTENDEES].sort((a, b) => a.name.localeCompare(b.name)),
+      ),
+    [data, status],
+  );
+  return {
+    people: chosen.data,
+    isFixture: chosen.isFixture,
+    error,
+    loading: loading && !chosen.isFixture,
+    retry,
+  };
 }
 
 /**
@@ -89,7 +110,7 @@ export function useInterests(people: DirectoryEntry[] | null): string[] {
 }
 
 export function useSpeakers() {
-  const { data, error, loading, retry } = useCollection<Speaker>(
+  const { data, error, loading, status, retry } = useCollection<Speaker>(
     /*
      * `unlisted == false` is required by the rules (T252): a speaker accepted
      * through the call for papers and not announced yet is not readable here
@@ -105,8 +126,23 @@ export function useSpeakers() {
     (id, d) => ({ id, ...d }) as Speaker,
     (a, b) => a.name.localeCompare(b.name),
   );
-  const speakers = data;
-  return { speakers, error, loading, retry };
+  const chosen = useMemo(
+    () =>
+      withFallback(
+        'speakers',
+        data,
+        status,
+        [...FIXTURE_SPEAKERS].sort((a, b) => a.name.localeCompare(b.name)),
+      ),
+    [data, status],
+  );
+  return {
+    speakers: chosen.data,
+    isFixture: chosen.isFixture,
+    error,
+    loading: loading && !chosen.isFixture,
+    retry,
+  };
 }
 
 /**
@@ -120,14 +156,27 @@ export function useSpeakers() {
  */
 export function useSponsors() {
   const { tiers } = useEventSettings();
-  const { data, error, loading, retry } = useCollection<Sponsor>(
+  const { data: real, error, loading, status, retry } = useCollection<Sponsor>(
     () => query(collection(getDb(), COLLECTIONS.sponsors), where('eventId', '==', EVENT_ID)),
     [],
     (id, d) => ({ id, ...d }) as Sponsor,
   );
+  const chosen = useMemo(
+    () => withFallback('sponsors', real, status, FIXTURE_SPONSORS),
+    [real, status],
+  );
+  const data = chosen.data;
   const groups = useMemo(() => groupSponsorsByTier(tiers, data ?? []), [tiers, data]);
   const sponsors = useMemo(() => (data ? groups.flatMap((g) => g.sponsors) : data), [data, groups]);
-  return { sponsors, groups, tiers, error, loading, retry };
+  return {
+    sponsors,
+    groups,
+    tiers,
+    isFixture: chosen.isFixture,
+    error,
+    loading: loading && !chosen.isFixture,
+    retry,
+  };
 }
 
 /**
@@ -188,4 +237,15 @@ export function initials(name: string): string {
     .slice(0, 2)
     .map((w) => w[0]?.toUpperCase() ?? '')
     .join('');
+}
+
+/** A sample sponsor, speaker or attendee by id, for the detail screens. */
+export function fixtureSponsor(id: string | undefined): Sponsor | null {
+  return isFixtureId(id) ? (FIXTURE_SPONSORS.find((s) => s.id === id) ?? null) : null;
+}
+export function fixtureSpeaker(id: string | undefined): Speaker | null {
+  return isFixtureId(id) ? (FIXTURE_SPEAKERS.find((s) => s.id === id) ?? null) : null;
+}
+export function fixtureAttendee(uid: string | undefined): DirectoryEntry | null {
+  return isFixtureId(uid) ? (FIXTURE_ATTENDEES.find((p) => p.id === uid) ?? null) : null;
 }

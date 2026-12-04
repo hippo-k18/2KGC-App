@@ -3,7 +3,10 @@ import { collection, query, where } from 'firebase/firestore';
 
 import { COLLECTIONS, EVENT_ID, type SessionDoc, type WithId } from '@kgc/shared';
 
+import { FIXTURE_SESSIONS } from '@/data/demo/agenda';
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useCollection } from '@/lib/data/use-collection';
 
 export type Session = WithId<SessionDoc>;
@@ -43,7 +46,7 @@ export type Session = WithId<SessionDoc>;
  * written — which is all of them.
  */
 export function useSessions() {
-  const { data, error, loading, retry } = useCollection<Session>(
+  const { data, error, loading, status, retry } = useCollection<Session>(
     () =>
       query(
         collection(getDb(), COLLECTIONS.sessions),
@@ -62,12 +65,16 @@ export function useSessions() {
   // `null` is preserved rather than collapsed to `[]`: every screen reading this
   // hook tells "nothing loaded" apart from "nothing to show", and filtering must
   // not turn the first into the second.
-  const sessions = useMemo(
-    () => (data ? data.filter((s) => !s.deletedAt) : null),
-    [data],
-  );
+  //
+  // The sample programme stands in only once the server has said there are no
+  // published sessions at all (`fixture-fallback-core.ts`).
+  const { sessions, isFixture } = useMemo(() => {
+    const live = data ? data.filter((s) => !s.deletedAt) : null;
+    const chosen = withFallback('sessions', live, status, FIXTURE_SESSIONS);
+    return { sessions: chosen.data, isFixture: chosen.isFixture };
+  }, [data, status]);
 
-  return { sessions, error, loading, retry };
+  return { sessions, isFixture, error, loading: loading && !isFixture, retry };
 }
 
 /** Distinct days present in the agenda, in order. */
@@ -230,4 +237,9 @@ export function formatTime(local: string): string {
   const suffix = h < 12 ? 'AM' : 'PM';
   const hour = h % 12 === 0 ? 12 : h % 12;
   return `${hour}:${String(min).padStart(2, '0')} ${suffix}`;
+}
+
+/** A sample session by id, for the detail screen. `null` for real ids. */
+export function fixtureSession(id: string | undefined): Session | null {
+  return isFixtureId(id) ? (FIXTURE_SESSIONS.find((s) => s.id === id) ?? null) : null;
 }

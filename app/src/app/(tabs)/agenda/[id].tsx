@@ -38,7 +38,8 @@ import { SITE_ORIGIN } from '@/config/event';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { kindLabel, linkHost, openable, useDocuments } from '@/lib/data/documents';
-import { formatDayLong, formatTimeRange } from '@/lib/data/sessions';
+import { fixtureSession, formatDayLong, formatTimeRange } from '@/lib/data/sessions';
+import { fixtureSpeaker } from '@/lib/data/directory';
 import { sessionShareContent } from '@/lib/data/session-share';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
@@ -321,6 +322,13 @@ export default function SessionDetailScreen() {
     // session pushes another, so a `missing` left over from the previous id
     // reported the new session as withdrawn before its first snapshot arrived.
     setMissing(false);
+    // A sample session (the real programme is empty) comes from the bundle,
+    // never from Firestore. See `fixture-fallback-core.ts`.
+    const sample = fixtureSession(id);
+    if (sample) {
+      setSession(sample);
+      return;
+    }
     return onSnapshot(
       doc(getDb(), COLLECTIONS.sessions, id),
       (snap) => {
@@ -360,6 +368,11 @@ export default function SessionDetailScreen() {
   useEffect(() => {
     if (!speakerIds?.length) {
       setSpeakers([]);
+      return;
+    }
+    const samples = speakerIds.map(fixtureSpeaker).filter((s): s is Speaker => s !== null);
+    if (samples.length) {
+      setSpeakers(samples);
       return;
     }
     // Fetched one by one rather than with a `documentId() in [...]` query.

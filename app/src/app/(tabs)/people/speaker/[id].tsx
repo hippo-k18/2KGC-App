@@ -15,6 +15,7 @@ import { Text } from '@/components/text';
 import { Layout, Radius, Spacing } from '@/constants/theme';
 import { useDocument } from '@/lib/data/use-document';
 import { useSessions } from '@/lib/data/sessions';
+import { fixtureSpeaker } from '@/lib/data/directory';
 import { getDb } from '@/lib/firebase/client';
 
 type Entry = WithId<SpeakerDoc>;
@@ -40,16 +41,17 @@ export default function SpeakerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
 
-  const {
-    data: speaker,
-    status,
-    error,
-    retry,
-  } = useDocument<Entry>(
-    () => (id ? doc(getDb(), COLLECTIONS.speakers, id) : null),
+  // A sample speaker comes from the bundle and never touches Firestore.
+  const sample = fixtureSpeaker(id);
+  const read = useDocument<Entry>(
+    () => (id && !sample ? doc(getDb(), COLLECTIONS.speakers, id) : null),
     [id],
     (docId, d) => ({ id: docId, ...d }) as Entry,
   );
+  const speaker = sample ?? read.data;
+  const status = sample ? 'ready' : read.status;
+  const error = sample ? null : read.error;
+  const retry = read.retry;
 
   // The whole agenda is already loaded and cached for the Agenda tab, so
   // filtering it here costs nothing. Reading `sessionIds` one document at a time

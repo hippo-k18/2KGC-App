@@ -18,7 +18,7 @@ import { BUTTON_HEIGHT, HAIRLINE, Layout, Radius, Spacing } from '@/constants/th
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
-import { useSavedContacts } from '@/lib/data/directory';
+import { fixtureAttendee, useSavedContacts } from '@/lib/data/directory';
 import { useBlocked } from '@/lib/data/safety';
 import { useDocument } from '@/lib/data/use-document';
 import { getDb } from '@/lib/firebase/client';
@@ -56,16 +56,17 @@ export default function PersonScreen() {
   // permanently blank body. "Profile not available: this attendee is not listed
   // in the directory" is the *correct* answer for a genuine opt-out and a false
   // one for a denial, and the two were indistinguishable.
-  const {
-    data: person,
-    status,
-    error,
-    retry,
-  } = useDocument<Entry>(
-    () => (uid ? doc(getDb(), COLLECTIONS.directory, uid) : null),
+  // A sample attendee comes from the bundle and never touches Firestore.
+  const sample = fixtureAttendee(uid);
+  const read = useDocument<Entry>(
+    () => (uid && !sample ? doc(getDb(), COLLECTIONS.directory, uid) : null),
     [uid],
     (id, d) => ({ id, ...d }) as Entry,
   );
+  const person = sample ?? read.data;
+  const status = sample ? 'ready' : read.status;
+  const error = sample ? null : read.error;
+  const retry = read.retry;
   // Settled and absent — an opt-out, which is a real answer and not an error.
   const missing = status === 'ready' && !person;
 
@@ -81,7 +82,7 @@ export default function PersonScreen() {
       backTitle="People"
       backHref="/people"
       headerRight={() =>
-        uid ? (
+        uid && !sample ? (
           <SafetyMenu
             target={{ type: 'user', uid }}
             authorId={uid}
@@ -145,10 +146,12 @@ export default function PersonScreen() {
   }
 
   const isMe = person.uid === user?.uid;
-  const canMessage = !isMe && Boolean(user) && messagingEnabled && !isBlocked;
+  // Sample people cannot be messaged or bookmarked: either would write an
+  // invented uid to Firestore.
+  const canMessage = !sample && !isMe && Boolean(user) && messagingEnabled && !isBlocked;
   // The bookmark moved here from the star on each People row: the redesign's
   // rows carry a chevron and nothing else. Bookmarking yourself means nothing.
-  const canBookmark = !isMe && Boolean(user);
+  const canBookmark = !sample && !isMe && Boolean(user);
   const bookmarked = isSaved(person.uid);
 
   return (
