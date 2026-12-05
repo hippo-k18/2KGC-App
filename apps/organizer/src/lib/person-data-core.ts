@@ -396,6 +396,18 @@ export const PLACES: readonly PersonPlace[] = [
     erase: { do: 'delete' },
   },
   {
+    // T498: reactions on replies live one level deeper.
+    key: 'communityReplyReactions',
+    label: 'Reactions they left on replies',
+    where: {
+      at: 'each',
+      parents: [C.communityPosts, S.replies],
+      collection: S.reactions,
+      match: { field: 'uid', key: 'uid' },
+    },
+    erase: { do: 'delete' },
+  },
+  {
     key: 'sessionQuestions',
     label: 'Questions they asked in sessions',
     where: {
