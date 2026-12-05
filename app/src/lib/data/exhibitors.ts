@@ -10,6 +10,7 @@ import {
 import { FIXTURE_EXHIBITORS } from '@/data/demo/sponsors';
 import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { useSourceModes } from '@/lib/data/app-content';
 import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useCollection } from '@/lib/data/use-collection';
 import { useDocument } from '@/lib/data/use-document';
@@ -48,6 +49,7 @@ export type ExhibitorListing = WithId<ExhibitorListingDoc>;
  * an order id, a ticket type and a `held`-but-unpaid state.
  */
 export function useExhibitors() {
+  const modes = useSourceModes();
   const { data, error, loading, status, retry } = useCollection<ExhibitorListing>(
     () =>
       query(
@@ -63,7 +65,7 @@ export function useExhibitors() {
       return boothA.localeCompare(boothB) || a.name.localeCompare(b.name);
     },
   );
-  const chosen = withFallback('exhibitors', data, status, FIXTURE_EXHIBITORS);
+  const chosen = withFallback('exhibitors', data, status, FIXTURE_EXHIBITORS, modes);
   return {
     exhibitors: chosen.data,
     isFixture: chosen.isFixture,

@@ -5,11 +5,11 @@ import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HIT_TARGET } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
+import { useVenueMapAvailable } from '@/lib/data/app-content';
 import { placeIdForRoom } from '@/lib/venue/route-core';
 
 /** The venue map can be opened at all: off when the venue section is real-only. */
-export const VENUE_MAP_AVAILABLE = DATA_SOURCE.venue !== 'real';
+export { useVenueMapAvailable };
 
 /**
  * "Find room on map" under a session's room line. Sample sessions always
@@ -18,7 +18,8 @@ export const VENUE_MAP_AVAILABLE = DATA_SOURCE.venue !== 'real';
  */
 export function FindRoomLink({ roomId, roomName }: { roomId?: string; roomName?: string }) {
   const colors = useTheme();
-  const placeId = VENUE_MAP_AVAILABLE ? placeIdForRoom(roomId, roomName) : null;
+  const available = useVenueMapAvailable();
+  const placeId = available ? placeIdForRoom(roomId, roomName) : null;
   if (!placeId) return null;
   return (
     <Pressable

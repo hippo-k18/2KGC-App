@@ -4,7 +4,7 @@
  * Invented: a single floor drawn in an abstract 1000 x 680 space. The real
  * venue has no plan the app can read (there is no floor plan collection a
  * client may open), so this bundle is the only plan there is, and the map hides
- * itself when `DATA_SOURCE.venue` is `'real'`.
+ * itself when the venue section's mode is `'real'`.
  *
  * Scale: 1 unit = 0.1 m, so the floor is 100 m by 68 m. `lib/venue/route-core.ts`
  * owns the conversion; keep the two in step if the plan is ever redrawn.

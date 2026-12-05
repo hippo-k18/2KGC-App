@@ -32,8 +32,15 @@ describe('chooseSource', () => {
     expect(chooseSource('real', [], 'ready', SAMPLE)).toEqual({ data: [], isFixture: false });
   });
 
-  it('always shows the sample in fixture mode, even with real rows', () => {
-    expect(chooseSource('fixture', REAL, 'ready', SAMPLE)).toEqual({ data: SAMPLE, isFixture: true });
+  it('always shows the sample in sample mode, even with real rows', () => {
+    expect(chooseSource('sample', REAL, 'ready', SAMPLE)).toEqual({ data: SAMPLE, isFixture: true });
+    // Never a mix: one stray real session must not join the sample programme.
+    expect(chooseSource('sample', [...REAL, ...SAMPLE], 'ready', SAMPLE).data).toEqual(SAMPLE);
+  });
+
+  it('shows the sample in sample mode while the real read loads or fails', () => {
+    expect(chooseSource('sample', null, 'loading', SAMPLE)).toEqual({ data: SAMPLE, isFixture: true });
+    expect(chooseSource('sample', null, 'error', SAMPLE)).toEqual({ data: SAMPLE, isFixture: true });
   });
 
   it('reads the per-section switch', () => {
@@ -42,8 +49,18 @@ describe('chooseSource', () => {
     expect(withFallback('sessions', [], 'ready', SAMPLE, modes).isFixture).toBe(true);
   });
 
-  it('ships with every section on auto', () => {
-    for (const k of Object.keys(DATA_SOURCE) as FixtureSection[]) expect(DATA_SOURCE[k]).toBe('auto');
+  it('ships with the sample on, except the venue (T503)', () => {
+    const expected: Record<FixtureSection, SourceMode> = {
+      sessions: 'sample',
+      tracks: 'sample',
+      speakers: 'sample',
+      sponsors: 'sample',
+      exhibitors: 'sample',
+      directory: 'sample',
+      community: 'sample',
+      venue: 'auto',
+    };
+    expect(DATA_SOURCE).toEqual(expected);
   });
 });
 

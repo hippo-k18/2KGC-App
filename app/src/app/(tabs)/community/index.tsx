@@ -26,7 +26,9 @@ import { FilterChip } from '@/components/filter-chip';
 import { Chevron, Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
 import { RoundIconButton } from '@/components/round-button';
-import { TabHeader } from '@/components/tab-header';
+import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
+import { FIXTURE_COMMUNITY_PEOPLE } from '@/data/demo/community';
+import { isFixtureId } from '@/data/demo/ids';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
@@ -195,6 +197,9 @@ export default function CommunityScreen() {
   const authors = useMemo(() => {
     const map = new Map<string, DirectoryEntry>();
     for (const p of people ?? []) map.set(p.uid, p);
+    // Sample topics are written by sample people, who keep their names and
+    // photos even when the directory shows real people (T503).
+    for (const p of FIXTURE_COMMUNITY_PEOPLE) if (!map.has(p.uid)) map.set(p.uid, p);
     return map;
   }, [people]);
   // Two aggregations per post rather than one. That is the price of two frozen
@@ -216,9 +221,11 @@ export default function CommunityScreen() {
   const visible = useMemo(() => {
     const needle = search.trim().toLowerCase();
     const compare = SORTS.find((s) => s.id === sort)!.compare;
+    // Real topics stay above the sample ones whatever the order (T503).
+    const sampleLast = (a: Post, b: Post) => Number(isFixtureId(a.id)) - Number(isFixtureId(b.id));
     return (posts ?? [])
       .filter((p) => !needle || p.title.toLowerCase().includes(needle))
-      .sort((a, b) => compare(a, b, replyCounts, likeCounts));
+      .sort((a, b) => sampleLast(a, b) || compare(a, b, replyCounts, likeCounts));
   }, [posts, search, sort, replyCounts, likeCounts]);
 
   const sortLabel = SORTS.find((s) => s.id === sort)!.label;
@@ -232,6 +239,7 @@ export default function CommunityScreen() {
       <TabHeader
         collapse={collapse}
         title="Community"
+        note={board.hasSample ? SAMPLE_NOTE : undefined}
         trailing={
           user && writesOpen ? (
             <RoundIconButton

@@ -1243,12 +1243,39 @@ service cloud.firestore {
     match /settings/{key} {
       allow read: if (isRegistered() && key in ['logistics', 'appJoinCode'])
         || (signedIn() && key == 'appAccess')
-        || key in ['branding', 'event', 'sponsorTiers'];
+        || key in ['branding', 'event', 'sponsorTiers', 'appContent'];
       // Admin SDK only, like every other settings write. The dashboard's
       // `saveSettings` runs server-side and bypasses rules; an organizer is a
       // client with a role, and a client that could write this could put an
       // attacker-chosen phone number on the emergency card.
-      allow write: if false;
+      //
+      // One exception, `appContent` (T503): which app sections show the
+      // bundled sample. It holds nothing but eight enum switches, so an
+      // organizer client may write it, and only in exactly that shape.
+      // The dashboard still writes it with the Admin SDK and audits it.
+      allow create, update: if key == 'appContent' && isOrganizer() && validAppContent();
+      allow delete: if false;
+
+      function validAppContent() {
+        let d = request.resource.data;
+        let modes = ['sample', 'auto', 'real'];
+        return d.keys().hasOnly(['eventId', 'key', 'values', 'updatedBy', 'updatedAt', 'createdAt'])
+          && d.get('eventId', 'kgc-2027') == 'kgc-2027'
+          && d.get('key', 'appContent') == 'appContent'
+          && d.values is map
+          && d.values.keys().hasOnly(['sources'])
+          && d.values.sources is map
+          && d.values.sources.keys().hasOnly(
+            ['sessions', 'tracks', 'speakers', 'sponsors', 'exhibitors', 'directory', 'community', 'venue'])
+          && d.values.sources.get('sessions', 'auto') in modes
+          && d.values.sources.get('tracks', 'auto') in modes
+          && d.values.sources.get('speakers', 'auto') in modes
+          && d.values.sources.get('sponsors', 'auto') in modes
+          && d.values.sources.get('exhibitors', 'auto') in modes
+          && d.values.sources.get('directory', 'auto') in modes
+          && d.values.sources.get('community', 'auto') in modes
+          && d.values.sources.get('venue', 'auto') in modes;
+      }
     }
 
     /**

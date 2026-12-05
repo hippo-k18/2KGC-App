@@ -20,7 +20,7 @@ import { DropdownFilter } from '@/components/dropdown-filter';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
 import { groupEdge } from '@/components/list-row';
-import { TabHeader } from '@/components/tab-header';
+import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
 import { TrackFilter } from '@/components/track-filter';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
@@ -121,7 +121,7 @@ export default function AgendaScreen() {
   const collapse = useCollapsingTitle();
   const colors = useTheme();
   const router = useRouter();
-  const { sessions, error, loading, retry } = useSessions();
+  const { sessions, isFixture: sampleAgenda, error, loading, retry } = useSessions();
   const { tracks, error: tracksError } = useTracks();
   const days = useDays(sessions);
   const { saved, toggle, error: savedError, retry: retrySaved } = useSavedSessions();
@@ -178,6 +178,7 @@ export default function AgendaScreen() {
     <TabHeader
       collapse={collapse}
       title="Agenda"
+      note={sampleAgenda ? SAMPLE_NOTE : undefined}
       search={{
         value: search,
         onChangeText: setSearch,

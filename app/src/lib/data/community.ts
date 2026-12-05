@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   addDoc,
   collection,
@@ -25,8 +26,17 @@ import {
   type WithId,
 } from '@kgc/shared';
 
+import {
+  FIXTURE_COMMUNITY_POSTS,
+  FIXTURE_COMMUNITY_REACTIONS,
+  FIXTURE_COMMUNITY_REPLIES,
+} from '@/data/demo/community';
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { useSourceModes } from '@/lib/data/app-content';
+import { chooseCommunity } from '@/lib/data/fixture-fallback-core';
 import { useCollection } from '@/lib/data/use-collection';
+import { useDocument } from '@/lib/data/use-document';
 import { useSubcollectionCounts, type CountsResult } from '@/lib/data/counts';
 import { reactionToggle, type RawReaction } from '@/lib/data/reaction-core';
 import { runWrite, type WriteResult } from '@/lib/data/write';
@@ -61,7 +71,8 @@ export const categoryLabel = communityCategoryLabel;
 const PAGE_SIZE = 50;
 
 export function useCommunityPosts(category: string | null) {
-  const { data, error, loading, retry } = useCollection<Post>(
+  const modes = useSourceModes();
+  const { data, error, loading, status, retry } = useCollection<Post>(
     () => {
       const base = [
         where('eventId', '==', EVENT_ID),
@@ -85,7 +96,70 @@ export function useCommunityPosts(category: string | null) {
     [category],
     (id, d) => ({ id, ...d }) as Post,
   );
-  return { posts: data, error, loading, retry };
+  /*
+   * The sample board (T503). `sample` shows only the bundled topics, `auto`
+   * puts any real posts above them, `real` shows only Firestore. In `sample`
+   * mode a failed real read is not this board's error: nothing real is shown.
+   */
+  const mode = modes.community;
+  const chosen = useMemo(
+    () =>
+      chooseCommunity(
+        mode,
+        data,
+        status,
+        category ? FIXTURE_COMMUNITY_POSTS.filter((p) => p.category === category) : FIXTURE_COMMUNITY_POSTS,
+      ),
+    [mode, data, status, category],
+  );
+  const sampleOnly = mode === 'sample';
+  return {
+    posts: chosen.data,
+    /** True when sample topics are on the board, for the "Sample content" note. */
+    hasSample: mode !== 'real' && (sampleOnly || chosen.hasSample),
+    error: sampleOnly ? null : error,
+    loading: sampleOnly ? false : loading,
+    retry,
+  };
+}
+
+/**
+ * One topic, live, or the bundled one for a `demo-` id. A sample id never
+ * opens a Firestore listener.
+ */
+export function useCommunityPost(id: string | undefined) {
+  const sample = isFixtureId(id);
+  const live = useDocument<Post>(
+    () => (id && !sample ? doc(getDb(), COLLECTIONS.communityPosts, id) : null),
+    [id, sample],
+    (docId, d) => ({ id: docId, ...d }) as Post,
+  );
+  if (sample) {
+    const post = FIXTURE_COMMUNITY_POSTS.find((p) => p.id === id) ?? null;
+    return { data: post, status: 'ready' as const, error: null, retry: live.retry, isSample: true };
+  }
+  return { data: live.data, status: live.status, error: live.error, retry: live.retry, isSample: false };
+}
+
+/** Sample topics carry their counts with them; only real ids are counted on the server. */
+function splitIds(posts: Post[] | null): { real: string[] | null; sample: Post[] } {
+  if (!posts) return { real: null, sample: [] };
+  return {
+    real: posts.filter((p) => !isFixtureId(p.id)).map((p) => p.id),
+    sample: posts.filter((p) => isFixtureId(p.id)),
+  };
+}
+
+function withSampleCounts(
+  server: Record<string, number> | null,
+  realIds: string[] | null,
+  sample: Post[],
+  countOf: (p: Post) => number,
+): Record<string, number> | null {
+  if (realIds === null) return null;
+  const local = Object.fromEntries(sample.map((p) => [p.id, countOf(p)]));
+  if (realIds.length === 0) return local;
+  return server ? { ...server, ...local } : null;
 }
 
 /**
@@ -109,14 +183,16 @@ export function useCommunityPosts(category: string | null) {
  * does write them does not show a count.
  */
 export function useReplyCounts(posts: Post[] | null): Record<string, number> | null {
-  return useSubcollectionCounts(
-    posts?.map((p) => p.id) ?? null,
+  const { real, sample } = splitIds(posts);
+  const server = useSubcollectionCounts(
+    real && real.length ? real : null,
     (id) => [COLLECTIONS.communityPosts, id, SUBCOLLECTIONS.replies],
     [],
     // A count is a query, and the rules refuse an unfiltered one on replies.
     // Counting the visible ones is also the number the board should print.
     (c) => query(c, where('status', '==', 'visible')),
   ).counts;
+  return withSampleCounts(server, real, sample, (p) => FIXTURE_COMMUNITY_REPLIES[p.id]?.length ?? 0);
 }
 
 /**
@@ -134,10 +210,16 @@ export function useReplyCounts(posts: Post[] | null): Record<string, number> | n
  * document while the number is still a round trip away.
  */
 export function useReactionCounts(posts: Post[] | null): CountsResult {
-  return useSubcollectionCounts(
-    posts?.map((p) => p.id) ?? null,
-    (id) => [COLLECTIONS.communityPosts, id, SUBCOLLECTIONS.reactions],
-  );
+  const { real, sample } = splitIds(posts);
+  const server = useSubcollectionCounts(real && real.length ? real : null, (id) => [
+    COLLECTIONS.communityPosts,
+    id,
+    SUBCOLLECTIONS.reactions,
+  ]);
+  return {
+    counts: withSampleCounts(server.counts, real, sample, (p) => FIXTURE_COMMUNITY_REACTIONS[p.id]?.length ?? 0),
+    adjust: server.adjust,
+  };
 }
 
 /**
@@ -148,9 +230,12 @@ export function useReactionCounts(posts: Post[] | null): CountsResult {
  * is a specific claim, and it is false.
  */
 export function useReplies(postId: string | undefined) {
+  const sample = isFixtureId(postId);
   const { data, error, retry } = useCollection<Reply>(
     () =>
-      query(
+      sample || !postId
+        ? null
+        : query(
         collection(getDb(), COLLECTIONS.communityPosts, postId ?? '_', SUBCOLLECTIONS.replies),
         /*
          * This filter is not a courtesy — it is the only query the server will
@@ -171,9 +256,10 @@ export function useReplies(postId: string | undefined) {
         // The most recent page, still in reading order — see `PAGE_SIZE`.
         limitToLast(PAGE_SIZE),
       ),
-    [postId],
+    [postId, sample],
     (id, d) => ({ id, ...d }) as Reply,
   );
+  if (sample) return { replies: FIXTURE_COMMUNITY_REPLIES[postId!] ?? [], error: null, retry };
   /**
    * Kept, although the query now does the same job on the server.
    *
@@ -193,6 +279,17 @@ export function useReplies(postId: string | undefined) {
   const replies = (data ?? []).filter(replyIsVisible);
   return { replies, error, retry };
 }
+
+/**
+ * What every write path returns for a sample (`demo-`) post, without touching
+ * Firestore (T503). The screens do not offer these actions on a sample post;
+ * this is the second lock, so a sample id can never be written however a
+ * screen is wired.
+ */
+export const SAMPLE_REFUSED: WriteResult = Object.freeze({
+  ok: false,
+  error: new Error('Sample posts are read-only.'),
+}) as WriteResult;
 
 export async function createPost(input: {
   authorId: string;
@@ -224,6 +321,7 @@ export async function editPost(
   postId: string,
   patch: { title: string; body: string },
 ): Promise<WriteResult> {
+  if (isFixtureId(postId)) return SAMPLE_REFUSED;
   return runWrite('edit post', () =>
     updateDoc(doc(getDb(), COLLECTIONS.communityPosts, postId), {
       ...patch,
@@ -249,6 +347,7 @@ export async function addReply(
   body: string,
   parentId?: string | null,
 ): Promise<WriteResult> {
+  if (isFixtureId(postId)) return SAMPLE_REFUSED;
   return runWrite('add reply', () =>
     addDoc(collection(getDb(), COLLECTIONS.communityPosts, postId, SUBCOLLECTIONS.replies), {
       authorId,
@@ -282,12 +381,17 @@ function reactionsPath(t: ReactionTarget): [string, ...string[]] {
  * the post and one per reply on screen, bounded by `PAGE_SIZE`.
  */
 export function useReactions(target: ReactionTarget | null) {
-  const path = target ? reactionsPath(target) : null;
+  const sample = isFixtureId(target?.postId);
+  const path = target && !sample ? reactionsPath(target) : null;
   const { data, error } = useCollection<RawReaction>(
     () => (path ? collection(getDb(), ...path) : null),
     [path?.join('/')],
     (id, d) => ({ id, uid: d?.uid, emoji: d?.emoji }),
   );
+  if (sample && target) {
+    const key = target.replyId ? `${target.postId}/${target.replyId}` : target.postId;
+    return { reactions: (FIXTURE_COMMUNITY_REACTIONS[key] ?? []) as RawReaction[], error: null };
+  }
   return { reactions: data, error };
 }
 
@@ -302,6 +406,7 @@ export async function toggleReaction(
   emoji: string,
   current: RawReaction[],
 ): Promise<WriteResult> {
+  if (isFixtureId(target.postId)) return SAMPLE_REFUSED;
   const step = reactionToggle(current, uid, emoji);
   const path = reactionsPath(target);
   return runWrite('toggle reaction', async () => {

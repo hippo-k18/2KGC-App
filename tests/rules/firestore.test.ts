@@ -2746,6 +2746,85 @@ describe('the public settings bags', () => {
   });
 });
 
+describe('the app content switch (T503)', () => {
+  // `settings/appContent` decides, per section, whether the app shows the
+  // bundled sample or real data. It is the one settings bag a client may
+  // write: an organizer, in exactly the shape the dashboard writes, with every
+  // value one of three modes. Everyone may read it, signed out included,
+  // because the app reads it before sign-in.
+  const good = (sources: Record<string, unknown>) => ({
+    eventId: 'kgc-2027',
+    key: 'appContent',
+    values: { sources },
+    updatedBy: 'organizerU@kgc.test',
+    updatedAt: serverTimestamp(),
+  });
+  const ALL = {
+    sessions: 'sample', tracks: 'sample', speakers: 'auto', sponsors: 'real',
+    exhibitors: 'sample', directory: 'sample', community: 'auto', venue: 'auto',
+  };
+
+  it('lets anybody read it, signed in or not', async () => {
+    await assertSucceeds(getDoc(doc(unauth(), 'settings/appContent')));
+    await assertSucceeds(getDoc(doc(noClaim(), 'settings/appContent')));
+    await assertSucceeds(getDoc(doc(asA(), 'settings/appContent')));
+  });
+
+  it('still refuses a listing of the settings collection', async () => {
+    await assertFails(getDocs(collection(unauth(), 'settings')));
+    await assertFails(getDocs(collection(asOrg(), 'settings')));
+  });
+
+  it('lets an organizer write every section, in every mode', async () => {
+    await assertSucceeds(setDoc(doc(asOrg(), 'settings/appContent'), good(ALL)));
+    for (const mode of ['sample', 'auto', 'real']) {
+      await assertSucceeds(updateDoc(doc(asOrg(), 'settings/appContent'), { 'values.sources.sessions': mode }));
+    }
+    // A partial map is fine: a missing section falls back to its default.
+    await assertSucceeds(setDoc(doc(asOrg(), 'settings/appContent'), good({ community: 'real' })));
+  });
+
+  it('refuses an attendee, a signed-out client and an organizer role with no ticket', async () => {
+    await assertFails(setDoc(doc(asA(), 'settings/appContent'), good(ALL)));
+    await assertFails(setDoc(doc(noClaim(), 'settings/appContent'), good(ALL)));
+    await assertFails(setDoc(doc(unauth(), 'settings/appContent'), good(ALL)));
+    await assertFails(setDoc(doc(asOrgNoTicket(), 'settings/appContent'), good(ALL)));
+  });
+
+  it('refuses a value that is not one of the three modes, for every section', async () => {
+    for (const section of Object.keys(ALL)) {
+      for (const bad of ['fixture', 'REAL', '', 1, true, null, ['real'], { mode: 'real' }]) {
+        await assertFails(setDoc(doc(asOrg(), 'settings/appContent'), good({ ...ALL, [section]: bad })));
+      }
+    }
+  });
+
+  it('refuses an unknown section, an extra field and a wrong shape', async () => {
+    await assertFails(setDoc(doc(asOrg(), 'settings/appContent'), good({ ...ALL, messages: 'real' })));
+    await assertFails(setDoc(doc(asOrg(), 'settings/appContent'), { ...good(ALL), extra: 1 }));
+    await assertFails(
+      setDoc(doc(asOrg(), 'settings/appContent'), { ...good(ALL), values: { sources: ALL, other: 1 } }),
+    );
+    await assertFails(setDoc(doc(asOrg(), 'settings/appContent'), { ...good(ALL), values: { sources: 'sample' } }));
+    await assertFails(setDoc(doc(asOrg(), 'settings/appContent'), { ...good(ALL), values: 'x' }));
+    await assertFails(setDoc(doc(asOrg(), 'settings/appContent'), { ...good(ALL), eventId: 'kgc-2026' }));
+    await assertFails(setDoc(doc(asOrg(), 'settings/appContent'), { ...good(ALL), key: 'branding' }));
+  });
+
+  it('refuses a delete, even by an organizer', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'settings/appContent'), good(ALL));
+    });
+    await assertFails(deleteDoc(doc(asOrg(), 'settings/appContent')));
+  });
+
+  it('does not open any other settings bag to an organizer client', async () => {
+    for (const key of ['branding', 'event', 'sponsorTiers', 'access', 'logistics', 'somethingNew']) {
+      await assertFails(setDoc(doc(asOrg(), `settings/${key}`), good(ALL)));
+    }
+  });
+});
+
 describe('where I am sitting', () => {
   // The seating plan is an organizer's document and stays one. What an attendee
   // gets is a projection under their own uid — the same relationship `directory`

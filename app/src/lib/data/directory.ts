@@ -18,6 +18,7 @@ import { FIXTURE_ATTENDEES } from '@/data/demo/attendees';
 import { FIXTURE_SPONSORS } from '@/data/demo/sponsors';
 import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { useSourceModes } from '@/lib/data/app-content';
 import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useEventSettings } from '@/lib/data/event-settings';
@@ -48,6 +49,7 @@ export type Sponsor = WithId<SponsorDoc>;
  * reaches the device, which is a stronger guarantee than any client-side filter.
  */
 export function useDirectory() {
+  const modes = useSourceModes();
   const { data, error, loading, status, retry } = useCollection<DirectoryEntry>(
     () => query(collection(getDb(), COLLECTIONS.directory), where('eventId', '==', EVENT_ID)),
     [],
@@ -66,8 +68,9 @@ export function useDirectory() {
         data,
         status,
         [...FIXTURE_ATTENDEES].sort((a, b) => a.name.localeCompare(b.name)),
+        modes,
       ),
-    [data, status],
+    [data, status, modes],
   );
   return {
     people: chosen.data,
@@ -116,6 +119,7 @@ export function useInterests(people: DirectoryEntry[] | null): string[] {
 }
 
 export function useSpeakers() {
+  const modes = useSourceModes();
   const { data, error, loading, status, retry } = useCollection<Speaker>(
     /*
      * `unlisted == false` is required by the rules (T252): a speaker accepted
@@ -139,8 +143,9 @@ export function useSpeakers() {
         data,
         status,
         [...FIXTURE_SPEAKERS].sort((a, b) => a.name.localeCompare(b.name)),
+        modes,
       ),
-    [data, status],
+    [data, status, modes],
   );
   return {
     speakers: chosen.data,
@@ -161,6 +166,7 @@ export function useSpeakers() {
  * listener's comparator so a reordered tier list re-sorts without a new read.
  */
 export function useSponsors() {
+  const modes = useSourceModes();
   const { tiers } = useEventSettings();
   const { data: real, error, loading, status, retry } = useCollection<Sponsor>(
     () => query(collection(getDb(), COLLECTIONS.sponsors), where('eventId', '==', EVENT_ID)),
@@ -168,8 +174,8 @@ export function useSponsors() {
     (id, d) => ({ id, ...d }) as Sponsor,
   );
   const chosen = useMemo(
-    () => withFallback('sponsors', real, status, FIXTURE_SPONSORS),
-    [real, status],
+    () => withFallback('sponsors', real, status, FIXTURE_SPONSORS, modes),
+    [real, status, modes],
   );
   const data = chosen.data;
   const groups = useMemo(() => groupSponsorsByTier(tiers, data ?? []), [tiers, data]);
@@ -217,6 +223,11 @@ export function useSavedContacts() {
   const toggle = useCallback(
     async (contactUid: string): Promise<WriteResult> => {
       if (!user) return { ok: false, error: new Error('Not signed in') };
+      // A sample person (T503) is never written to Firestore; the profile
+      // screen does not offer the star for one, and this is the second lock.
+      if (isFixtureId(contactUid)) {
+        return { ok: false, error: new Error('Sample people cannot be bookmarked.') };
+      }
       const ref = doc(
         getDb(),
         COLLECTIONS.users,

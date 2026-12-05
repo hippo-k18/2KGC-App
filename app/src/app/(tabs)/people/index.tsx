@@ -5,6 +5,8 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import { groupSponsorsByTier, threadIdFor } from '@kgc/shared';
 
+import { isFixtureId } from '@/data/demo/ids';
+
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
 import { DataError } from '@/components/data-error';
@@ -16,7 +18,7 @@ import { Text } from '@/components/text';
 import { groupEdge } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
 import { SegmentedControl } from '@/components/segmented-control';
-import { TabHeader } from '@/components/tab-header';
+import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -202,7 +204,13 @@ export default function PeopleScreen() {
     router.setParams({ segment: undefined });
   }, [segmentParam, router]);
 
-  const { people: allPeople, loading, error: peopleError, retry: retryPeople } = useDirectory();
+  const {
+    people: allPeople,
+    isFixture: samplePeople,
+    loading,
+    error: peopleError,
+    retry: retryPeople,
+  } = useDirectory();
   // People I blocked are left out of the list. Their profile still opens from a
   // link, which is where Unblock lives.
   const { blocked } = useBlocked();
@@ -215,9 +223,20 @@ export default function PeopleScreen() {
   const { suggestions } = useSuggestions(3);
   // Whova's "Bookmarked" chip. Real, because the bookmark itself is real.
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
-  const { speakers, error: speakersError, retry: retrySpeakers } = useSpeakers();
-  const { sponsors, tiers, error: sponsorsError, retry: retrySponsors } = useSponsors();
-  const { exhibitors, error: exhibitorsError, retry: retryExhibitors } = useExhibitors();
+  const { speakers, isFixture: sampleSpeakers, error: speakersError, retry: retrySpeakers } = useSpeakers();
+  const {
+    sponsors,
+    tiers,
+    isFixture: sampleSponsors,
+    error: sponsorsError,
+    retry: retrySponsors,
+  } = useSponsors();
+  const {
+    exhibitors,
+    isFixture: sampleExhibitors,
+    error: exhibitorsError,
+    retry: retryExhibitors,
+  } = useExhibitors();
 
   // One segment is visible at a time, and each reads a different collection, so
   // the error belongs to the segment rather than to the screen. Showing the
@@ -346,6 +365,9 @@ export default function PeopleScreen() {
       <TabHeader
         collapse={collapse}
         title="People"
+        note={
+          [samplePeople, sampleSpeakers, sampleSponsors, sampleExhibitors][segment] ? SAMPLE_NOTE : undefined
+        }
         trailing={messagingEnabled ? <MessagesButton from="people" /> : null}
         segments={{
           options: SEGMENTS,
@@ -519,7 +541,9 @@ export default function PeopleScreen() {
                 tags={p.interests ?? []}
                 onPress={() => router.push({ pathname: '/people/[uid]', params: { uid: p.uid } })}
                 onSayHi={
-                  user && !isMe && messagingEnabled
+                  // A sample person cannot be messaged: the thread would be
+                  // written to Firestore under an invented uid (T503).
+                  user && !isMe && messagingEnabled && !isFixtureId(p.uid)
                     ? // Pushing out of the tab group into `messages` hoists the
                       // params onto the root-level `messages` route as well as
                       // the leaf, so expo-router serialises the id twice:

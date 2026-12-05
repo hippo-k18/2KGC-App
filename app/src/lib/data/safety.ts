@@ -13,6 +13,7 @@ import {
 } from '@kgc/shared';
 
 import { useAuth } from '@/lib/auth/auth-provider';
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
 import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
@@ -43,7 +44,11 @@ export function useBlocked(): { blocked: ReadonlySet<string>; ready: boolean } {
   return { blocked, ready: data !== null };
 }
 
+/** A sample person or post (T503) is never written to Firestore. */
+const SAMPLE_REFUSED: WriteResult = { ok: false, error: new Error('Sample content is read-only.') };
+
 export function blockUser(me: string, them: string): Promise<WriteResult> {
+  if (isFixtureId(them)) return Promise.resolve(SAMPLE_REFUSED);
   return runWrite('block user', () =>
     setDoc(doc(getDb(), COLLECTIONS.users, me, SUBCOLLECTIONS.blocks, them), {
       blockedUid: them,
@@ -66,6 +71,10 @@ export function fileReport(input: {
   targetAuthorId?: string;
 }): Promise<WriteResult> {
   const note = input.note?.trim();
+  const ids = Object.values(input.target as unknown as Record<string, unknown>);
+  if (isFixtureId(input.targetAuthorId) || ids.some((v) => typeof v === 'string' && isFixtureId(v))) {
+    return Promise.resolve(SAMPLE_REFUSED);
+  }
   return runWrite('report', () =>
     setDoc(doc(getDb(), COLLECTIONS.reports, reportId(input.reporterId, input.target)), {
       eventId: EVENT_ID,

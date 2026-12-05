@@ -6,6 +6,7 @@ import { FIXTURE_EXHIBITORS, FIXTURE_SPONSORS } from '@/data/demo/sponsors';
 
 import * as APP_AGENDA from '@/data/demo/agenda';
 import * as APP_ATTENDEES from '@/data/demo/attendees';
+import * as APP_COMMUNITY from '@/data/demo/community';
 import * as APP_SPONSORS from '@/data/demo/sponsors';
 
 import * as SEED from '../../../../scripts/src/lib/fixtures';
@@ -129,6 +130,8 @@ function freeText(): { where: string; text: string }[] {
     ['app agenda', APP_AGENDA as Record<string, unknown>],
     ['app attendees', APP_ATTENDEES as Record<string, unknown>],
     ['app sponsors', APP_SPONSORS as Record<string, unknown>],
+    // The sample Community board (T503): topics and replies are free text.
+    ['app community', APP_COMMUNITY as Record<string, unknown>],
   ];
   for (const [name, mod] of modules) {
     for (const [key, value] of Object.entries(mod)) {
@@ -160,6 +163,8 @@ describe('sample free text names no real organisation', () => {
     expect(texts.some((t) => /COMMUNITY_POSTS.*\.body$/.test(t.where))).toBe(true);
     expect(texts.some((t) => /ATTENDEE_BIOS/.test(t.where))).toBe(true);
     expect(texts.some((t) => /EXHIBITORS.*\.description$/.test(t.where))).toBe(true);
+    expect(texts.some((t) => /app community\.FIXTURE_COMMUNITY_POSTS.*\.body$/.test(t.where))).toBe(true);
+    expect(texts.some((t) => /app community\.FIXTURE_COMMUNITY_REPLIES.*\.body$/.test(t.where))).toBe(true);
   });
 
   it('has no hit outside the real data', () => {

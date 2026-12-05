@@ -6,6 +6,7 @@ import { COLLECTIONS, EVENT_ID, type SessionDoc, type WithId } from '@kgc/shared
 import { FIXTURE_SESSIONS } from '@/data/demo/agenda';
 import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { useSourceModes } from '@/lib/data/app-content';
 import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useCollection } from '@/lib/data/use-collection';
 
@@ -46,6 +47,7 @@ export type Session = WithId<SessionDoc>;
  * written — which is all of them.
  */
 export function useSessions() {
+  const modes = useSourceModes();
   const { data, error, loading, status, retry } = useCollection<Session>(
     () =>
       query(
@@ -66,13 +68,15 @@ export function useSessions() {
   // hook tells "nothing loaded" apart from "nothing to show", and filtering must
   // not turn the first into the second.
   //
-  // The sample programme stands in only once the server has said there are no
-  // published sessions at all (`fixture-fallback-core.ts`).
+  // In `sample` mode (the default until the 2027 programme is published) the
+  // sample programme is all there is, with no real session mixed in. In `auto`
+  // it stands in only once the server has said there are no published
+  // sessions at all (`fixture-fallback-core.ts`).
   const { sessions, isFixture } = useMemo(() => {
     const live = data ? data.filter((s) => !s.deletedAt) : null;
-    const chosen = withFallback('sessions', live, status, FIXTURE_SESSIONS);
+    const chosen = withFallback('sessions', live, status, FIXTURE_SESSIONS, modes);
     return { sessions: chosen.data, isFixture: chosen.isFixture };
-  }, [data, status]);
+  }, [data, status, modes]);
 
   return { sessions, isFixture, error, loading: loading && !isFixture, retry };
 }

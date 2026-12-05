@@ -67,9 +67,13 @@ export interface HeaderSegments {
  * Only the focused screen sets the status bar. Tab roots stay mounted behind
  * other tabs and pushed screens, and a mounted <StatusBar> keeps its style.
  */
+/** The one wording for the sample note, so every tab says the same thing. */
+export const SAMPLE_NOTE = 'Sample content';
+
 export function TabHeader({
   title,
   eyebrow,
+  note,
   trailing,
   search,
   segments,
@@ -79,6 +83,11 @@ export function TabHeader({
   title: string;
   /** A short line above the title: Home's date. */
   eyebrow?: string;
+  /**
+   * A quiet line under the title, such as "Sample content" while a section
+   * shows the bundled sample (T503).
+   */
+  note?: string;
   /** Round buttons, right of the title. */
   trailing?: ReactNode;
   search?: SearchFieldProps;
@@ -186,6 +195,11 @@ export function TabHeader({
               }}>
               {title}
             </Text>
+            {note ? (
+              <Text variant="subhead" tone="tertiary" testID="tab-header-note">
+                {note}
+              </Text>
+            ) : null}
           </Animated.View>
           {trailing ? (
             <Animated.View

@@ -27,6 +27,7 @@ import { rootGate } from '@/lib/auth/password-gate';
 import { useWelcome } from '@/lib/welcome/use-welcome';
 import { WelcomeOverlay } from '@/components/welcome/welcome-overlay';
 import { AppAccessProvider, useAppAccess } from '@/lib/data/app-access';
+import { AppContentProvider } from '@/lib/data/app-content';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
 import { initAppearance } from '@/lib/appearance';
 
@@ -206,7 +207,9 @@ export default function RootLayout() {
     // logcat with "didn't get starting ACTION_DOWN" (T495 must fix 3).
     <GestureHandlerRootView style={{ flex: 1 }}>
       <EventSettingsProvider>
-        <Themed />
+        <AppContentProvider>
+          <Themed />
+        </AppContentProvider>
       </EventSettingsProvider>
     </GestureHandlerRootView>
   );

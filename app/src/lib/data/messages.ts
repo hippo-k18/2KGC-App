@@ -23,6 +23,7 @@ import {
   type WithId,
 } from '@kgc/shared';
 
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
 import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
@@ -125,8 +126,12 @@ export async function sendMessage(
   to: string,
   body: string,
 ): Promise<WriteResult & { threadId: string }> {
-  const db = getDb();
   const threadId = threadIdFor(from, to);
+  // A sample person (T503) is never written to Firestore as a participant.
+  if (isFixtureId(to)) {
+    return { ok: false, error: new Error('Sample people cannot be messaged.'), threadId };
+  }
+  const db = getDb();
   const threadRef = doc(db, COLLECTIONS.threads, threadId);
   const messageRef = doc(collection(threadRef, SUBCOLLECTIONS.messages));
   const text = body.trim();

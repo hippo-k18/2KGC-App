@@ -25,7 +25,7 @@ import { SectionCard } from '@/components/section-card';
 import { SessionCard } from '@/components/session-card';
 import { SuggestedCarousel } from '@/components/suggested-people';
 import { ProfileButton, TabHeader } from '@/components/tab-header';
-import { VENUE_MAP_AVAILABLE } from '@/components/venue/find-on-map';
+import { useVenueMapAvailable } from '@/lib/data/app-content';
 import { VenueMapCard } from '@/components/venue/home-map-card';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { Text } from '@/components/text';
@@ -121,6 +121,7 @@ const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
  * about it.
  */
 export default function HomeScreen() {
+  const venueMap = useVenueMapAvailable();
   const collapse = useCollapsingTitle();
   const colors = useTheme();
   const router = useRouter();
@@ -285,7 +286,7 @@ export default function HomeScreen() {
           <ExploreGrid unread={unread} messagingEnabled={messagingEnabled} />
         </Enter>
 
-        {VENUE_MAP_AVAILABLE ? (
+        {venueMap ? (
           <Enter index={order++}>
             <VenueMapCard />
           </Enter>
@@ -618,6 +619,7 @@ function ExploreGrid({
   unread: number;
   messagingEnabled: boolean;
 }) {
+  const venueMap = useVenueMapAvailable();
   const colors = useTheme();
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -638,7 +640,7 @@ function ExploreGrid({
     { label: 'Attendees', icon: 'person.2', onPress: people('attendees') },
     { label: 'Sponsors', icon: 'star', onPress: () => router.push('/people/sponsors' as Href) },
     { label: 'Exhibitors', icon: 'storefront', onPress: people('exhibitors') },
-    ...(VENUE_MAP_AVAILABLE
+    ...(venueMap
       ? [{ label: 'Venue map', icon: 'mappin', onPress: () => router.push('/map' as Href) } as Resource]
       : []),
   ];

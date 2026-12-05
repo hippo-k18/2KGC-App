@@ -1,12 +1,10 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
-import { doc } from 'firebase/firestore';
 
 import {
   DELETED_USER_ID,
   DELETED_USER_NAME,
-  COLLECTIONS,
   WORD_FILTER_MESSAGE,
   findBlockedWord,
   type CommunityPostDoc,
@@ -35,6 +33,7 @@ import {
   categoryLabel,
   editPost,
   toggleReaction,
+  useCommunityPost,
   useReactions,
   useReplies,
   type ReactionTarget,
@@ -56,8 +55,7 @@ import {
 } from '@/lib/data/thread-core';
 import { useDirectory, type DirectoryEntry } from '@/lib/data/directory';
 import { useBlocked } from '@/lib/data/safety';
-import { useDocument } from '@/lib/data/use-document';
-import { getDb } from '@/lib/firebase/client';
+import { FIXTURE_COMMUNITY_PEOPLE } from '@/data/demo/community';
 
 import { relative } from './index';
 
@@ -87,7 +85,7 @@ export default function PostScreen() {
   const { user, profile, isDemo } = useAuth();
   const { writesOpen } = useAppAccess();
   /** Reacting and the Reply buttons: the rules refuse the demo login, so it gets neither. */
-  const canReact = !!user && writesOpen && !isDemo;
+  const canReactLive = !!user && writesOpen && !isDemo;
   const inputRef = useRef<TextInput>(null);
 
   const [draft, setDraft] = useState('');
@@ -123,16 +121,18 @@ export default function PostScreen() {
   // tab bar with it. And with no error state, a denial left `post` null forever —
   // the screen below sat on a blank body under a back button, indefinitely, with
   // no way to tell that apart from a slow load.
+  //
+  // A sample topic (T503) comes from the bundle through the same hook and
+  // never opens a listener. It is read-only: no reactions, no replies, no
+  // reports, all of which would write its invented id to Firestore.
   const {
     data: post,
     status: postStatus,
     error: postError,
     retry: retryPost,
-  } = useDocument<Post>(
-    () => (id ? doc(getDb(), COLLECTIONS.communityPosts, id) : null),
-    [id],
-    (docId, d) => ({ id: docId, ...d }) as Post,
-  );
+    isSample,
+  } = useCommunityPost(id);
+  const canReact = canReactLive && !isSample;
   // Settled and absent, which is different from settled and refused.
   const missing = postStatus === 'ready' && !post;
 
@@ -157,6 +157,7 @@ export default function PostScreen() {
   const listed = useMemo(() => {
     const map = new Map<string, DirectoryEntry>();
     for (const p of people ?? []) map.set(p.uid, p);
+    for (const p of FIXTURE_COMMUNITY_PEOPLE) if (!map.has(p.uid)) map.set(p.uid, p);
     return map;
   }, [people]);
   const names = useMemo(() => {
@@ -421,7 +422,8 @@ export default function PostScreen() {
               {!editing ? (
                 <View accessibilityLabel={reactionsSentence(postSummary) || undefined}>
                   <ReactionBar
-                    chips={chipsWithQuickRow(postSummary)}
+                    // A sample post shows its reactions only, with no empty quick row to tap.
+                    chips={isSample ? postSummary : chipsWithQuickRow(postSummary)}
                     canReact={canReact}
                     onToggle={(emoji) => void react({ postId: post.id }, postReactions ?? [], emoji)}
                     onShowWho={(emoji) => openWho(postSummary, emoji)}
@@ -447,12 +449,14 @@ export default function PostScreen() {
                   </Pressable>
                 ) : null}
                 <View style={{ flex: 1 }} />
-                <SafetyMenu
-                  target={{ type: 'communityPost', postId: post.id }}
-                  authorId={blockable(post.authorId)}
-                  authorName={names.get(post.authorId)}
-                  subject="this post"
-                />
+                {isSample ? null : (
+                  <SafetyMenu
+                    target={{ type: 'communityPost', postId: post.id }}
+                    authorId={blockable(post.authorId)}
+                    authorName={names.get(post.authorId)}
+                    subject="this post"
+                  />
+                )}
               </View>
               {filterError && editing ? (
                 <Text variant="subhead" tone="danger" accessibilityLiveRegion="polite">
@@ -581,12 +585,14 @@ export default function PostScreen() {
                     onPicker={openPicker}
                     onWho={openWho}
                     safety={
+                      isSample ? null : (
                       <SafetyMenu
                         target={{ type: 'reply', postId: post.id, replyId: r.id }}
                         authorId={blockable(r.authorId)}
                         authorName={names.get(r.authorId)}
                         subject="this reply"
                       />
+                      )
                     }
                   />
                   {!last ? (
@@ -604,7 +610,22 @@ export default function PostScreen() {
             write past the read-only boundary, so a box that still accepted a
             reply here would take what somebody typed and drop it.
           */}
-          {writesOpen && filterError && !editing ? (
+          {isSample ? (
+            <View
+              testID="sample-post-note"
+              style={{
+                padding: Spacing.md,
+                paddingBottom: Spacing.md + tabBarInset,
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+                backgroundColor: colors.background,
+              }}>
+              <Text variant="subhead" tone="secondary">
+                This is a sample post, so replies and reactions are turned off.
+              </Text>
+            </View>
+          ) : null}
+          {!isSample && writesOpen && filterError && !editing ? (
             <Text
               variant="subhead"
               tone="danger"
@@ -613,7 +634,7 @@ export default function PostScreen() {
               {filterError}
             </Text>
           ) : null}
-          {writesOpen && replyingTo ? (
+          {!isSample && writesOpen && replyingTo ? (
             <View
               style={{
                 flexDirection: 'row',
@@ -643,7 +664,7 @@ export default function PostScreen() {
               </Pressable>
             </View>
           ) : null}
-          {writesOpen ? (
+          {isSample ? null : writesOpen ? (
           <View
             style={{
               flexDirection: 'row',

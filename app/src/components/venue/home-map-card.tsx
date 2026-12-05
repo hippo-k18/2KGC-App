@@ -9,7 +9,7 @@ import { frameStill, STILL_CAMERA } from '@/components/venue/mini-map';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { VENUE } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
-import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
+import { useVenueMapAvailable } from '@/lib/data/app-content';
 
 const HEIGHT = 112;
 
@@ -21,7 +21,8 @@ const HEIGHT = 112;
 export function VenueMapCard() {
   const colors = useTheme();
   const [box, setBox] = useState({ w: 0, h: 0 });
-  if (DATA_SOURCE.venue === 'real') return null;
+  const available = useVenueMapAvailable();
+  if (!available) return null;
   const frame = box.w ? frameStill(null, box.w, box.h) : null;
   return (
     <Pressable

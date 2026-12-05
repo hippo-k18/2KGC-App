@@ -1,9 +1,11 @@
 import Link from 'next/link';
+import { resolveAppContentSources } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { SETTINGS_KEYS, readSettings } from '@/lib/settings';
 import { isUploadedImageUrl } from '@/lib/uploads';
 import { SettingsReach } from '../../../settings-reach';
 import { GapPanel, PageHeader, Panel } from '../../../ui';
+import { AppContentForm } from '../app-content-form';
 import { AppBrandingForm } from '../branding-forms';
 
 export const dynamic = 'force-dynamic';
@@ -19,11 +21,18 @@ export const dynamic = 'force-dynamic';
  *
  * `SETTINGS_REGISTER.branding` in `@kgc/shared` is the per-field record of
  * that, and the reach table below is rendered from it.
+ *
+ * The App content card below it (T503) writes `settings/appContent`: Sample,
+ * Auto or Real for each section of the app. It sits here because this is the
+ * page that already holds the app's settings.
  */
 export default async function AppBrandingPage() {
   await requireOrganizer();
 
-  const s = await readSettings(SETTINGS_KEYS.branding);
+  const [s, content] = await Promise.all([
+    readSettings(SETTINGS_KEYS.branding),
+    readSettings(SETTINGS_KEYS.appContent),
+  ]);
 
   return (
     <>
@@ -65,6 +74,24 @@ export default async function AppBrandingPage() {
           <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
             Last changed by {s.updatedBy}
             {s.updatedAt ? ` on ${s.updatedAt.slice(0, 10)}` : ''}.
+          </p>
+        )}
+      </Panel>
+
+      <Panel style={{ marginTop: 16 }}>
+        <h2 id="app-content" style={{ fontSize: 15, marginTop: 0 }}>
+          App content
+        </h2>
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+          Choose what each section of the attendee app shows. Sample shows the built-in sample
+          content only. Auto shows real data once there is any. Real never shows sample content.
+          The app labels sample content as such.
+        </p>
+        <AppContentForm sources={resolveAppContentSources(content.sources)} />
+        {content.updatedBy && (
+          <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>
+            Last changed by {content.updatedBy}
+            {content.updatedAt ? ` on ${content.updatedAt.slice(0, 10)}` : ''}.
           </p>
         )}
       </Panel>

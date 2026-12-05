@@ -1,44 +1,47 @@
 /**
- * Real data first, sample data only where a section has none.
+ * Real data or the bundled sample, one switch per section (T503).
  *
- * Each section of the app has one switch here. `auto` shows the real
- * Firestore collection whenever it has rows and falls back to the bundled
- * sample in `src/data/demo/` only once the server has confirmed the collection
- * is empty. `real` never shows a sample, and `fixture` always does (for
- * screenshots and rehearsals).
+ * Each section of the app has a mode. `sample` always shows the bundled sample
+ * in `src/data/demo/`, whatever Firestore holds. `auto` shows the real
+ * collection whenever it has rows and falls back to the sample only once the
+ * server has confirmed it is empty. `real` never shows a sample.
+ *
+ * The modes come from `settings/appContent`, which the organizer sets on the
+ * dashboard (Branding Center > App Branding > App content) and the app listens
+ * to (`app-content.tsx`). With no document, or one that cannot be read, the
+ * defaults in `@kgc/shared` (`APP_CONTENT_DEFAULTS`) apply: the programme
+ * sections and Community on `sample`, because the 2027 programme is not
+ * published and one stray real session must not replace the whole sample
+ * programme. The directory defaults to `sample` too, at the owner's request,
+ * so People shows the sample people and their photos; only `venue` is `auto`.
  *
  * The fallback is read-only by construction. Fixture ids all start with
  * `demo-` (`isFixtureId`), detail screens resolve them from the bundle instead
  * of Firestore, and every write path that could be handed one (saving a
- * session, bookmarking or messaging a person, stamping a booth) keeps it on
- * the device. Nothing here is ever written to Firestore.
+ * session, bookmarking or messaging a person, stamping a booth, reacting to or
+ * replying on a sample post) keeps it on the device or refuses it. Nothing
+ * here is ever written to Firestore.
  *
- * A loading or failed read never falls back. Loading would flash the sample
- * before the real rows arrive, and a failure would hide the error banner
- * behind convincing invented data, which is worse than either.
+ * A loading or failed read never falls back in `auto`. Loading would flash the
+ * sample before the real rows arrive, and a failure would hide the error
+ * banner behind convincing invented data, which is worse than either.
  */
 
-export type FixtureSection =
-  | 'sessions'
-  | 'tracks'
-  | 'speakers'
-  | 'sponsors'
-  | 'exhibitors'
-  | 'directory'
-  | 'venue';
+import {
+  APP_CONTENT_DEFAULTS,
+  type AppContentMode,
+  type AppContentSection,
+  type AppContentSources,
+} from '@kgc/shared';
 
-export type SourceMode = 'auto' | 'real' | 'fixture';
+export type FixtureSection = AppContentSection;
 
-/** The switch. One line per section. */
-export const DATA_SOURCE: Record<FixtureSection, SourceMode> = {
-  sessions: 'auto',
-  tracks: 'auto',
-  speakers: 'auto',
-  sponsors: 'auto',
-  exhibitors: 'auto',
-  directory: 'auto',
-  venue: 'auto',
-};
+export type SourceMode = AppContentMode;
+
+export type SourceModes = AppContentSources;
+
+/** The built-in modes, used until (and unless) `settings/appContent` says otherwise. */
+export const DATA_SOURCE: SourceModes = APP_CONTENT_DEFAULTS;
 
 export type ReadStatus = 'loading' | 'ready' | 'error';
 
@@ -61,7 +64,7 @@ export function chooseSource<T>(
   status: ReadStatus,
   fixture: T[],
 ): FallbackResult<T> {
-  if (mode === 'fixture') return { data: fixture, isFixture: true };
+  if (mode === 'sample') return { data: fixture, isFixture: true };
   if (mode === 'real') return { data: real, isFixture: false };
   if (status === 'ready' && real !== null && real.length === 0) {
     return { data: fixture, isFixture: true };
@@ -75,7 +78,29 @@ export function withFallback<T>(
   real: T[] | null,
   status: ReadStatus,
   fixture: T[],
-  modes: Record<FixtureSection, SourceMode> = DATA_SOURCE,
+  modes: SourceModes = DATA_SOURCE,
 ): FallbackResult<T> {
   return chooseSource(modes[section], real, status, fixture);
+}
+
+/**
+ * The community board's rule, which differs from the other sections in `auto`:
+ * real posts do not replace the sample, they sit above it, so a board with one
+ * real post is not suddenly a board with one post.
+ *
+ * `real` never shows a sample post and `sample` never shows a real one. While
+ * the real posts load (or after a failed read) `auto` shows nothing rather
+ * than the sample alone, for the same reason `chooseSource` does.
+ */
+export function chooseCommunity<T>(
+  mode: SourceMode,
+  real: T[] | null,
+  status: ReadStatus,
+  sample: T[],
+): { data: T[] | null; hasSample: boolean; hasReal: boolean } {
+  if (mode === 'sample') return { data: sample, hasSample: sample.length > 0, hasReal: false };
+  if (mode === 'real' || status !== 'ready' || real === null) {
+    return { data: real, hasSample: false, hasReal: (real?.length ?? 0) > 0 };
+  }
+  return { data: [...real, ...sample], hasSample: sample.length > 0, hasReal: real.length > 0 };
 }

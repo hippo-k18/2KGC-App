@@ -5,7 +5,7 @@ import { StaticFloorPlan } from '@/components/venue/floor-plan';
 import { HAIRLINE, Radius } from '@/constants/theme';
 import { VENUE, placeElevation, placeHeight, type VenuePlace } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
-import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
+import { useVenueMapAvailable } from '@/lib/data/app-content';
 import {
   DEFAULT_TILT,
   DEFAULT_YAW,
@@ -50,7 +50,8 @@ export function VenueMiniMap({ placeId, height = 160 }: { placeId: string; heigh
   const colors = useTheme();
   const [width, setWidth] = useState(0);
   const place = placeById(placeId);
-  if (!place || DATA_SOURCE.venue === 'real') return null;
+  const available = useVenueMapAvailable();
+  if (!place || !available) return null;
 
   const frame = width ? frameStill(place, width, height) : null;
   return (

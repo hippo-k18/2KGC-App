@@ -6,7 +6,7 @@ import { FIXTURE_ATTENDEE_SAVED, FIXTURE_ATTENDEES } from '@/data/demo/attendees
 import { isFixtureId } from '@/data/demo/ids';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useDirectory } from '@/lib/data/directory';
-import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
+import { useSourceModes } from '@/lib/data/app-content';
 import { useBlocked } from '@/lib/data/safety';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import { useSessions } from '@/lib/data/sessions';
@@ -32,6 +32,7 @@ export function useSuggestions(limit?: number): {
 } {
   const { user, profile } = useAuth();
   const { people, isFixture, retry } = useDirectory();
+  const modes = useSourceModes();
   const { blocked } = useBlocked();
   const { saved } = useSavedSessions();
   const { sessions } = useSessions();
@@ -57,7 +58,7 @@ export function useSuggestions(limit?: number): {
     const pool = candidatePool(
       people,
       isFixture,
-      DATA_SOURCE.directory,
+      modes.directory,
       FIXTURE_ATTENDEES,
       (uid) => uid === user?.uid || blocked.has(uid),
     );
@@ -77,7 +78,7 @@ export function useSuggestions(limit?: number): {
       blocked,
       limit,
     });
-  }, [people, isFixture, tracks, sessions, user?.uid, blocked, profile, saved, limit]);
+  }, [people, isFixture, modes.directory, tracks, sessions, user?.uid, blocked, profile, saved, limit]);
 
   return { suggestions, retry };
 }

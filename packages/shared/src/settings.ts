@@ -48,6 +48,7 @@ import {
   type TicketCategoryRule,
 } from "./attendee-categories.js";
 import { DEFAULT_SPONSOR_TIERS, type SponsorTierDef } from "./sponsor-tiers.js";
+import { APP_CONTENT_DEFAULTS, type AppContentSources } from "./app-content.js";
 
 /** Every settings key in use. A const so a typo is a compile error. */
 export const SETTINGS_KEYS = {
@@ -60,13 +61,19 @@ export const SETTINGS_KEYS = {
   sponsorTiers: "sponsorTiers",
   /** Attendees > Categories, and the ticket rule under Tickets. Not public. */
   attendeeCategories: "attendeeCategories",
+  /**
+   * Branding Center > App Branding > App content: sample or real data per app
+   * section (T503, `app-content.ts`). Public, because the app reads it before
+   * sign-in and it holds nothing but the switches.
+   */
+  appContent: "appContent",
 } as const;
 
 /**
  * The bags a signed-out phone may read. `firestore.rules` names the same
  * three keys; everything in them is already printed on the public website.
  */
-export const PUBLIC_SETTINGS_KEYS: readonly SettingsKey[] = ["branding", "event", "sponsorTiers"];
+export const PUBLIC_SETTINGS_KEYS: readonly SettingsKey[] = ["branding", "event", "sponsorTiers", "appContent"];
 
 export type SettingsKey = (typeof SETTINGS_KEYS)[keyof typeof SETTINGS_KEYS];
 
@@ -166,6 +173,11 @@ export interface AttendeeCategorySettings {
   ticketRules: TicketCategoryRule[];
 }
 
+/** `settings/appContent`. See `app-content.ts`. */
+export interface AppContentSettings {
+  sources: AppContentSources;
+}
+
 /** Key → value shape. The map every install indexes to get a typed bag. */
 export interface SettingsValues {
   branding: BrandingSettings;
@@ -174,6 +186,7 @@ export interface SettingsValues {
   event: EventSettings;
   sponsorTiers: SponsorTierSettings;
   attendeeCategories: AttendeeCategorySettings;
+  appContent: AppContentSettings;
 }
 
 /**
@@ -235,6 +248,7 @@ export const SETTINGS_DEFAULTS: SettingsValues = {
   event: EVENT_SETTINGS_DEFAULTS,
   sponsorTiers: { tiers: DEFAULT_SPONSOR_TIERS },
   attendeeCategories: { categories: DEFAULT_ATTENDEE_CATEGORIES, ticketRules: [] },
+  appContent: { sources: APP_CONTENT_DEFAULTS },
 };
 
 /** The installs that can read a settings document. */
@@ -564,6 +578,16 @@ export const SETTINGS_REGISTER: Register = {
       status: "live",
       readers: ["organizer", "web"],
       why: "ensureRegistration applies it on every purchase, import and hand-added attendee.",
+    },
+  },
+  appContent: {
+    sources: {
+      status: "live",
+      readers: ["organizer", "app"],
+      why:
+        "The app listens to it and shows the bundled sample or the real data for each " +
+        "section. Sample shows only the sample, Auto shows real data once there is any, " +
+        "Real never shows the sample.",
     },
   },
 };

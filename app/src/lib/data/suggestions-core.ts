@@ -128,7 +128,7 @@ function titleWords(title: string | undefined): Set<string> {
 export function candidatePool(
   rows: Candidate[] | null,
   realIsFixture: boolean,
-  mode: 'auto' | 'real' | 'fixture',
+  mode: 'auto' | 'real' | 'sample',
   fixtures: Candidate[],
   exclude: (uid: string) => boolean,
 ): Candidate[] {

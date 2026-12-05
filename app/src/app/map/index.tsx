@@ -28,7 +28,7 @@ import { placeHeight, VENUE, type Rect, type VenuePlace } from '@/data/demo/venu
 import { useTheme } from '@/hooks/use-theme';
 import { useSponsors } from '@/lib/data/directory';
 import { useExhibitors } from '@/lib/data/exhibitors';
-import { DATA_SOURCE } from '@/lib/data/fixture-fallback-core';
+import { useVenueMapAvailable } from '@/lib/data/app-content';
 import { formatDayTab, formatTime, useSessions } from '@/lib/data/sessions';
 import {
   bucketYaw,
@@ -115,6 +115,7 @@ function clamp(v: number, lo: number, hi: number): number {
 }
 
 export default function VenueMapScreen() {
+  const venueMap = useVenueMapAvailable();
   const params = useLocalSearchParams<{ to?: string; from?: string; q?: string }>();
   const header = (
     <PushedHeader
@@ -132,7 +133,7 @@ export default function VenueMapScreen() {
   // The plan is a bundled sample; there is no real floor plan the app can
   // read. With the venue section switched to real data there is nothing to
   // draw, and every entry point to this screen hides itself the same way.
-  if (DATA_SOURCE.venue === 'real') {
+  if (!venueMap) {
     return (
       <>
         {header}
