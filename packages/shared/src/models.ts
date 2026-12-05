@@ -1196,12 +1196,16 @@ export interface CommunityPostDoc extends BaseDoc {
 }
 
 /**
- * `communityPosts/{postId}/reactions/{uid}` — one document per reacting user.
+ * `communityPosts/{postId}/reactions/{uid}__{key}`, and the same under
+ * `replies/{replyId}/reactions/`: one document per person per emoji (T498).
  *
  * A subcollection rather than a map on the post, because security rules cannot
  * verify that a writer only touched their own entry inside an array or nested
- * map. Keying by uid makes "you may only write your own reaction" trivially
- * enforceable.
+ * map. The rules rebuild the id from the writer's uid and the emoji's key in
+ * `COMMUNITY_REACTIONS`, so a person can hold each emoji once and only their own.
+ *
+ * Documents from before T498 are keyed by the bare uid and carry 👍. They still
+ * read, count, and can be deleted by their owner; nothing new is written there.
  */
 export interface PostReactionDoc {
   uid: string;
@@ -1223,6 +1227,11 @@ export interface PostReactionDoc {
 export interface CommunityReplyDoc {
   authorId: string;
   body: string;
+  /**
+   * The reply this one answers, in the same post (T498). Absent for a reply
+   * to the post itself. Set once on create; the rules check the parent exists.
+   */
+  parentId?: string;
   editedAt?: Timestamp;
   status: 'visible' | 'hidden' | 'removed';
   createdAt: Timestamp;

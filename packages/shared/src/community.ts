@@ -97,3 +97,79 @@ export function communityCategoryLabel(id: string): string {
 export function replyIsVisible(reply: { status?: string }): boolean {
   return !reply.status || reply.status === "visible";
 }
+
+/**
+ * The emoji a post or reply can be reacted with (T498).
+ *
+ * A fixed list, because `firestore.rules` checks every reaction against it:
+ * `reactionKeysRulesMap()` below prints the map the rules hold, and
+ * `community.test.ts` fails if the two differ. Adding an emoji is one line
+ * here plus a rules deploy.
+ *
+ * The first `QUICK_REACTION_COUNT` are the quick row under a post; the rest
+ * are behind the picker. `key` is ASCII so it can sit in a document id.
+ */
+export const COMMUNITY_REACTIONS = [
+  { key: "thumbsup", emoji: "👍", label: "Thumbs up" },
+  { key: "heart", emoji: "❤️", label: "Heart" },
+  { key: "joy", emoji: "😂", label: "Laughing" },
+  { key: "tada", emoji: "🎉", label: "Party" },
+  { key: "thinking", emoji: "🤔", label: "Thinking" },
+  { key: "eyes", emoji: "👀", label: "Eyes" },
+  { key: "raised_hands", emoji: "🙌", label: "Raised hands" },
+  { key: "clap", emoji: "👏", label: "Clapping" },
+  { key: "fire", emoji: "🔥", label: "Fire" },
+  { key: "hundred", emoji: "💯", label: "100" },
+  { key: "check", emoji: "✅", label: "Check" },
+  { key: "pray", emoji: "🙏", label: "Thank you" },
+  { key: "wow", emoji: "😮", label: "Wow" },
+  { key: "sad", emoji: "😢", label: "Sad" },
+  { key: "heart_eyes", emoji: "😍", label: "Love it" },
+  { key: "handshake", emoji: "🤝", label: "Handshake" },
+  { key: "bulb", emoji: "💡", label: "Idea" },
+  { key: "rocket", emoji: "🚀", label: "Rocket" },
+  { key: "coffee", emoji: "☕", label: "Coffee" },
+  { key: "pizza", emoji: "🍕", label: "Pizza" },
+  { key: "wave", emoji: "👋", label: "Wave" },
+  { key: "star", emoji: "⭐", label: "Star" },
+  { key: "sparkles", emoji: "✨", label: "Sparkles" },
+  { key: "sweat_smile", emoji: "😅", label: "Phew" },
+] as const;
+
+export type CommunityReaction = (typeof COMMUNITY_REACTIONS)[number];
+export type CommunityReactionKey = CommunityReaction["key"];
+
+/** How many of `COMMUNITY_REACTIONS` make the quick row. */
+export const QUICK_REACTION_COUNT = 6;
+
+export const QUICK_REACTIONS = COMMUNITY_REACTIONS.slice(0, QUICK_REACTION_COUNT);
+
+/** Between the uid and the emoji key in a reaction's document id. */
+export const REACTION_ID_SEPARATOR = "__";
+
+/** The emoji a reaction doc from before T498 carries (one thumb per person). */
+export const LEGACY_REACTION_EMOJI = "👍";
+
+const REACTION_BY_EMOJI = new Map<string, CommunityReaction>(
+  COMMUNITY_REACTIONS.map((r) => [r.emoji, r]),
+);
+
+/** The allowlisted reaction for an emoji, or undefined if it is not on the list. */
+export function reactionForEmoji(emoji: string): CommunityReaction | undefined {
+  return REACTION_BY_EMOJI.get(emoji);
+}
+
+/**
+ * `{uid}__{key}`: one document per person per emoji. The rules rebuild this
+ * id from the writer's uid and the emoji, so a second tap is the same
+ * document and nobody can write someone else's.
+ */
+export function reactionDocId(uid: string, emoji: string): string | undefined {
+  const r = reactionForEmoji(emoji);
+  return r ? `${uid}${REACTION_ID_SEPARATOR}${r.key}` : undefined;
+}
+
+/** The body of `function reactionKeys()` in `firestore.rules`: emoji to key. */
+export function reactionKeysRulesMap(): string {
+  return `{${COMMUNITY_REACTIONS.map((r) => `'${r.emoji}': '${r.key}'`).join(", ")}}`;
+}

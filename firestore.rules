@@ -1845,6 +1845,39 @@ service cloud.firestore {
       allow list, delete: if false;
     }
 
+    /**
+     * Community reactions (T498): one document per person per emoji.
+     *
+     * The emoji must be on `COMMUNITY_REACTIONS` in packages/shared
+     * (`community.test.ts` fails if this map and that list differ), and the id
+     * must be `{uid}__{key}` rebuilt from the writer's own uid and that emoji.
+     * So a person holds each emoji once, only their own, and the count is the
+     * number of documents: there is no counter for a client to move.
+     */
+    function reactionKeys() {
+      return {'👍': 'thumbsup', '❤️': 'heart', '😂': 'joy', '🎉': 'tada', '🤔': 'thinking', '👀': 'eyes', '🙌': 'raised_hands', '👏': 'clap', '🔥': 'fire', '💯': 'hundred', '✅': 'check', '🙏': 'pray', '😮': 'wow', '😢': 'sad', '😍': 'heart_eyes', '🤝': 'handshake', '💡': 'bulb', '🚀': 'rocket', '☕': 'coffee', '🍕': 'pizza', '👋': 'wave', '⭐': 'star', '✨': 'sparkles', '😅': 'sweat_smile'};
+    }
+
+    function reactionWriteOk(rid) {
+      return isRegistered() && appTakesWrites()
+        && request.resource.data.keys().hasOnly(['uid', 'emoji', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.emoji is string
+        && request.resource.data.emoji in reactionKeys()
+        && rid == request.auth.uid + '__' + reactionKeys()[request.resource.data.emoji];
+    }
+
+    // Your own reaction only: a new-shape id starting with your uid, or a
+    // pre-T498 doc keyed by your bare uid. Not the shared demo login.
+    // A delete of a doc already gone passes, so a double tap is not an error.
+    function reactionDeleteOk(rid) {
+      return isRegistered() && !isDemo()
+        && (rid == request.auth.uid
+            || (rid.size() > request.auth.uid.size() + 2
+                && rid[0:request.auth.uid.size() + 2] == request.auth.uid + '__'))
+        && (resource == null || resource.data.uid == request.auth.uid);
+    }
+
     match /communityPosts/{postId} {
       /**
        * A hidden post is not readable, on a `get` OR on a query (T459).
@@ -1966,11 +1999,19 @@ service cloud.firestore {
         // holding its id. That is a reply which is neither shown nor hidden,
         // and no moderator action can move it either way for the people
         // reading the board. Requiring the field leaves exactly two states.
+        //
+        // `parentId` (T498) threads a reply under another reply in the SAME
+        // post: it must name a reply that exists under this post, and it is
+        // set once here, since neither update branch below lists it.
         allow create: if isRegistered() && appTakesWrites()
-          && request.resource.data.keys().hasOnly(['authorId', 'body', 'status', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['authorId', 'body', 'status', 'createdAt', 'parentId'])
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.status == 'visible'
-          && cleanText(request.resource.data.body, 10000);
+          && cleanText(request.resource.data.body, 10000)
+          && (!('parentId' in request.resource.data)
+              || (request.resource.data.parentId is string
+                  && request.resource.data.parentId != id
+                  && exists(/databases/$(database)/documents/communityPosts/$(postId)/replies/$(request.resource.data.parentId))));
         // A reply was the one piece of user-generated text on the board that no
         // organizer could touch: not hide, not redact, not remove. An abusive
         // reply under a legitimate post had no answer short of the Admin SDK.
@@ -1991,16 +2032,23 @@ service cloud.firestore {
         // their own; organizers may remove anyone's.
         allow delete: if isOrganizer()
           || (isRegistered() && resource.data.authorId == request.auth.uid);
+
+        // Reactions on a reply: the same shape and rules as on the post.
+        match /reactions/{rid} {
+          allow read: if isRegistered();
+          allow create, update: if reactionWriteOk(rid)
+            && exists(/databases/$(database)/documents/communityPosts/$(postId)/replies/$(id));
+          allow delete: if reactionDeleteOk(rid);
+        }
       }
 
-      // One document per reacting user, keyed by uid.
-      match /reactions/{uid} {
+      // `{uid}__{key}`, one per person per emoji; see `reactionWriteOk`.
+      // Only these keys (T263): a reaction is read by everyone who opens the post.
+      // Pre-T498 docs keyed by the bare uid still read and can be removed.
+      match /reactions/{rid} {
         allow read: if isRegistered();
-        // Only these keys (T263): a reaction is read by everyone who opens the post.
-        allow create, update: if isSelf(uid) && isRegistered() && appTakesWrites()
-          && request.resource.data.keys().hasOnly(['uid', 'emoji', 'createdAt'])
-          && request.resource.data.uid == request.auth.uid;
-        allow delete: if isSelf(uid);
+        allow create, update: if reactionWriteOk(rid);
+        allow delete: if reactionDeleteOk(rid);
       }
     }
 
