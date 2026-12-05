@@ -25,6 +25,7 @@ import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
 import { rootGate } from '@/lib/auth/password-gate';
 import { useWelcome } from '@/lib/welcome/use-welcome';
+import { ScrollProbe } from '@/lib/perf/scroll-probe';
 import { WelcomeOverlay } from '@/components/welcome/welcome-overlay';
 import { AppAccessProvider, useAppAccess } from '@/lib/data/app-access';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
@@ -252,6 +253,7 @@ function Themed() {
               <AvatarLookupProvider>
                 <RootNavigator />
               </AvatarLookupProvider>
+              <ScrollProbe />
             </DismissKeyboard>
           </FeedbackLayer>
         </ThemeProvider>
