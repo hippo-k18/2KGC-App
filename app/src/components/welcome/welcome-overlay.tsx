@@ -182,9 +182,17 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
   const target = (insets.top + (H - sheetHeight)) / 2;
   const endLift = target - iconCentre;
   const liftStyle = useAnimatedStyle(() => {
-    const lift = reduce ? 0 : interpolate(sheet.value, [0, 1], [0, endLift], 'clamp');
-    const shrink = reduce ? 1 : interpolate(sheet.value, [0, 1], [1, ICON_END_SCALE], 'clamp');
-    return { transform: [{ translateY: lift }, { scale: shrink }] };
+    if (reduce) {
+      // No travel: the icon fades out where it is and back in above the sheet.
+      const there = sheet.value >= 0.5;
+      return {
+        opacity: Math.abs(2 * sheet.value - 1),
+        transform: [{ translateY: there ? endLift : 0 }, { scale: there ? ICON_END_SCALE : 1 }],
+      };
+    }
+    const lift = interpolate(sheet.value, [0, 1], [0, endLift], 'clamp');
+    const shrink = interpolate(sheet.value, [0, 1], [1, ICON_END_SCALE], 'clamp');
+    return { opacity: 1, transform: [{ translateY: lift }, { scale: shrink }] };
   });
   const wordsLiftStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: reduce ? 0 : interpolate(sheet.value, [0, 1], [0, endLift], 'clamp') }],
