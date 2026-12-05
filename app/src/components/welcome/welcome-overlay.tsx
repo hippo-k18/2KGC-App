@@ -42,6 +42,8 @@ import { saveProfile } from '@/lib/profile/save-profile';
 import { WELCOME_TIMELINE, sheetDelay } from '@/lib/welcome/welcome-core';
 
 const ICON = 112;
+/** The icon's size above the sheet, as a share of its intro size. */
+const ICON_END_SCALE = 0.62;
 const SPRING = { damping: 16, stiffness: 140, mass: 1 } as const;
 const SHEET_SPRING = { damping: 30, stiffness: 260, mass: 1 } as const;
 
@@ -85,7 +87,9 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
   const sheet = useSharedValue(0);
   const drag = useSharedValue(0);
   const out = useSharedValue(1);
-  const sheetHeight = Math.round(screen.height * 0.86);
+  // Leaves room above the sheet for the icon, which settles there.
+  const sheetHeight = Math.round(screen.height * 0.74);
+  const [block, setBlock] = useState({ y: 0, h: 0, iconY: 0 });
 
   useEffect(() => {
     if (reduce) {
@@ -166,9 +170,15 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
     transform: reduce ? [] : [{ scale: interpolate(logo.value, [0, 1], [1.12, 1]) }],
   }));
   // The icon, title and line lift together when the sheet comes up.
+  // With the sheet up, the icon alone sits centred in the band above it; the
+  // words fade, since the sheet's own title says what it is.
+  const blockC = block.y + block.h / 2;
+  const iconC = block.y + block.iconY + ICON / 2;
+  const target = (insets.top + (screen.height - sheetHeight)) / 2;
+  const endLift = block.h > 0 ? target - blockC - (iconC - blockC) * ICON_END_SCALE : -screen.height * 0.3;
   const liftStyle = useAnimatedStyle(() => {
-    const lift = reduce ? 0 : interpolate(sheet.value, [0, 1], [0, -screen.height * 0.3], 'clamp');
-    const shrink = reduce ? 1 : interpolate(sheet.value, [0, 1], [1, 0.72], 'clamp');
+    const lift = reduce ? 0 : interpolate(sheet.value, [0, 1], [0, endLift], 'clamp');
+    const shrink = reduce ? 1 : interpolate(sheet.value, [0, 1], [1, ICON_END_SCALE], 'clamp');
     return { transform: [{ translateY: lift }, { scale: shrink }] };
   });
   const iconStyle = useAnimatedStyle(() => ({
@@ -176,11 +186,11 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
     transform: reduce ? [] : [{ scale: interpolate(logo.value, [0, 1], [0.55, 1]) }, { rotate: `${interpolate(logo.value, [0, 1], [-8, 0])}deg` }],
   }));
   const wordsStyle = useAnimatedStyle(() => ({
-    opacity: words.value,
+    opacity: words.value * (1 - sheet.value),
     transform: reduce ? [] : [{ translateY: interpolate(words.value, [0, 1], [14, 0]) }],
   }));
   const lineStyle = useAnimatedStyle(() => ({
-    opacity: line.value,
+    opacity: line.value * (1 - sheet.value),
     transform: reduce ? [] : [{ translateY: interpolate(line.value, [0, 1], [10, 0]) }],
   }));
   const sheetStyle = useAnimatedStyle(() => {
@@ -242,8 +252,17 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
             />
           </Animated.View>
           <Animated.View
+            onLayout={(e) => {
+              const { y, height } = e.nativeEvent.layout;
+              setBlock((b) => ({ ...b, y, h: height }));
+            }}
             style={[{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md }, liftStyle]}>
-            <Animated.View style={iconStyle}>
+            <Animated.View
+              style={iconStyle}
+              onLayout={(e) => {
+                const iconY = e.nativeEvent.layout.y;
+                setBlock((b) => ({ ...b, iconY }));
+              }}>
               <Image
                 source={require('@/assets/images/icon.png')}
                 style={{ width: ICON, height: ICON, borderRadius: 26 }}
