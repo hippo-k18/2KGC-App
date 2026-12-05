@@ -1,9 +1,8 @@
 import { useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useState, type ReactNode } from 'react';
-import { Pressable, View } from 'react-native';
+import { Pressable, View, useWindowDimensions } from 'react-native';
 import Animated, {
-  interpolate,
   useAnimatedStyle,
   useDerivedValue,
   useReducedMotion,
@@ -12,19 +11,19 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/avatar';
-import { GraphBackdrop } from '@/components/graph/graph-backdrop';
 import { ROUND_BUTTON } from '@/components/round-button';
 import { SearchField, type SearchFieldProps } from '@/components/search-field';
 import { SegmentedControl } from '@/components/segmented-control';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout } from '@/constants/theme';
-import { COMPACT_BAR, collapseDistance, collapseProgress } from '@/hooks/collapsing-title-core';
+import {
+  COMPACT_BAR,
+  collapseDistance,
+  collapseProgress,
+  titleFrame,
+} from '@/hooks/collapsing-title-core';
 import type { CollapsingTitle } from '@/hooks/use-collapsing-title';
 import { useScheme, useTheme } from '@/hooks/use-theme';
-
-/** The graph backdrop behind a large title: its box at the title's right. */
-const BACKDROP_W = 220;
-const BACKDROP_H = 84;
 
 export interface HeaderSegments {
   options: readonly string[];
@@ -57,8 +56,13 @@ export interface HeaderSegments {
  * The block is clipped from the top and anchored at its bottom, so the
  * trailing buttons end up inside the compact bar. Its open height is measured,
  * not assumed, so a title that grows with Dynamic Type collapses by however
- * much more it takes. With Reduce Motion the large title does not slide or
- * scale: it fades out and the compact one fades in.
+ * much more it takes.
+ *
+ * The change is tied to the scroll, point by point, over `MORPH_DISTANCE`
+ * (T498: it used to finish in about 9 pt and read as a snap). The large title
+ * shrinks and glides into the middle of the bar, and the small title fades in
+ * on top of it for the last stretch; `titleFrame` has the geometry. With
+ * Reduce Motion nothing slides or scales: one fades out, the other fades in.
  *
  * Only the focused screen sets the status bar. Tab roots stay mounted behind
  * other tabs and pushed screens, and a mounted <StatusBar> keeps its style.
@@ -104,38 +108,39 @@ export function TabHeader({
     collapseProgress(offset.value, distance.value, enabled.value === 1),
   );
 
+  const window = useWindowDimensions();
+  const [headerWidth, setHeaderWidth] = useState(0);
+  const [titleSize, setTitleSize] = useState({ width: 0, height: 0 });
+  const width = headerWidth || window.width;
+  const geometry = {
+    width,
+    gutter: Layout.titleGutter,
+    titleWidth: titleSize.width,
+    titleHeight: titleSize.height,
+    expanded,
+    distance: expanded ? collapseDistance(expanded, COMPACT_BAR) : 0,
+  };
+  const frame = useDerivedValue(() => titleFrame(progress.value, geometry, reduceMotion));
+
   const blockStyle = useAnimatedStyle(() => {
     if (!collapsing || !expanded) return {};
-    return { height: expanded - progress.value * distance.value };
+    return { height: frame.value.blockHeight };
   });
   const largeStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    const opacity = interpolate(p, [0, 0.6], [1, 0], 'clamp');
-    if (reduceMotion) return { opacity };
+    const l = frame.value.large;
     return {
-      opacity,
-      transform: [
-        { translateY: interpolate(p, [0, 1], [0, -6]) },
-        { scale: interpolate(p, [0, 1], [1, 0.82]) },
-      ],
+      opacity: l.opacity,
+      transform: [{ translateX: l.translateX }, { translateY: l.translateY }, { scale: l.scale }],
     };
   });
-  const compactStyle = useAnimatedStyle(() => {
-    const p = progress.value;
-    const opacity = interpolate(p, [0.55, 1], [0, 1], 'clamp');
-    if (reduceMotion) return { opacity };
-    return { opacity, transform: [{ translateY: interpolate(p, [0.55, 1], [6, 0], 'clamp') }] };
-  });
-  const trailingStyle = useAnimatedStyle(() => ({
-    transform: [{ translateY: interpolate(progress.value, [0, 1], [0, 2]) }],
-  }));
-  const ruleStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
-  const backdropStyle = useAnimatedStyle(() => ({
-    opacity: interpolate(progress.value, [0, 0.5], [1, 0], 'clamp'),
-  }));
+  const eyebrowStyle = useAnimatedStyle(() => ({ opacity: frame.value.eyebrowOpacity }));
+  const compactStyle = useAnimatedStyle(() => ({ opacity: frame.value.compact.opacity }));
+  const ruleStyle = useAnimatedStyle(() => ({ opacity: frame.value.rule }));
 
   return (
-    <View style={{ backgroundColor: colors.background, paddingTop: insets.top }}>
+    <View
+      onLayout={(e) => setHeaderWidth(Math.round(e.nativeEvent.layout.width))}
+      style={{ backgroundColor: colors.background, paddingTop: insets.top }}>
       {focused ? <StatusBar style={scheme === 'dark' ? 'light' : 'dark'} /> : null}
       <Animated.View
         style={[{ overflow: 'hidden', justifyContent: 'flex-end' }, blockStyle]}>
@@ -158,32 +163,34 @@ export function TabHeader({
             paddingTop: 8,
             paddingHorizontal: Layout.titleGutter,
           }}>
-          {/*
-            The app's graph motif, faint behind the large title's right side
-            (T491). It fades with the title as the list scrolls.
-          */}
-          <Animated.View
-            pointerEvents="none"
-            style={[{ position: 'absolute', right: 0, top: 0, bottom: 0, width: BACKDROP_W }, backdropStyle]}>
-            <GraphBackdrop seed={title} width={BACKDROP_W} height={BACKDROP_H} />
-          </Animated.View>
           <Animated.View style={[{ flex: 1, gap: 2, transformOrigin: 'left bottom' }, largeStyle]}>
             {eyebrow ? (
-              <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
-                {eyebrow}
-              </Text>
+              <Animated.View style={eyebrowStyle}>
+                <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
+                  {eyebrow}
+                </Text>
+              </Animated.View>
             ) : null}
-            <Text variant="largeTitle" accessibilityRole="header">
+            <Text
+              variant="largeTitle"
+              accessibilityRole="header"
+              // Its own width, not the row's: the glide centres the text.
+              style={{ alignSelf: 'flex-start' }}
+              onLayout={(e) => {
+                const { width: w, height: h } = e.nativeEvent.layout;
+                setTitleSize((was) =>
+                  was.width === Math.round(w) && was.height === Math.round(h)
+                    ? was
+                    : { width: Math.round(w), height: Math.round(h) },
+                );
+              }}>
               {title}
             </Text>
           </Animated.View>
           {trailing ? (
             <Animated.View
               onLayout={(e) => setTrailingWidth(Math.ceil(e.nativeEvent.layout.width))}
-              style={[
-                { flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 4 },
-                trailingStyle,
-              ]}>
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingBottom: 4 }}>
               {trailing}
             </Animated.View>
           ) : null}
