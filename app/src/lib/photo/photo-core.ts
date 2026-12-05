@@ -157,16 +157,3 @@ export function googlePhotoAtSize(
   const base = url.replace(/=[a-z0-9-]+$/i, '');
   return `${base}=s${side}-c`;
 }
-
-/**
- * Whether to show the "Add a photo" step after sign-in: a profile that has
- * loaded, has no photo, and has not been skipped on this phone.
- */
-export function shouldPromptForPhoto(input: {
-  profileLoaded: boolean;
-  photoURL?: string;
-  skipped: boolean;
-  demo?: boolean;
-}): boolean {
-  return input.profileLoaded && !input.photoURL && !input.skipped && !input.demo;
-}

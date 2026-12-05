@@ -467,6 +467,8 @@ service cloud.firestore {
       // is a later write moving it, which would be a client deciding it had
       // never joined.
       //
+      // `welcomedAt` is on the allowlist and travels one way, like `joinedAt`.
+      //
       // `registrationId` is on the allowlist and is deliberately NOT verified
       // here. It is the pointer the watch rules follow to find out which ticket
       // this account holds, and the check is made where it is read, not where
@@ -487,11 +489,17 @@ service cloud.firestore {
           'name', 'photoURL', 'title', 'company', 'bio', 'interests',
           'social', 'onboarded', 'visibleInDirectory', 'messagingEnabled',
           'notificationPrefs', 'mustChangePassword', 'joinedAt',
-          'registrationId', 'avatarVariant', 'updatedAt',
+          'registrationId', 'avatarVariant', 'welcomedAt', 'updatedAt',
         ])
         && (!('mustChangePassword' in changed())
             || request.resource.data.mustChangePassword == false)
         && (!('joinedAt' in changed()) || !('joinedAt' in resource.data))
+        // `welcomedAt` (T498): when this account saw the first-run welcome,
+        // so it is shown once per account rather than once per phone. Set
+        // once, a timestamp, never moved: like `joinedAt`, a note to itself.
+        && (!('welcomedAt' in changed())
+            || (!('welcomedAt' in resource.data)
+                && request.resource.data.welcomedAt is timestamp))
         && (!('photoURL' in changed())
             || !('photoURL' in request.resource.data)
             || isFirebaseStorageUrl(request.resource.data.photoURL));

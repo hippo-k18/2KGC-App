@@ -1,21 +1,19 @@
 import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
-import { COLLECTIONS, EVENT_ID, MAX_INTERESTS, migrateInterests } from '@kgc/shared';
+import { MAX_INTERESTS, migrateInterests } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
 import { InterestPicker } from '@/components/interest-picker';
+import { usePhotoEditor } from '@/components/photo-editor';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
-import { getDb } from '@/lib/firebase/client';
-import { directoryEntryFields } from '@/lib/data/directory-entry-core';
-import { removeProfilePhoto } from '@/lib/photo/photo';
+import { saveProfile } from '@/lib/profile/save-profile';
 
 /**
  * Editing your own profile.
@@ -38,7 +36,7 @@ export default function EditProfileScreen() {
   const colors = useTheme();
   const router = useRouter();
   const { user, profile, isDemo } = useAuth();
-  const [removing, setRemoving] = useState(false);
+  const photo = usePhotoEditor();
 
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
@@ -71,39 +69,7 @@ export default function EditProfileScreen() {
     setBusy(true);
     setError(null);
     try {
-      await setDoc(
-        doc(getDb(), COLLECTIONS.users, user.uid),
-        {
-          name: trimmed,
-          title: title.trim(),
-          company: company.trim(),
-          bio: bio.trim(),
-          interests,
-          onboarded: true,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-
-      // Keep the public projection in step. The rules bound every field here,
-      // so an over-long name or a 21st interest is rejected server-side too.
-      const entry = doc(getDb(), COLLECTIONS.directory, user.uid);
-      if (profile?.visibleInDirectory) {
-        // Every field, the photo included: this replaces the listing (T496).
-        await setDoc(entry, {
-          ...directoryEntryFields(user.uid, EVENT_ID, {
-            name: trimmed,
-            title,
-            company,
-            interests,
-            photoURL: profile.photoURL,
-          }),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        // Hidden means absent, so an edit must not quietly re-list you.
-        await deleteDoc(entry).catch(() => undefined);
-      }
+      await saveProfile(user.uid, profile, { name: trimmed, title, company, bio, interests });
 
       // `router.back()` was wrong, and wrong in a way that depended on where you
       // came from. This screen is pushed from three places — the Me row, and the
@@ -166,30 +132,21 @@ export default function EditProfileScreen() {
               interests={interests}
             />
             {isDemo ? null : (
-              <View style={{ flexDirection: 'row', gap: Spacing.lg }}>
-                <Button
-                  label={profile?.photoURL ? 'Change photo' : 'Add a photo'}
-                  variant="text"
-                  icon="camera"
-                  onPress={() => router.push('/add-photo')}
-                  testID="profile-photo"
-                />
-                {profile?.photoURL ? (
-                  <Button
-                    label="Remove photo"
-                    variant="text"
-                    busy={removing}
-                    onPress={async () => {
-                      if (!user) return;
-                      setRemoving(true);
-                      const res = await removeProfilePhoto(user.uid, profile);
-                      setRemoving(false);
-                      if (!res.ok) setError(res.message);
-                    }}
-                  />
-                ) : null}
-              </View>
+              <Button
+                label={profile?.photoURL ? 'Change photo' : 'Add a photo'}
+                variant="text"
+                icon="camera"
+                busy={photo.busy}
+                onPress={photo.open}
+                testID="profile-photo"
+              />
             )}
+            {photo.error ? (
+              <Text tone="danger" variant="caption" accessibilityLiveRegion="polite">
+                {photo.error}
+              </Text>
+            ) : null}
+            {photo.sheet}
           </View>
 
           <Labelled label="Name">

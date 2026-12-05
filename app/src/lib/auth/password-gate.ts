@@ -46,3 +46,48 @@ export function passwordRedirect(input: {
   if (!input.mustChange && onForm) return '/home';
   return null;
 }
+
+/**
+ * Everything the root navigator decides, in one place and one order (T498):
+ * the temporary password first, then the first-run welcome, then the app.
+ *
+ * The T497 gate found sign-in to a flagged account crashing the release app
+ * with "Maximum update depth exceeded" in 7 of 8 tries on iOS. The root used
+ * to return a bare `<Redirect>` INSTEAD of its `<Stack>`, so the navigator was
+ * torn down and rebuilt in the middle of the login screen's own redirect to
+ * /home; the rebuilt stack started at `/`, which redirected to /home, which the
+ * gate redirected again. Now the stack is always mounted, the root moves with
+ * `router.replace` from an effect, and this function is the only thing that
+ * says where to go. The welcome is an overlay, not a route, so it never
+ * navigates at all.
+ */
+export type RootGate =
+  | { kind: 'redirect'; to: Exclude<PasswordRoute, null> }
+  | { kind: 'welcome' }
+  | { kind: 'app' };
+
+/** Paths the welcome never covers: signing in, the password form, the root. */
+const NO_WELCOME = ['/login', '/change-password', '/'];
+
+export function rootGate(input: {
+  signedIn: boolean;
+  /** `confirmedMustChange`: undefined until the profile has loaded. */
+  mustChange: boolean | undefined;
+  /** `welcomeNeeded`: undefined until it is known. */
+  welcome: boolean | undefined;
+  pathname: string;
+}): RootGate {
+  const to = passwordRedirect(input);
+  if (to) return { kind: 'redirect', to };
+  // The welcome waits for a confirmed "no temporary password", so it can
+  // never open over (or before) the password form.
+  if (
+    input.signedIn &&
+    input.mustChange === false &&
+    input.welcome === true &&
+    !NO_WELCOME.includes(input.pathname)
+  ) {
+    return { kind: 'welcome' };
+  }
+  return { kind: 'app' };
+}

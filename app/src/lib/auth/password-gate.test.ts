@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { confirmedMustChange, passwordRedirect } from './password-gate';
+import { confirmedMustChange, passwordRedirect, rootGate } from './password-gate';
 
 /** Feeds a run of profile snapshots through the gate, as the app does. */
 function run(snaps: ({ value: unknown; pending: boolean } | null)[]) {
@@ -63,5 +63,78 @@ describe('passwordRedirect', () => {
       { value: true, pending: false },
     ]);
     for (const c of confirmed) expect(at('/change-password', c)).toBeNull();
+  });
+});
+
+describe('rootGate', () => {
+  const gate = (
+    pathname: string,
+    mustChange: boolean | undefined,
+    welcome: boolean | undefined,
+    signedIn = true,
+  ) => rootGate({ signedIn, mustChange, welcome, pathname });
+
+  it('puts the temporary password before the welcome, and the welcome before the app', () => {
+    expect(gate('/home', true, true)).toEqual({ kind: 'redirect', to: '/change-password' });
+    expect(gate('/change-password', true, true)).toEqual({ kind: 'app' });
+    expect(gate('/change-password', false, true)).toEqual({ kind: 'redirect', to: '/home' });
+    expect(gate('/home', false, true)).toEqual({ kind: 'welcome' });
+    expect(gate('/home', false, false)).toEqual({ kind: 'app' });
+  });
+
+  it('shows the welcome only once the password flag is confirmed down', () => {
+    expect(gate('/home', undefined, true)).toEqual({ kind: 'app' });
+    expect(gate('/home', false, undefined)).toEqual({ kind: 'app' });
+  });
+
+  it('never covers sign-in, the form or the root with the welcome', () => {
+    for (const p of ['/login', '/change-password', '/']) {
+      expect(gate(p, false, true).kind).not.toBe('welcome');
+    }
+    expect(gate('/home', false, true, false)).toEqual({ kind: 'app' });
+  });
+
+  /**
+   * The T497 crash, replayed: sign in to a flagged account. The login screen
+   * sends you to /home, the root sends you on to the form, and every later
+   * render must settle. Each redirect moves the path; a loop would never stop.
+   */
+  it('settles in at most one redirect for every sign-in ordering', () => {
+    const orders: { mustChange: boolean | undefined; path: string }[][] = [
+      // Profile arrives after the login screen has moved to /home.
+      [
+        { mustChange: undefined, path: '/login' },
+        { mustChange: undefined, path: '/home' },
+        { mustChange: true, path: '/home' },
+      ],
+      // Profile arrives first, while still on /login.
+      [
+        { mustChange: true, path: '/login' },
+        { mustChange: true, path: '/home' },
+      ],
+      // Starts at the root route.
+      [
+        { mustChange: undefined, path: '/' },
+        { mustChange: true, path: '/' },
+        { mustChange: true, path: '/home' },
+      ],
+    ];
+    for (const steps of orders) {
+      let path = '';
+      let redirects = 0;
+      for (const step of steps) {
+        path = redirects ? path : step.path;
+        for (let guard = 0; guard < 10; guard++) {
+          const g = gate(path, step.mustChange, true);
+          if (g.kind !== 'redirect') break;
+          redirects += 1;
+          path = g.to;
+        }
+      }
+      expect(path).toBe('/change-password');
+      expect(redirects).toBe(1);
+      // And once there, the gate stays put for the whole session.
+      expect(gate('/change-password', true, true)).toEqual({ kind: 'app' });
+    }
   });
 });

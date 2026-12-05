@@ -1,9 +1,17 @@
-import { DarkTheme, DefaultTheme, Redirect, Stack, ThemeProvider, usePathname } from 'expo-router';
+import {
+  DarkTheme,
+  DefaultTheme,
+  Stack,
+  ThemeProvider,
+  usePathname,
+  useRootNavigationState,
+  useRouter,
+} from 'expo-router';
 import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
-import { useEffect, useMemo, useState } from 'react';
-import { Platform } from 'react-native';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { joinCodeNeeded } from '@kgc/shared';
@@ -15,8 +23,9 @@ import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
-import { usePhotoPrompt } from '@/lib/photo/prompt';
-import { passwordRedirect } from '@/lib/auth/password-gate';
+import { rootGate } from '@/lib/auth/password-gate';
+import { useWelcome } from '@/lib/welcome/use-welcome';
+import { WelcomeOverlay } from '@/components/welcome/welcome-overlay';
 import { AppAccessProvider, useAppAccess } from '@/lib/data/app-access';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
 import { initAppearance } from '@/lib/appearance';
@@ -66,7 +75,34 @@ function RootNavigator() {
   const { loading, user, profile, mustChangePassword } = useAuth();
   const { state: accessState, access } = useAppAccess();
   const pathname = usePathname();
+  const router = useRouter();
+  const navReady = Boolean(useRootNavigationState()?.key);
+  const welcome = useWelcome();
   const [timedOut, setTimedOut] = useState(false);
+  const moved = useRef<string | null>(null);
+
+  // The one decision (T498): temporary password, then the welcome, then the app.
+  const gate = rootGate({
+    signedIn: Boolean(user),
+    mustChange: mustChangePassword,
+    welcome: welcome.needed,
+    pathname,
+  });
+  const redirectTo = gate.kind === 'redirect' ? gate.to : null;
+
+  // Moved from an effect with the stack still mounted, once per destination
+  // and starting path, never by swapping the stack for a <Redirect>.
+  useEffect(() => {
+    if (!redirectTo) {
+      moved.current = null;
+      return;
+    }
+    if (!navReady) return;
+    const key = `${pathname}>${redirectTo}`;
+    if (moved.current === key) return;
+    moved.current = key;
+    router.replace(redirectTo);
+  }, [redirectTo, pathname, navReady, router]);
 
   useEffect(() => {
     if (!loading) return;
@@ -102,9 +138,9 @@ function RootNavigator() {
   //
   // Both directions are decided here and only here, on the server-confirmed
   // flag (`lib/auth/password-gate.ts`, T480 round 3). The form itself never
-  // redirects, so the two can no longer bounce off each other.
-  const gate = passwordRedirect({ signedIn: Boolean(user), mustChange: mustChangePassword, pathname });
-  if (gate) return <Redirect href={gate} />;
+  // redirects, so the two can no longer bounce off each other. The move itself
+  // is the effect above; while it is pending a plain cover hides whatever
+  // route is underneath, so nothing else is shown with the flag up.
 
   /**
    * The access window, and the event code.
@@ -126,7 +162,6 @@ function RootNavigator() {
 
   return (
     <>
-      {user ? <PhotoPrompt /> : null}
       <Stack>
         {/* Decides between /login and /home; no header, so it never flashes. */}
         <Stack.Screen name="index" options={{ headerShown: false }} />
@@ -151,9 +186,9 @@ function RootNavigator() {
           nothing. Its Sign out link is the way off it.
         */}
         <Stack.Screen name="change-password" options={{ headerShown: false }} />
-        {/* "Add a photo so people can find you" (T496): a sheet, skippable. */}
-        <Stack.Screen name="add-photo" options={{ headerShown: false, presentation: 'modal' }} />
       </Stack>
+      {redirectTo ? <GateCover /> : null}
+      {gate.kind === 'welcome' ? <WelcomeOverlay onDone={welcome.finish} /> : null}
     </>
   );
 }
@@ -225,8 +260,14 @@ function Themed() {
   );
 }
 
-/** Asks for a profile photo once after sign-in (T496). Renders nothing. */
-function PhotoPrompt() {
-  usePhotoPrompt();
-  return null;
+/** Covers the screen for the frame or two a password redirect takes. */
+function GateCover() {
+  const colors = useTheme();
+  return (
+    <View
+      testID="gate-cover"
+      pointerEvents="auto"
+      style={[StyleSheet.absoluteFill, { backgroundColor: colors.background }]}
+    />
+  );
 }

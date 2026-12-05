@@ -3426,6 +3426,25 @@ describe('a hidden community reply', () => {
   });
 });
 
+describe('the first-run welcome (T498)', () => {
+  it('lets an attendee record that they saw it, once, as a timestamp', async () => {
+    await assertFails(updateDoc(doc(asA(), `users/${A}`), { welcomedAt: 'yesterday' }));
+    await assertSucceeds(updateDoc(doc(asA(), `users/${A}`), { welcomedAt: new Date() }));
+    // Never moved: clearing it would bring the welcome back.
+    await assertFails(updateDoc(doc(asA(), `users/${A}`), { welcomedAt: new Date() }));
+  });
+
+  it('can travel with the profile save it ends with', async () => {
+    await assertSucceeds(
+      updateDoc(doc(asA(), `users/${A}`), { name: 'Ada', interests: ['Knowledge Graphs'], welcomedAt: new Date() }),
+    );
+  });
+
+  it('lets nobody record it on somebody else', async () => {
+    await assertFails(updateDoc(doc(asB(), `users/${A}`), { welcomedAt: new Date() }));
+  });
+});
+
 describe('the event code prompt', () => {
   it('lets an attendee record that they answered it, once', async () => {
     await assertSucceeds(updateDoc(doc(asA(), `users/${A}`), { joinedAt: new Date() }));

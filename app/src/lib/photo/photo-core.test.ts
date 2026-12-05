@@ -11,7 +11,6 @@ import {
   googlePhotoAtSize,
   isOwnAvatarUrl,
   PHOTO_MAX_BYTES,
-  shouldPromptForPhoto,
   targetSide,
 } from './photo-core';
 
@@ -124,21 +123,5 @@ describe('storage URLs', () => {
     );
     expect(googlePhotoAtSize('https://example.com/a.jpg')).toBeNull();
     expect(googlePhotoAtSize(null)).toBeNull();
-  });
-});
-
-describe('shouldPromptForPhoto', () => {
-  it('asks once a loaded profile has no photo and was not skipped', () => {
-    expect(shouldPromptForPhoto({ profileLoaded: true, skipped: false })).toBe(true);
-    expect(shouldPromptForPhoto({ profileLoaded: false, skipped: false })).toBe(false);
-    expect(shouldPromptForPhoto({ profileLoaded: true, skipped: true })).toBe(false);
-    expect(
-      shouldPromptForPhoto({
-        profileLoaded: true,
-        skipped: false,
-        photoURL: PROD,
-      }),
-    ).toBe(false);
-    expect(shouldPromptForPhoto({ profileLoaded: true, skipped: false, demo: true })).toBe(false);
   });
 });

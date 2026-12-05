@@ -214,6 +214,11 @@ export interface UserDoc extends BaseDoc {
    */
   joinedAt?: Timestamp;
   /**
+   * When this account finished or dismissed the first-run welcome (T498), so
+   * it is shown once per account. Absent until then. Written once by the app.
+   */
+  welcomedAt?: Timestamp;
+  /**
    * @deprecated Since T498 there is one graph avatar for everyone and no
    * picker, so the app neither writes nor reads this. Older builds wrote an
    * integer from 0 to 3, and the rules still accept it so they keep saving.

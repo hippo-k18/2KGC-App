@@ -12,6 +12,7 @@ import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { ICON_TILE, IconTile, ListRow, SectionHeader } from '@/components/list-row';
 import { Icon } from '@/components/icon';
 import { MyNetwork } from '@/components/graph/my-network';
+import { usePhotoEditor } from '@/components/photo-editor';
 import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
@@ -47,6 +48,7 @@ export default function MeScreen() {
   const colors = useTheme();
   const { event, branding } = useEventSettings();
   const router = useRouter();
+  const photo = usePhotoEditor();
   const { user, profile, profileError, retryProfile, isDemo } = useAuth();
   const { saved, error: savedError, retry: retrySaved } = useSavedSessions();
   const { threads, error: threadsError, retry: retryThreads } = useThreads(user?.uid);
@@ -240,16 +242,16 @@ export default function MeScreen() {
         </View>
 
         {profile && !profile.photoURL && !isDemo ? (
-          // Always here while there is no photo, so skipping the step after
-          // sign-in never loses it (T496).
+          // Always here while there is no photo, so skipping it on the welcome
+          // sheet never loses it (T496, T498).
           <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: Spacing.md }}>
             <ListRow
               testID="me-add-photo"
               leading={<IconTile icon="camera" />}
               leadingSize={ICON_TILE}
               title="Add a photo"
-              subtitle="So people you meet can find you"
-              onPress={() => router.push('/add-photo')}
+              subtitle={photo.busy ? 'Uploading your photo' : (photo.error ?? 'So people you meet can find you')}
+              onPress={photo.open}
               chevron
               first
               last
@@ -396,6 +398,7 @@ export default function MeScreen() {
           {appVersionLabel()}
         </Text>
       </Animated.ScrollView>
+      {photo.sheet}
     </View>
   );
 }
