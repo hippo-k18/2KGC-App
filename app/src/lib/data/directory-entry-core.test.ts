@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { INTERESTS } from '@kgc/shared';
+
 import { directoryEntryFields } from './directory-entry-core';
 
 const UID = 'abcDEF123';
@@ -12,7 +14,7 @@ describe('directoryEntryFields', () => {
         name: ' Ada ',
         title: 'CDO',
         company: 'Fernway',
-        interests: ['KG'],
+        interests: ['Knowledge Graphs'],
         photoURL: OWN,
       }),
     ).toEqual({
@@ -21,7 +23,7 @@ describe('directoryEntryFields', () => {
       name: 'Ada',
       title: 'CDO',
       company: 'Fernway',
-      interests: ['KG'],
+      interests: ['Knowledge Graphs'],
       photoURL: OWN,
     });
   });
@@ -49,10 +51,15 @@ describe('directoryEntryFields', () => {
   it('bounds what the rules bound', () => {
     const out = directoryEntryFields(UID, 'e', {
       name: 'x'.repeat(200),
-      interests: Array.from({ length: 30 }, (_, i) => `i${i}`),
+      interests: INTERESTS.map((i) => i.label),
     });
     expect((out.name as string).length).toBe(120);
     expect((out.interests as string[]).length).toBe(20);
+  });
+
+  it('writes interests in the current labels', () => {
+    const out = directoryEntryFields(UID, 'e', { name: 'A', interests: ['Health Care', 'EU Projects', 'Nonsense'] });
+    expect(out.interests).toEqual(['Healthcare & Life Sciences', 'Government & Public Sector']);
   });
 
   it('no longer writes the avatar style, even from an old profile', () => {

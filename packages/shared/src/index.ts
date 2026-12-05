@@ -55,3 +55,4 @@ export * from "./learn-render-core.js";
 export * from "./hubspot.js";
 export * from "./merch.js";
 export * from "./feedback.js";
+export * from "./interests.js";

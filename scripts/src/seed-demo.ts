@@ -10,7 +10,7 @@
  * the most sensitive asset here, and a prototype is exactly where it leaks.
  */
 import { createHash } from 'node:crypto';
-import { COLLECTIONS, EVENT_ID, MERCH_SEED, SUBCOLLECTIONS, reactionDocId, TIME_ZONE, threadIdFor } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, INDUSTRY_INTERESTS, MERCH_SEED, SUBCOLLECTIONS, TOPIC_INTERESTS, reactionDocId, TIME_ZONE, threadIdFor } from '@kgc/shared';
 import { Timestamp } from 'firebase-admin/firestore';
 
 import {
@@ -253,7 +253,13 @@ async function main() {
     const uid = `demo_${String(i).padStart(3, '0')}`;
     const company = ORGS[i % ORGS.length];
     const title = TITLES[i % TITLES.length];
-    const interests = [TRACKS[i % TRACKS.length].name, TRACKS[(i + 4) % TRACKS.length].name];
+    // One industry and two topics from the profile editor's list (T498), not
+    // track names: attendees pick from that list, so the sample should too.
+    const interests = [
+      INDUSTRY_INTERESTS[i % INDUSTRY_INTERESTS.length],
+      TOPIC_INTERESTS[i % TOPIC_INTERESTS.length],
+      TOPIC_INTERESTS[(i * 7 + 3) % TOPIC_INTERESTS.length],
+    ].filter((v, k, all) => all.indexOf(v) === k);
     // Every seventh attendee has opted out, so the demo has genuinely hidden
     // profiles and the privacy control can be shown to be real. Index 0 is the
     // account the demo signs in as, so it stays visible — a demo that opens on

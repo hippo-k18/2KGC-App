@@ -1,5 +1,7 @@
 import { useMemo } from 'react';
 
+import { migrateInterests } from '@kgc/shared';
+
 import { FIXTURE_ATTENDEE_SAVED, FIXTURE_ATTENDEES } from '@/data/demo/attendees';
 import { isFixtureId } from '@/data/demo/ids';
 import { useAuth } from '@/lib/auth/auth-provider';
@@ -40,11 +42,16 @@ export function useSuggestions(limit?: number): {
     const trackName = new Map(tracks.map((t) => [t.id, t.name]));
     const facts = (sessions ?? []).map((s) => ({
       id: s.id,
-      trackNames: s.trackIds?.length
-        ? s.trackIds.map((id) => trackName.get(id)).filter((n): n is string => Boolean(n))
-        : s.primaryTrackName
-          ? [s.primaryTrackName]
-          : [],
+      // Tracks are compared with interests, so they go through the same
+      // translation the interests did (T498): "Health Care" is now
+      // "Healthcare & Life Sciences".
+      trackNames: migrateInterests(
+        s.trackIds?.length
+          ? s.trackIds.map((id) => trackName.get(id)).filter((n): n is string => Boolean(n))
+          : s.primaryTrackName
+            ? [s.primaryTrackName]
+            : [],
+      ),
       tags: s.tags ?? [],
     }));
     const pool = candidatePool(
@@ -57,7 +64,7 @@ export function useSuggestions(limit?: number): {
     return rankSuggestions({
       me: {
         uid: user?.uid ?? null,
-        interests: profile?.interests ?? [],
+        interests: migrateInterests(profile?.interests),
         title: profile?.title,
         saved,
       },

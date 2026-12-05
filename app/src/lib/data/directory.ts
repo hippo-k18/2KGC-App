@@ -10,6 +10,7 @@ import {
   type SponsorDoc,
   type WithId,
   groupSponsorsByTier,
+  migrateInterests,
 } from '@kgc/shared';
 
 import { FIXTURE_SPEAKERS } from '@/data/demo/agenda';
@@ -50,7 +51,12 @@ export function useDirectory() {
   const { data, error, loading, status, retry } = useCollection<DirectoryEntry>(
     () => query(collection(getDb(), COLLECTIONS.directory), where('eventId', '==', EVENT_ID)),
     [],
-    (id, d) => ({ id, ...d }) as DirectoryEntry,
+    // Interests in today's labels (T498): a listing saved before the list
+    // changed still files under the right filter.
+    (id, d) => {
+      const entry = { id, ...d } as DirectoryEntry;
+      return { ...entry, interests: migrateInterests(entry.interests) };
+    },
     (a, b) => a.name.localeCompare(b.name),
   );
   const chosen = useMemo(

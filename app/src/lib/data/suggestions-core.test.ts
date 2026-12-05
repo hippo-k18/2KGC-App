@@ -111,7 +111,7 @@ describe('rankSuggestions', () => {
 
   it('ranks the sample attendees with real reasons', () => {
     const out = rankSuggestions({
-      me: { uid: 'me', interests: ['GenAI and RAG', 'Knowledge Graphs'], saved: ['demo-s-103'] },
+      me: { uid: 'me', interests: ['GenAI & LLMs', 'Knowledge Graphs'], saved: ['demo-s-103'] },
       pool: FIXTURE_ATTENDEES,
       sessions: FIXTURE_SESSIONS.map((s) => ({
         id: s.id,

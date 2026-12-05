@@ -3,18 +3,16 @@ import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'rea
 import { useRouter } from 'expo-router';
 import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
-import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, MAX_INTERESTS, migrateInterests } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
-import { DataErrorBanner } from '@/components/data-error';
-import { FilterChip } from '@/components/filter-chip';
+import { InterestPicker } from '@/components/interest-picker';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
-import { useTracks } from '@/lib/data/tracks';
 import { getDb } from '@/lib/firebase/client';
 import { directoryEntryFields } from '@/lib/data/directory-entry-core';
 import { removeProfilePhoto } from '@/lib/photo/photo';
@@ -31,16 +29,16 @@ import { removeProfilePhoto } from '@/lib/photo/photo';
  * itself while the mirror trigger is unbuilt. Saving a new job title that never
  * reaches the directory looks exactly like a save that failed.
  *
- * Interests are picked from the event's tracks rather than typed. Free text
- * would give "Ontologies", "ontology" and "Ontologies & Taxonomies" as three
- * different filters, which makes the People tab's interest row useless.
+ * Interests are picked from a fixed list (`@kgc/shared` interests.ts) rather
+ * than typed. Free text would give "Ontologies", "ontology" and "Ontologies &
+ * Taxonomies" as three different filters, which makes the People tab's
+ * interest row useless. A profile saved with old labels opens translated.
  */
 export default function EditProfileScreen() {
   const colors = useTheme();
   const router = useRouter();
   const { user, profile, isDemo } = useAuth();
   const [removing, setRemoving] = useState(false);
-  const { tracks, error: tracksError, retry: retryTracks } = useTracks();
 
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
@@ -59,14 +57,9 @@ export default function EditProfileScreen() {
     setTitle(profile.title ?? '');
     setCompany(profile.company ?? '');
     setBio(profile.bio ?? '');
-    setInterests(profile.interests ?? []);
+    setInterests(migrateInterests(profile.interests));
     setHydrated(true);
   }, [profile, hydrated]);
-
-  const toggleInterest = (t: string) =>
-    setInterests((prev) =>
-      prev.includes(t) ? prev.filter((i) => i !== t) : prev.length >= 20 ? prev : [...prev, t],
-    );
 
   async function save() {
     if (!user) return;
@@ -251,29 +244,8 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label={`Interests, ${interests.length}/20`}>
-            {/* The chips *are* the tracks, so a refused read leaves this section
-                empty and the attendee concludes the event has no topics to pick
-                from — and saves a profile with no interests, which is what the
-                People tab's filter row is built out of. */}
-            {tracksError ? (
-              <DataErrorBanner
-                error={tracksError}
-                subject="the list of topics"
-                onRetry={retryTracks}
-              />
-            ) : null}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm }}>
-              {tracks.map((t) => (
-                <FilterChip
-                  key={t.id}
-                  label={t.name}
-                  dotColor={t.color}
-                  selected={interests.includes(t.name)}
-                  onPress={() => toggleInterest(t.name)}
-                />
-              ))}
-            </View>
+          <Labelled label={`Interests, ${interests.length}/${MAX_INTERESTS}`}>
+            <InterestPicker value={interests} onChange={setInterests} testID="profile-interests" />
           </Labelled>
 
           {error ? (

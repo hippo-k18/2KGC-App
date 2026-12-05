@@ -1,4 +1,4 @@
-import type { UserDoc } from '@kgc/shared';
+import { migrateInterests, type UserDoc } from '@kgc/shared';
 
 import { isOwnAvatarUrl } from '@/lib/photo/photo-core';
 
@@ -36,7 +36,7 @@ export function directoryEntryFields(
     name: name.slice(0, 120),
     ...(title ? { title: title.slice(0, 120) } : {}),
     ...(company ? { company: company.slice(0, 120) } : {}),
-    interests: (profile.interests ?? []).slice(0, 20),
+    interests: migrateInterests(profile.interests),
     ...(isOwnAvatarUrl(uid, profile.photoURL) ? { photoURL: profile.photoURL } : {}),
   };
 }
