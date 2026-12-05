@@ -19,8 +19,6 @@ import {
 import { Enter, PreEventStrip, RefreshedNote } from '@/components/home/home-motion';
 import { MyDayTimeline } from '@/components/home/my-day';
 import { ScheduleStrip } from '@/components/home/schedule-strip';
-import { Ticker } from '@/components/home/ticker';
-import { buildTickerItems } from '@/components/home/ticker-core';
 import { ListRow } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
 import { SectionCard } from '@/components/section-card';
@@ -42,10 +40,8 @@ import { totalUnread, useThreads } from '@/lib/data/messages';
 import { useBlocked } from '@/lib/data/safety';
 import { unreadNotices, useNotifications } from '@/lib/data/notifications';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
-import { useSponsors } from '@/lib/data/directory';
 import {
   formatDayTab,
-  formatTime,
   formatTimeRange,
   useDays,
   useSessions,
@@ -75,8 +71,6 @@ const PILL_HEIGHT = 36;
 const MY_DAY_ITEMS = 4;
 /** Upcoming sessions listed when the schedule strip is open. */
 const STRIP_SESSIONS = 4;
-/** Sponsors on the ticker loop. */
-const TICKER_SPONSORS = 3;
 /** People in the Home carousel. */
 const CAROUSEL_PEOPLE = 10;
 /** How long the refresh spinner stays: long enough to read as an answer. */
@@ -101,9 +95,7 @@ const WEEKDAYS_LONG = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
  * Home, in the T491 layout.
  *
  * A large "Today" title with the date above it and two round buttons
- * (Messages with its unread badge, your avatar). Under it the ticker, a line
- * that scrolls the latest at reading speed: schedule changes, what is on and
- * next, announcements, sponsors. Then the navy "Happening now" hero with the
+ * (Messages with its unread badge, your avatar). Then the navy "Happening now" hero with the
  * KGC graph mesh in its corner, a countdown that ticks every 30 seconds and a
  * "Watch live" pill only while a streamed session is on or about to start.
  * Before the event a strip above it counts the days.
@@ -153,7 +145,6 @@ export default function HomeScreen() {
   const { messagingEnabled } = useAppAccess();
   const { notices, markRead } = useNotifications();
   const unreadNotes = unreadNotices(notices);
-  const { sponsors } = useSponsors();
 
   const failure = combineFailures([
     { error: sessionsError, subject: 'what is on now', retry: retrySessions },
@@ -215,29 +206,6 @@ export default function HomeScreen() {
     dayLabel: formatDayTab,
   });
 
-  const tickerItems = useMemo(
-    () =>
-      buildTickerItems({
-        changes: unreadNotes,
-        now: usingFallback ? [] : now,
-        next: next.slice(0, 2).map((s) => ({
-          id: s.id,
-          title: s.title,
-          when:
-            s.day === stamp.slice(0, 10)
-              ? formatTime(s.startsAtLocal)
-              : `${formatDayTab(s.day)}, ${formatTime(s.startsAtLocal)}`,
-        })),
-        announcements,
-        sponsors: (sponsors ?? []).slice(0, TICKER_SPONSORS).map((sp) => ({
-          id: sp.id,
-          name: sp.name,
-          booth: sp.boothLocation,
-        })),
-      }),
-    [unreadNotes, usingFallback, now, next, stamp, announcements, sponsors],
-  );
-
   // Entrance order, so each section comes in a beat after the one above.
   let order = 0;
 
@@ -283,8 +251,6 @@ export default function HomeScreen() {
         }>
         {failure ? <DataErrorBanner {...failure} /> : null}
         <RefreshedNote stamp={refreshedAt} />
-
-        <Ticker items={tickerItems} />
 
         {preEvent && days[0] ? (
           <Enter index={order++}>
