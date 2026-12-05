@@ -10,7 +10,7 @@
  * the most sensitive asset here, and a prototype is exactly where it leaks.
  */
 import { createHash } from 'node:crypto';
-import { COLLECTIONS, EVENT_ID, MERCH_SEED, SUBCOLLECTIONS, TIME_ZONE, threadIdFor } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, MERCH_SEED, SUBCOLLECTIONS, reactionDocId, TIME_ZONE, threadIdFor } from '@kgc/shared';
 import { Timestamp } from 'firebase-admin/firestore';
 
 import {
@@ -425,13 +425,29 @@ async function main() {
       // a client from writing them — so this script always seeds 0 regardless
       // of how many replies land below. `onReplyWrite` (functions/SPEC.md #1)
       // corrects `replyCount` to the real count within moments of a fresh
-      // seed, the same trigger a reply added through the app fires. No
-      // reactions are seeded, so `reactionCount` stays 0 until
-      // `onReactionWrite` exists too.
+      // seed, the same trigger a reply added through the app fires.
+      // `onReactionWrite` does the same for the reactions seeded below (none
+      // on seed-post-0, which tests/functions uses as a clean baseline).
       status: 'visible', replyCount: 0, reactionCount: 0,
     });
 
-    p.replies.forEach((body, r) => {
+    // One document per person per emoji, `{uid}__{key}`: the shape the rules
+    // accept from the app (T498).
+    const seedReactions = (path: string, list: [number, string][] | undefined) => {
+      for (const [n, emoji] of list ?? []) {
+        const uid = `demo_${String(n % ATTENDEE_COUNT).padStart(3, '0')}`;
+        const id = reactionDocId(uid, emoji);
+        if (!id) throw new Error(`Seed reaction ${emoji} is not in COMMUNITY_REACTIONS`);
+        push(path, id, { uid, emoji, createdAt: now() });
+      }
+    };
+    seedReactions(`${COLLECTIONS.communityPosts}/seed-post-${i}/${SUBCOLLECTIONS.reactions}`, p.reactions);
+
+    p.replies.forEach((reply, r) => {
+      const { body, parent, reactions } =
+        typeof reply === 'string' ? { body: reply, parent: undefined, reactions: undefined } : reply;
+      const replyPath = `${COLLECTIONS.communityPosts}/seed-post-${i}/${SUBCOLLECTIONS.replies}`;
+      seedReactions(`${replyPath}/seed-reply-${r}/${SUBCOLLECTIONS.reactions}`, reactions);
       push(
         `${COLLECTIONS.communityPosts}/seed-post-${i}/${SUBCOLLECTIONS.replies}`,
         `seed-reply-${r}`,
@@ -447,6 +463,8 @@ async function main() {
           // query. A reply that carries the field is one the rules and the
           // query can both reason about.
           status: 'visible',
+          // A reply to an earlier reply in the same post (T498 threads).
+          ...(parent !== undefined ? { parentId: `seed-reply-${parent}` } : {}),
           // Explicit ascending times, not `serverTimestamp()`: the thread reads
           // `orderBy('createdAt')`, and a batch of server timestamps can resolve
           // close enough together to shuffle a conversation into nonsense.

@@ -580,7 +580,22 @@ export function makeSessions(speakerCount: number): SeedSession[] {
  * something, and one post is left empty so the genuine "No replies yet" state is
  * still reachable.
  */
-export const COMMUNITY_POSTS = [
+/**
+ * A reply is a string, or `{ body, parent }` to answer an earlier reply in the
+ * same post by its index (T498 threads). `reactions` lists who reacted with
+ * what, by attendee number; replies take `reactions` the same way.
+ */
+export type FixtureReply =
+  | string
+  | { body: string; parent?: number; reactions?: [number, string][] };
+
+export const COMMUNITY_POSTS: {
+  category: string;
+  title: string;
+  body: string;
+  replies: FixtureReply[];
+  reactions?: [number, string][];
+}[] = [
   {
     category: 'ride-share',
     title: 'Tram from Manhattan around 08:00?',
@@ -595,12 +610,16 @@ export const COMMUNITY_POSTS = [
     category: 'meetup',
     title: 'SHACL users, informal lunch Wednesday',
     body: 'Grabbing lunch outside VEEC at 12:15 if anyone wants to compare validation war stories.',
+    reactions: [[3, '👍'], [8, '👍'], [12, '👍'], [3, '🎉'], [17, '❤️'], [21, '😂'], [8, '👀']],
     replies: [
-      'Count me in. Bringing a horror story about recursive shapes.',
+      { body: 'Count me in. Bringing a horror story about recursive shapes.', reactions: [[4, '😂'], [9, '😂']] },
       'Is this still on if it rains?',
-      'There is covered seating on the north side, so yes.',
-      'Joining late, will find you around 12:40.',
+      { body: 'There is covered seating on the north side, so yes.', parent: 1, reactions: [[5, '👍']] },
+      { body: 'Joining late, will find you around 12:40.', parent: 0 },
       'We ended up with eleven people last year, worth booking ahead.',
+      { body: 'Where did you book?', parent: 4 },
+      { body: 'The taqueria on 2nd. They take groups of twelve.', parent: 5, reactions: [[11, '🙏']] },
+      { body: 'Booked for twelve under SHACL. See you there.', parent: 6, reactions: [[3, '🎉'], [14, '🎉']] },
     ],
   },
   {
@@ -622,9 +641,10 @@ export const COMMUNITY_POSTS = [
     category: 'ice-breakers',
     title: 'First KGC: what should I not miss?',
     body: 'Coming from a pure relational background. What would you tell a first-timer?',
+    reactions: [[2, '❤️'], [6, '❤️'], [19, '👋'], [23, '👍']],
     replies: [
-      'The Tuesday keynote, then talk to people in the hallway instead of filling every slot.',
-      'Came from SQL myself two years ago, and the modelling track is where it clicked.',
+      { body: 'The Tuesday keynote, then talk to people in the hallway instead of filling every slot.', reactions: [[7, '💯'], [10, '👍'], [13, '💯']] },
+      { body: 'Came from SQL myself two years ago, and the modelling track is where it clicked.', parent: 0 },
       'Do not skip the lightning talks. Best signal-to-noise of the week.',
       'Say hello to the sponsors on day one, they are far less busy then.',
     ],
