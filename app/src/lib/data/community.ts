@@ -277,8 +277,8 @@ function reactionsPath(t: ReactionTarget): [string, ...string[]] {
  *
  * One document per person per emoji, so the counts, the reader's own chips
  * and the "who reacted" list all come from this one listener and agree with
- * each other. A pre-T498 document keyed by the bare uid is read as that
- * person's 👍 (`normaliseReaction`). The post screen opens one of these for
+ * each other. Older documents (build 4's short names, and the pre-T498 bare
+ * uid) read as their emoji (`normaliseReaction`). The post screen opens one of these for
  * the post and one per reply on screen, bounded by `PAGE_SIZE`.
  */
 export function useReactions(target: ReactionTarget | null) {
@@ -286,7 +286,7 @@ export function useReactions(target: ReactionTarget | null) {
   const { data, error } = useCollection<RawReaction>(
     () => (path ? collection(getDb(), ...path) : null),
     [path?.join('/')],
-    (id, d) => ({ id, uid: d?.uid, emoji: d?.emoji }),
+    (id, d) => ({ id, uid: d?.uid, emoji: d?.emoji, createdAt: d?.createdAt }),
   );
   return { reactions: data, error };
 }
@@ -308,7 +308,7 @@ export async function toggleReaction(
     if (step.action === 'add') {
       await setDoc(doc(getDb(), ...path, step.docId), {
         uid,
-        emoji,
+        emoji: step.emoji,
         createdAt: serverTimestamp(),
       });
     } else if (step.action === 'remove') {

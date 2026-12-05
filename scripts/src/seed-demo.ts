@@ -443,7 +443,7 @@ async function main() {
       for (const [n, emoji] of list ?? []) {
         const uid = `demo_${String(n % ATTENDEE_COUNT).padStart(3, '0')}`;
         const id = reactionDocId(uid, emoji);
-        if (!id) throw new Error(`Seed reaction ${emoji} is not in COMMUNITY_REACTIONS`);
+        if (!id) throw new Error(`Seed reaction ${emoji} is not one emoji`);
         push(path, id, { uid, emoji, createdAt: now() });
       }
     };

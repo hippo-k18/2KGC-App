@@ -132,7 +132,10 @@ describe('reactions on a post', () => {
 
   it('binds the id to the emoji, so each emoji is one document per person', async () => {
     // The id says heart, the body says thumbs up: a second thumb by another name.
-    await assertFails(setDoc(doc(as(A), `${POST}/reactions/${id(A, '❤️')}`), reaction(A, '👍')));
+    // (Build 4's short names. A hex key that does not spell its emoji passes
+    // the rules and is dropped by the app and the trigger: see
+    // community-reactions-any-emoji.test.ts.)
+    await assertFails(setDoc(doc(as(A), `${POST}/reactions/${A}__heart`), reaction(A, '👍')));
     // Any id that is not {uid}__{key}.
     await assertFails(setDoc(doc(as(A), `${POST}/reactions/${A}__thumbsup2`), reaction(A, '👍')));
     await assertFails(setDoc(doc(as(A), `${POST}/reactions/${A}_thumbsup`), reaction(A, '👍')));
@@ -142,7 +145,7 @@ describe('reactions on a post', () => {
     await assertFails(setDoc(doc(as(A), `${POST}/reactions/${A}`), reaction(A, '👍')));
   });
 
-  it('refuses an emoji outside the list', async () => {
+  it('refuses a build 4 short name that does not name its emoji', async () => {
     await assertFails(setDoc(doc(as(A), `${POST}/reactions/${A}__poop`), reaction(A, '💩')));
     await assertFails(setDoc(doc(as(A), `${POST}/reactions/${A}__thumbsup`), reaction(A, '👍🏿')));
     await assertFails(setDoc(doc(as(A), `${POST}/reactions/${A}__thumbsup`), { uid: A, emoji: 1 }));

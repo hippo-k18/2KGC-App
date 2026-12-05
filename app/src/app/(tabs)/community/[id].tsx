@@ -42,6 +42,7 @@ import {
 } from '@/lib/data/community';
 import {
   chipsWithQuickRow,
+  myReactionIdentities,
   reactionsSentence,
   summariseReactions,
   type RawReaction,
@@ -228,7 +229,7 @@ export default function PostScreen() {
   };
   const openPicker = (target: ReactionTarget, raws: RawReaction[], summary: ReactionSummary[]) => {
     setPicker({
-      mine: new Set(summary.filter((s) => s.mine).map((s) => s.emoji)),
+      mine: myReactionIdentities(summary),
       pick: (emoji) => void react(target, raws, emoji),
     });
     setPickerOpen(true);
