@@ -97,9 +97,10 @@ export function useCommunityPosts(category: string | null) {
     (id, d) => ({ id, ...d }) as Post,
   );
   /*
-   * The sample board (T503). `sample` shows only the bundled topics, `auto`
-   * puts any real posts above them, `real` shows only Firestore. In `sample`
-   * mode a failed real read is not this board's error: nothing real is shown.
+   * The sample board (T503, T503b). Real posts always show, newest first, with
+   * the read-only sample topics below them in `sample` and `auto`; `real`
+   * shows only Firestore. In `sample` mode the sample covers a slow or failed
+   * read, so the board shows it instead of a spinner or an error.
    */
   const mode = modes.community;
   const chosen = useMemo(
@@ -112,13 +113,13 @@ export function useCommunityPosts(category: string | null) {
       ),
     [mode, data, status, category],
   );
-  const sampleOnly = mode === 'sample';
+  const sampleCovers = mode === 'sample';
   return {
     posts: chosen.data,
     /** True when sample topics are on the board, for the "Sample content" note. */
-    hasSample: mode !== 'real' && (sampleOnly || chosen.hasSample),
-    error: sampleOnly ? null : error,
-    loading: sampleOnly ? false : loading,
+    hasSample: chosen.hasSample,
+    error: sampleCovers ? null : error,
+    loading: sampleCovers ? false : loading,
     retry,
   };
 }

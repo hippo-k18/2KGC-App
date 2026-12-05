@@ -10,7 +10,9 @@
  *
  * Three modes per section:
  *
- * - `sample` shows only the bundled sample, whatever Firestore holds.
+ * - `sample` shows only the bundled sample, whatever Firestore holds. The
+ *   exception is `community`: attendees post there, so real posts always show,
+ *   above the read-only sample topics (T503b).
  * - `auto` shows real data once there is any. For most sections that means the
  *   sample stands in only while the collection is empty; for `community` the
  *   real posts sit above the sample ones.

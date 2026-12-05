@@ -85,7 +85,8 @@ export default async function AppBrandingPage() {
         <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
           Choose what each section of the attendee app shows. Sample shows the built-in sample
           content only. Auto shows real data once there is any. Real never shows sample content.
-          The app labels sample content as such.
+          Community is the exception: new posts always show, at the top, with any sample topics
+          below them. The app labels sample content as such.
         </p>
         <AppContentForm sources={resolveAppContentSources(content.sources)} />
         {content.updatedBy && (

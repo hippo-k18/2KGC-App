@@ -112,9 +112,34 @@ describe('chooseCommunity', () => {
   const SAMPLE = [{ id: 'demo-post-1' }, { id: 'demo-post-2' }];
   const REAL = [{ id: 'abc' }];
 
-  it('sample: the sample board only, real posts left out', () => {
-    expect(chooseCommunity('sample', REAL, 'ready', SAMPLE)).toEqual({ data: SAMPLE, hasSample: true, hasReal: false });
+  it('sample: real posts are never hidden, they sit above the sample topics', () => {
+    expect(chooseCommunity('sample', REAL, 'ready', SAMPLE)).toEqual({
+      data: [...REAL, ...SAMPLE],
+      hasSample: true,
+      hasReal: true,
+    });
+  });
+
+  it('sample: a new post appears at the top, above every sample topic', () => {
+    // The live query is newest first, so a just-posted topic is REAL[0].
+    const NEW = { id: 'justPosted' };
+    const board = chooseCommunity('sample', [NEW, ...REAL], 'ready', SAMPLE).data!;
+    expect(board[0]).toBe(NEW);
+    expect(board.slice(0, 2).every((p) => !p.id.startsWith('demo-'))).toBe(true);
+    expect(board.slice(2)).toEqual(SAMPLE);
+  });
+
+  it('sample: the sample covers a loading or failed read, and an empty board', () => {
     expect(chooseCommunity('sample', null, 'loading', SAMPLE).data).toEqual(SAMPLE);
+    expect(chooseCommunity('sample', null, 'error', SAMPLE).data).toEqual(SAMPLE);
+    expect(chooseCommunity('sample', [], 'ready', SAMPLE)).toEqual({ data: SAMPLE, hasSample: true, hasReal: false });
+  });
+
+  it('never hides a real post in any mode once the read is ready', () => {
+    for (const mode of ['sample', 'auto', 'real'] as const) {
+      const data = chooseCommunity(mode, REAL, 'ready', SAMPLE).data!;
+      for (const p of REAL) expect(data, mode).toContain(p);
+    }
   });
 
   it('auto: real posts above the sample ones', () => {

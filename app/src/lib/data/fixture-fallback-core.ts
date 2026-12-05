@@ -84,13 +84,16 @@ export function withFallback<T>(
 }
 
 /**
- * The community board's rule, which differs from the other sections in `auto`:
- * real posts do not replace the sample, they sit above it, so a board with one
- * real post is not suddenly a board with one post.
+ * The community board's rule, which differs from the other sections: real
+ * posts are never hidden by a sample (T503b). People post on the board, so a
+ * sample that replaced their posts would swallow every new topic.
  *
- * `real` never shows a sample post and `sample` never shows a real one. While
- * the real posts load (or after a failed read) `auto` shows nothing rather
- * than the sample alone, for the same reason `chooseSource` does.
+ * - `sample`: real posts first, then the read-only sample topics. While the
+ *   real posts load, or if the read fails, the sample alone, so the board is
+ *   never blank.
+ * - `auto`: real posts first, then the sample, once the real read is ready;
+ *   nothing while it loads, as `chooseSource` does.
+ * - `real`: real posts only.
  */
 export function chooseCommunity<T>(
   mode: SourceMode,
@@ -98,7 +101,9 @@ export function chooseCommunity<T>(
   status: ReadStatus,
   sample: T[],
 ): { data: T[] | null; hasSample: boolean; hasReal: boolean } {
-  if (mode === 'sample') return { data: sample, hasSample: sample.length > 0, hasReal: false };
+  if (mode === 'sample' && (status !== 'ready' || real === null)) {
+    return { data: sample, hasSample: sample.length > 0, hasReal: false };
+  }
   if (mode === 'real' || status !== 'ready' || real === null) {
     return { data: real, hasSample: false, hasReal: (real?.length ?? 0) > 0 };
   }
