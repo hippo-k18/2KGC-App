@@ -1,6 +1,6 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Keyboard, Modal, Pressable, ScrollView, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -13,6 +13,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { DECORATIVE } from '@/components/a11y';
+import { BottomSheet } from '@/components/bottom-sheet';
 import { Button } from '@/components/button';
 import { EmptyState } from '@/components/empty-state';
 import { DropdownFilter } from '@/components/dropdown-filter';
@@ -993,43 +994,31 @@ function FromSheet({
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   return (
-    <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-        onPress={onClose}
-        style={{ flex: 1, backgroundColor: colors.scrim }}
-      />
-      <View
-        style={{
-          maxHeight: '75%',
-          paddingTop: Spacing.md,
-          paddingBottom: Math.max(insets.bottom, Spacing.md),
-          borderTopLeftRadius: Radius.xl,
-          borderTopRightRadius: Radius.xl,
-          backgroundColor: colors.surface,
-        }}>
-        <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: Layout.titleGutter, paddingBottom: Spacing.sm }}>
-          <Text variant="title3" accessibilityRole="header" style={{ flex: 1 }}>
-            Where are you?
-          </Text>
-          <CloseButton label="Close" onPress={onClose} />
-        </View>
-        <ScrollView keyboardShouldPersistTaps="handled">
-          <SheetRow icon="mappin" title="Pick a spot on the map" onPress={onPickOnMap} />
-          {VENUE.startPoints.map((sp) => (
-            <SheetRow
-              key={sp.id}
-              icon="mappin.and.ellipse"
-              title={sp.name}
-              subtitle={sp.hint}
-              selected={sp.id === current}
-              onPress={() => onPick(sp.id)}
-            />
-          ))}
-        </ScrollView>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      testID="map-start-sheet"
+      style={{ maxHeight: '75%', paddingBottom: Math.max(insets.bottom, Spacing.md) }}>
+      <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: Layout.titleGutter, paddingBottom: Spacing.sm }}>
+        <Text variant="title3" accessibilityRole="header" style={{ flex: 1 }}>
+          Where are you?
+        </Text>
+        <CloseButton label="Close" onPress={onClose} />
       </View>
-    </Modal>
+      <ScrollView keyboardShouldPersistTaps="handled">
+        <SheetRow icon="mappin" title="Pick a spot on the map" onPress={onPickOnMap} />
+        {VENUE.startPoints.map((sp) => (
+          <SheetRow
+            key={sp.id}
+            icon="mappin.and.ellipse"
+            title={sp.name}
+            subtitle={sp.hint}
+            selected={sp.id === current}
+            onPress={() => onPick(sp.id)}
+          />
+        ))}
+      </ScrollView>
+    </BottomSheet>
   );
 }
 

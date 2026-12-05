@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Modal, Pressable, Share, View } from 'react-native';
+import { Linking, Pressable, Share, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { useLocalSearchParams } from 'expo-router';
 import {
@@ -24,6 +24,7 @@ import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
+import { BottomSheet } from '@/components/bottom-sheet';
 import { Button, SquareIconButton } from '@/components/button';
 import { Chevron, Icon, type IconName } from '@/components/icon';
 import { ListRow, SectionHeader } from '@/components/list-row';
@@ -207,68 +208,55 @@ function CalendarSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close calendar options"
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
-        <Pressable
-          // Swallows the backdrop's press without becoming a control itself.
-          onPress={() => {}}
-          accessible={false}
-          style={{
-            backgroundColor: colors.background,
-            borderTopLeftRadius: Radius.lg,
-            borderTopRightRadius: Radius.lg,
-            paddingBottom: Spacing.xl,
-            gap: Spacing.md,
-          }}>
-          <Text
-            variant="title3"
-            accessibilityRole="header"
-            style={{
-              paddingHorizontal: Layout.titleGutter,
-              paddingTop: Spacing.lg,
-            }}>
-            Add to calendar
-          </Text>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      backdropLabel="Close calendar options"
+      testID="calendar-sheet"
+      style={{ backgroundColor: colors.background, paddingBottom: Spacing.xl, gap: Spacing.md }}>
+      <Text
+        variant="title3"
+        accessibilityRole="header"
+        style={{
+          paddingHorizontal: Layout.titleGutter,
+          paddingTop: Spacing.sm,
+        }}>
+        Add to calendar
+      </Text>
 
-          <View style={{ marginHorizontal: Layout.cardGutter }}>
-            <ListRow
-              title="Google Calendar"
-              trailing={<Chevron />}
-              first
-              onPress={() => open(links.google)}
-            />
-            <ListRow
-              title="Outlook.com"
-              trailing={<Chevron />}
-              onPress={() => open(links.outlook)}
-            />
-            <ListRow
-              // Apple Calendar is the one most attendees on this screen are
-              // holding, so it leads the label — but the file is a plain `.ics`
-              // and opens in anything, which the subtitle says rather than
-              // leaving Android readers to guess the row is not for them.
-              title="Apple Calendar or other"
-              subtitle={`Downloads an .ics file for ${title}.`}
-              trailing={<Chevron />}
-              last
-              onPress={() => open(links.ics)}
-            />
-          </View>
+      <View style={{ marginHorizontal: Layout.cardGutter }}>
+        <ListRow
+          title="Google Calendar"
+          trailing={<Chevron />}
+          first
+          onPress={() => open(links.google)}
+        />
+        <ListRow
+          title="Outlook.com"
+          trailing={<Chevron />}
+          onPress={() => open(links.outlook)}
+        />
+        <ListRow
+          // Apple Calendar is the one most attendees on this screen are
+          // holding, so it leads the label — but the file is a plain `.ics`
+          // and opens in anything, which the subtitle says rather than
+          // leaving Android readers to guess the row is not for them.
+          title="Apple Calendar or other"
+          subtitle={`Downloads an .ics file for ${title}.`}
+          trailing={<Chevron />}
+          last
+          onPress={() => open(links.ics)}
+        />
+      </View>
 
-          {/* The same sentence the website prints under its three links. The
-              entries carry UTC instants, so every calendar app shows them in the
-              reader's own zone — correct, and the moment somebody joining from
-              London wonders whether the agenda lied to them. */}
-          <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: Layout.titleGutter }}>
-            Your calendar shows times in your own time zone.
-          </Text>
-        </Pressable>
-      </Pressable>
-    </Modal>
+      {/* The same sentence the website prints under its three links. The
+          entries carry UTC instants, so every calendar app shows them in the
+          reader's own zone — correct, and the moment somebody joining from
+          London wonders whether the agenda lied to them. */}
+      <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: Layout.titleGutter }}>
+        Your calendar shows times in your own time zone.
+      </Text>
+    </BottomSheet>
   );
 }
 

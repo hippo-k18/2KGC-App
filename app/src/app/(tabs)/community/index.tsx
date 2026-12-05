@@ -16,6 +16,7 @@ import { WORD_FILTER_MESSAGE, findBlockedWord, type Timestamp } from '@kgc/share
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
+import { BottomSheet } from '@/components/bottom-sheet';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { EmptyState } from '@/components/empty-state';
@@ -614,55 +615,43 @@ function SortSheet({
   const colors = useTheme();
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close sort options"
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      backdropLabel="Close sort options"
+      testID="community-sort-sheet"
+      style={{ paddingBottom: Spacing.lg }}>
+      <Text
+        variant="label"
+        tone="secondary"
+        accessibilityRole="header"
+        style={{ paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm }}>
+        Sort by
+      </Text>
+      {SORTS.map((option) => (
         <Pressable
-          // Swallows the backdrop's press without becoming a control itself.
-          onPress={() => {}}
-          accessible={false}
-          style={{
-            backgroundColor: colors.surface,
-            borderTopLeftRadius: Radius.lg,
-            borderTopRightRadius: Radius.lg,
-            paddingVertical: Spacing.sm,
-          }}>
-          <Text
-            variant="label"
-            tone="secondary"
-            accessibilityRole="header"
-            style={{ paddingHorizontal: Spacing.md, paddingVertical: Spacing.sm }}>
-            Sort by
-          </Text>
-          {SORTS.map((option) => (
-            <Pressable
-              key={option.id}
-              onPress={() => onSelect(option.id)}
-              accessibilityRole="menuitem"
-              accessibilityLabel={option.label}
-              accessibilityState={{ selected: option.id === value }}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: Spacing.sm,
-                paddingHorizontal: Spacing.md,
-                paddingVertical: Spacing.sm + Spacing.xs,
-                minHeight: HIT_TARGET,
-                backgroundColor: pressed ? colors.surfacePressed : 'transparent',
-              })}>
-              <Text tone={option.id === value ? 'tint' : 'primary'}>{option.label}</Text>
-              {option.id === value ? (
-                <Icon name="checkmark.circle.fill" size={20} color={colors.tint} />
-              ) : null}
-            </Pressable>
-          ))}
+          key={option.id}
+          onPress={() => onSelect(option.id)}
+          accessibilityRole="menuitem"
+          accessibilityLabel={option.label}
+          accessibilityState={{ selected: option.id === value }}
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: Spacing.sm,
+            paddingHorizontal: Spacing.md,
+            paddingVertical: Spacing.sm + Spacing.xs,
+            minHeight: HIT_TARGET,
+            backgroundColor: pressed ? colors.surfacePressed : 'transparent',
+          })}>
+          <Text tone={option.id === value ? 'tint' : 'primary'}>{option.label}</Text>
+          {option.id === value ? (
+            <Icon name="checkmark.circle.fill" size={20} color={colors.tint} />
+          ) : null}
         </Pressable>
-      </Pressable>
-    </Modal>
+      ))}
+    </BottomSheet>
   );
 }
 
