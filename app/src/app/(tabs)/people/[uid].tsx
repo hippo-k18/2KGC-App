@@ -175,7 +175,6 @@ export default function PersonScreen() {
               self={isMe}
               seed={person.uid}
               interests={person.interests}
-              variant={person.avatarVariant}
             />
           </View>
           <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>

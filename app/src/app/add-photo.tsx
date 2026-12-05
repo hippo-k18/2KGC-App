@@ -92,7 +92,6 @@ export default function AddPhotoScreen() {
             name={profile?.name ?? 'You'}
             seed={user?.uid}
             interests={profile?.interests}
-            variant={profile?.avatarVariant}
             size={PREVIEW}
             self
             graphOnly

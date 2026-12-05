@@ -38,7 +38,7 @@ export type PhotoResult =
 type Profile = Partial<
   Pick<
     UserDoc,
-    'name' | 'title' | 'company' | 'interests' | 'avatarVariant' | 'photoURL' | 'visibleInDirectory'
+    'name' | 'title' | 'company' | 'interests' | 'photoURL' | 'visibleInDirectory'
   >
 >;
 

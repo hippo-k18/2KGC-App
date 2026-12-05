@@ -106,7 +106,6 @@ export function SuggestedCarousel({
                 size={CARD_AVATAR}
                 seed={s.person.uid}
                 interests={s.person.interests}
-                variant={s.person.avatarVariant}
               />
             </View>
             <Text variant="heading" numberOfLines={2}>
@@ -145,7 +144,6 @@ export function SuggestedRows({ suggestions }: { suggestions: Suggestion[] }) {
               company={s.person.company}
               seed={s.person.uid}
               interests={s.person.interests}
-              variant={s.person.avatarVariant}
             />
           }
           title={s.person.name}

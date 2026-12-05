@@ -177,7 +177,6 @@ export default function MessagesScreen() {
               company={personFor(other)?.company}
               seed={other === DELETED_USER_ID ? undefined : other}
               interests={personFor(other)?.interests}
-              variant={personFor(other)?.avatarVariant}
               preview={item.lastMessage}
               unread={item.unread?.[user?.uid ?? ''] ?? 0}
               at={item.lastMessageAt}
@@ -325,7 +324,6 @@ function ThreadRow({
   company,
   seed,
   interests,
-  variant,
   preview,
   unread,
   at,
@@ -338,7 +336,6 @@ function ThreadRow({
   company?: string;
   seed?: string;
   interests?: string[];
-  variant?: number;
   preview?: string;
   unread: number;
   at?: Timestamp;
@@ -383,7 +380,6 @@ function ThreadRow({
             size={INBOX_AVATAR}
             seed={seed}
             interests={interests}
-            variant={variant}
           />
           {unread > 0 ? (
             <View

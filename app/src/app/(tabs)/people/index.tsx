@@ -515,7 +515,6 @@ export default function PeopleScreen() {
                 company={p.company}
                 seed={p.uid}
                 avatarInterests={p.interests}
-                avatarVariant={p.avatarVariant}
                 lines={[[p.title, p.company].filter(Boolean).join(', ')]}
                 tags={p.interests ?? []}
                 onPress={() => router.push({ pathname: '/people/[uid]', params: { uid: p.uid } })}
@@ -612,7 +611,6 @@ function DirectoryRow({
   company,
   seed,
   avatarInterests,
-  avatarVariant,
   logoURL,
   logoId,
   lines,
@@ -629,7 +627,6 @@ function DirectoryRow({
   /** The uid or speaker id the graph avatar is drawn from. */
   seed?: string;
   avatarInterests?: string[];
-  avatarVariant?: number;
   logoURL?: string;
   /** Sponsor or exhibitor id: sample ones carry a bundled logo instead of a URL. */
   logoId?: string;
@@ -658,7 +655,6 @@ function DirectoryRow({
           size={ROW_AVATAR}
           seed={seed}
           interests={avatarInterests}
-          variant={avatarVariant}
         />
       ) : (
         <SponsorLogo name={name} logoURL={logoURL} id={logoId} size={ROW_AVATAR} />

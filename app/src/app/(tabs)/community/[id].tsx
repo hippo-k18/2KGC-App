@@ -175,7 +175,6 @@ export default function PostScreen() {
           company={profile?.company}
           seed={authorId}
           interests={profile?.interests}
-          variant={profile?.avatarVariant}
           size={size}
           self
         />
@@ -189,7 +188,6 @@ export default function PostScreen() {
         company={p.company}
         seed={p.uid}
         interests={p.interests}
-        variant={p.avatarVariant}
         size={size}
       />
     ) : null;

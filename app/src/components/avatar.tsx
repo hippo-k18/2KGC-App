@@ -3,7 +3,6 @@ import { Image, View, type ImageSourcePropType } from 'react-native';
 
 import { announced, DECORATIVE } from '@/components/a11y';
 import { Edge, Node } from '@/components/graph/primitives';
-import { Text } from '@/components/text';
 import { AVATAR_SIZE, AvatarTints, GraphAvatarTints } from '@/constants/theme';
 import { DEMO_LOGOS } from '@/data/demo/logos';
 import { useScheme, useTheme } from '@/hooks/use-theme';
@@ -29,10 +28,10 @@ const SOFT = 0.42;
  * choice rather than leaving an empty grey circle.
  *
  * The drawing comes from `lib/avatar/graph-avatar-core.ts`: the seed (a uid,
- * else the name) picks the colour and the layout, the interests shape the
- * graph, and `variant` is the concept the person chose on Edit profile
- * (constellation, orbit, lattice or monogram). So the same person is the same
- * drawing everywhere, which keeps a list scannable instead of uniform. The six
+ * else the name) picks the colour and the layout, and the interests shape the
+ * graph. Everyone gets the constellation: the other concepts, Monogram among
+ * them, and the picker for them were removed (T498). So the same person is the
+ * same drawing everywhere, which keeps a list scannable instead of uniform. The six
  * pairs live in `theme.ts` as `GraphAvatarTints`, one set per colour scheme.
  *
  * Cheap in long lists: the geometry is cached by input, the component is
@@ -60,7 +59,6 @@ export const Avatar = memo(AvatarImpl, (a, b) =>
   a.label === b.label &&
   a.self === b.self &&
   a.seed === b.seed &&
-  a.variant === b.variant &&
   a.company === b.company &&
   a.graphOnly === b.graphOnly &&
   (a.interests ?? []).join('\u0000') === (b.interests ?? []).join('\u0000'),
@@ -78,11 +76,9 @@ export interface AvatarProps {
   seed?: string;
   /** The person's interests; they shape the graph. */
   interests?: readonly string[];
-  /** The concept they picked, 0 to 3. Anything else draws the default. */
-  variant?: number;
   /** Their company, for the logo fallback. */
   company?: string;
-  /** Always the graph: the concept previews on Edit profile. */
+  /** Always the graph, whatever photo or logo there is. */
   graphOnly?: boolean;
 }
 
@@ -94,7 +90,6 @@ function AvatarImpl({
   self,
   seed,
   interests,
-  variant,
   company,
   graphOnly,
 }: AvatarProps) {
@@ -117,10 +112,10 @@ function AvatarImpl({
   }, [graphOnly, seed, photoURL, failed, company, lookup]);
 
   const geometry = useMemo(
-    () => cachedGraphAvatar({ seed: seed || name.trim() || '?', interests, variant, size, name }),
+    () => cachedGraphAvatar({ seed: seed || name.trim() || '?', interests, size, name }),
     // `interests` by value: callers pass a fresh array on every render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [seed, name, (interests ?? []).join('\u0000'), variant, size],
+    [seed, name, (interests ?? []).join('\u0000'), size],
   );
 
   const tints = GraphAvatarTints[scheme];
@@ -190,23 +185,6 @@ function AvatarImpl({
         overflow: 'hidden',
       }}
       {...a11y}>
-      {geometry.rings.map((r, i) => (
-        <View
-          key={`r${i}`}
-          pointerEvents="none"
-          style={{
-            position: 'absolute',
-            left: r.x - r.r,
-            top: r.y - r.r,
-            width: r.r * 2,
-            height: r.r * 2,
-            borderRadius: r.r,
-            borderWidth: r.width,
-            borderColor: tint.fg,
-            opacity: opacity(r.tone),
-          }}
-        />
-      ))}
       {geometry.edges.map((e, i) => (
         <Edge
           key={`e${i}`}
@@ -227,23 +205,6 @@ function AvatarImpl({
           style={{ opacity: opacity(n.tone) }}
         />
       ))}
-      {geometry.letter ? (
-        <Text
-          variant="heading"
-          // The circle is a fixed geometric size that cannot grow with Dynamic
-          // Type without breaking every row it sits in, so the letter must not
-          // grow either. Nothing is lost: it restates the name beside it, which
-          // does scale.
-          allowFontScaling={false}
-          style={{
-            fontSize: geometry.letter.fontSize,
-            lineHeight: geometry.letter.fontSize * 1.25,
-            color: tint.fg,
-            fontWeight: '700',
-          }}>
-          {geometry.letter.char}
-        </Text>
-      ) : null}
     </View>
   );
 }

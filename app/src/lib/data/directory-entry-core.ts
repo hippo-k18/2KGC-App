@@ -1,6 +1,5 @@
 import type { UserDoc } from '@kgc/shared';
 
-import { normaliseVariant } from '@/lib/avatar/graph-avatar-core';
 import { isOwnAvatarUrl } from '@/lib/photo/photo-core';
 
 /**
@@ -15,12 +14,16 @@ import { isOwnAvatarUrl } from '@/lib/photo/photo-core';
  * `photoURL` goes on only when it is this person's own upload, the one shape
  * `firestore.rules` accepts here; anything else would refuse the whole write.
  * `updatedAt` is left to the caller, which has the server timestamp.
+ *
+ * `avatarVariant` is no longer written (T498: one avatar style for everyone).
+ * The full `setDoc` drops an old one from the listing on the next save, and
+ * the rules still accept the field, so an older build keeps saving.
  */
 export function directoryEntryFields(
   uid: string,
   eventId: string,
   profile: Partial<
-    Pick<UserDoc, 'name' | 'title' | 'company' | 'interests' | 'avatarVariant' | 'photoURL'>
+    Pick<UserDoc, 'name' | 'title' | 'company' | 'interests' | 'photoURL'>
   >,
   fallbackName = 'Attendee',
 ): Record<string, unknown> {
@@ -34,9 +37,6 @@ export function directoryEntryFields(
     ...(title ? { title: title.slice(0, 120) } : {}),
     ...(company ? { company: company.slice(0, 120) } : {}),
     interests: (profile.interests ?? []).slice(0, 20),
-    ...(profile.avatarVariant !== undefined
-      ? { avatarVariant: normaliseVariant(profile.avatarVariant) }
-      : {}),
     ...(isOwnAvatarUrl(uid, profile.photoURL) ? { photoURL: profile.photoURL } : {}),
   };
 }

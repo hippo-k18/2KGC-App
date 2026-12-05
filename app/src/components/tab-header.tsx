@@ -265,7 +265,6 @@ export function ProfileButton({
   company,
   seed,
   interests,
-  variant,
   onPress,
 }: {
   name: string;
@@ -274,7 +273,6 @@ export function ProfileButton({
   /** The uid, so the drawing matches Me. */
   seed?: string;
   interests?: string[];
-  variant?: number;
   onPress: () => void;
 }) {
   const slop = (HIT_TARGET - ROUND_BUTTON) / 2;
@@ -293,7 +291,6 @@ export function ProfileButton({
         self
         seed={seed}
         interests={interests}
-        variant={variant}
       />
     </Pressable>
   );

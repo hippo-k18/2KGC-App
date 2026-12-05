@@ -224,7 +224,6 @@ export default function HomeScreen() {
               company={profile?.company}
               seed={user?.uid}
               interests={profile?.interests}
-              variant={profile?.avatarVariant}
               onPress={() => router.push('/me/profile')}
             />
           </>

@@ -227,7 +227,6 @@ export default function MeScreen() {
             company={profile?.company}
             seed={user?.uid}
             interests={profile?.interests}
-            variant={profile?.avatarVariant}
             role={[profile?.title, profile?.company].filter(Boolean).join(', ')}
             tags={[
               profile?.roles?.includes('organizer') ? 'Organizer' : null,
@@ -411,7 +410,6 @@ function ProfileCard({
   company,
   seed,
   interests,
-  variant,
   role,
   tags,
   onEdit,
@@ -422,7 +420,6 @@ function ProfileCard({
   company?: string;
   seed?: string;
   interests?: string[];
-  variant?: number;
   role: string;
   tags: (string | null)[];
   onEdit: () => void;
@@ -450,7 +447,6 @@ function ProfileCard({
           self
           seed={seed}
           interests={interests}
-          variant={variant}
         />
         <View style={{ flex: 1, gap: 3 }}>
           <Text variant="title3" style={{ fontSize: 19 }}>

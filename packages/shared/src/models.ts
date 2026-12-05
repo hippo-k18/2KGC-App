@@ -214,9 +214,9 @@ export interface UserDoc extends BaseDoc {
    */
   joinedAt?: Timestamp;
   /**
-   * Which graph avatar the attendee picked on Edit profile, an integer from 0
-   * to 3 (constellation, orbit, lattice, monogram). Absent draws the first.
-   * Shown only when there is no `photoURL`. Copied into `directory/{uid}`.
+   * @deprecated Since T498 there is one graph avatar for everyone and no
+   * picker, so the app neither writes nor reads this. Older builds wrote an
+   * integer from 0 to 3, and the rules still accept it so they keep saving.
    */
   avatarVariant?: number;
 }
@@ -237,7 +237,7 @@ export interface DirectoryDoc {
   company?: string;
   photoURL?: string;
   interests: string[];
-  /** `UserDoc.avatarVariant`, copied: 0 to 3. */
+  /** @deprecated See `UserDoc.avatarVariant`. Older builds still write it. */
   avatarVariant?: number;
   updatedAt: Timestamp;
 }

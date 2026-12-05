@@ -13,7 +13,6 @@ describe('directoryEntryFields', () => {
         title: 'CDO',
         company: 'Fernway',
         interests: ['KG'],
-        avatarVariant: 2,
         photoURL: OWN,
       }),
     ).toEqual({
@@ -23,7 +22,6 @@ describe('directoryEntryFields', () => {
       title: 'CDO',
       company: 'Fernway',
       interests: ['KG'],
-      avatarVariant: 2,
       photoURL: OWN,
     });
   });
@@ -52,10 +50,13 @@ describe('directoryEntryFields', () => {
     const out = directoryEntryFields(UID, 'e', {
       name: 'x'.repeat(200),
       interests: Array.from({ length: 30 }, (_, i) => `i${i}`),
-      avatarVariant: 9,
     });
     expect((out.name as string).length).toBe(120);
     expect((out.interests as string[]).length).toBe(20);
-    expect(out.avatarVariant).toBe(0);
+  });
+
+  it('no longer writes the avatar style, even from an old profile', () => {
+    const old = { name: 'A', avatarVariant: 3 } as Parameters<typeof directoryEntryFields>[2];
+    expect(directoryEntryFields(UID, 'e', old)).not.toHaveProperty('avatarVariant');
   });
 });

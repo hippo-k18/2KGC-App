@@ -564,7 +564,6 @@ function TopicCard({
             company={author.company}
             seed={author.uid}
             interests={author.interests}
-            variant={author.avatarVariant}
             size={24}
           />
           <Text variant="subhead" tone="tertiary" numberOfLines={1} style={{ flexShrink: 1 }}>

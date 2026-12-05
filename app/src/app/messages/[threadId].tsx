@@ -182,7 +182,6 @@ export default function ThreadScreen() {
             company={person?.company}
             seed={otherDeleted ? undefined : other}
             interests={person?.interests}
-            variant={person?.avatarVariant}
           />
         )}
         headerRight={() =>
@@ -373,7 +372,6 @@ function ThreadTitle({
   company,
   seed,
   interests,
-  variant,
 }: {
   name: string;
   role: string;
@@ -381,7 +379,6 @@ function ThreadTitle({
   company?: string;
   seed?: string;
   interests?: string[];
-  variant?: number;
 }) {
   return (
     <View
@@ -396,7 +393,6 @@ function ThreadTitle({
         size={36}
         seed={seed}
         interests={interests}
-        variant={variant}
       />
       <View style={{ flexShrink: 1 }}>
         <Text variant="heading" numberOfLines={1}>
