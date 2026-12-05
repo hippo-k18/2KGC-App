@@ -44,6 +44,8 @@ import { WELCOME_TIMELINE, sheetDelay } from '@/lib/welcome/welcome-core';
 const ICON = 112;
 /** The icon's size above the sheet, as a share of its intro size. */
 const ICON_END_SCALE = 0.62;
+/** How far above the middle of the screen the icon's centre sits in the intro. */
+const ICON_RISE = 56;
 const SPRING = { damping: 16, stiffness: 140, mass: 1 } as const;
 const SHEET_SPRING = { damping: 30, stiffness: 260, mass: 1 } as const;
 
@@ -89,7 +91,9 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
   const out = useSharedValue(1);
   // Leaves room above the sheet for the icon, which settles there.
   const sheetHeight = Math.round(screen.height * 0.74);
-  const [block, setBlock] = useState({ y: 0, h: 0, iconY: 0 });
+  // The overlay's own height; the window's until it has been laid out.
+  const [measuredH, setMeasuredH] = useState(0);
+  const H = measuredH || screen.height;
 
   useEffect(() => {
     if (reduce) {
@@ -172,15 +176,19 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
   // The icon, title and line lift together when the sheet comes up.
   // With the sheet up, the icon alone sits centred in the band above it; the
   // words fade, since the sheet's own title says what it is.
-  const blockC = block.y + block.h / 2;
-  const iconC = block.y + block.iconY + ICON / 2;
-  const target = (insets.top + (screen.height - sheetHeight)) / 2;
-  const endLift = block.h > 0 ? target - blockC - (iconC - blockC) * ICON_END_SCALE : -screen.height * 0.3;
+  // Placed by arithmetic rather than measured, so both platforms agree: the
+  // icon's centre sits ICON_RISE above the middle, the words start below it.
+  const iconCentre = H / 2 - ICON_RISE;
+  const target = (insets.top + (H - sheetHeight)) / 2;
+  const endLift = target - iconCentre;
   const liftStyle = useAnimatedStyle(() => {
     const lift = reduce ? 0 : interpolate(sheet.value, [0, 1], [0, endLift], 'clamp');
     const shrink = reduce ? 1 : interpolate(sheet.value, [0, 1], [1, ICON_END_SCALE], 'clamp');
     return { transform: [{ translateY: lift }, { scale: shrink }] };
   });
+  const wordsLiftStyle = useAnimatedStyle(() => ({
+    transform: [{ translateY: reduce ? 0 : interpolate(sheet.value, [0, 1], [0, endLift], 'clamp') }],
+  }));
   const iconStyle = useAnimatedStyle(() => ({
     opacity: interpolate(logo.value, [0, 0.4], [0, 1], 'clamp'),
     transform: reduce ? [] : [{ scale: interpolate(logo.value, [0, 1], [0.55, 1]) }, { rotate: `${interpolate(logo.value, [0, 1], [-8, 0])}deg` }],
@@ -216,6 +224,7 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
   return (
     <Animated.View
       testID="welcome-overlay"
+      onLayout={(e) => setMeasuredH(e.nativeEvent.layout.height)}
       style={[StyleSheet.absoluteFill, { zIndex: 1000, elevation: 1000 }, rootStyle]}>
       <Animated.View style={[StyleSheet.absoluteFill, { backgroundColor: colors.heroCard }, bgStyle]}>
         <Pressable
@@ -252,23 +261,30 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
             />
           </Animated.View>
           <Animated.View
-            onLayout={(e) => {
-              const { y, height } = e.nativeEvent.layout;
-              setBlock((b) => ({ ...b, y, h: height }));
-            }}
-            style={[{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: Spacing.md }, liftStyle]}>
-            <Animated.View
-              style={iconStyle}
-              onLayout={(e) => {
-                const iconY = e.nativeEvent.layout.y;
-                setBlock((b) => ({ ...b, iconY }));
-              }}>
+            style={[
+              { position: 'absolute', left: 0, right: 0, top: iconCentre - ICON / 2, alignItems: 'center' },
+              liftStyle,
+            ]}>
+            <Animated.View style={iconStyle}>
               <Image
                 source={require('@/assets/images/icon.png')}
                 style={{ width: ICON, height: ICON, borderRadius: 26 }}
                 accessibilityLabel={`${event.shortName} logo`}
               />
             </Animated.View>
+          </Animated.View>
+          <Animated.View
+            style={[
+              {
+                position: 'absolute',
+                left: 20,
+                right: 20,
+                top: iconCentre + ICON / 2 + Spacing.lg,
+                alignItems: 'center',
+                gap: Spacing.sm,
+              },
+              wordsLiftStyle,
+            ]}>
             <Animated.View style={wordsStyle}>
               <Text
                 variant="largeTitle"
