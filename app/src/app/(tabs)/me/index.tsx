@@ -11,7 +11,6 @@ import { Avatar } from '@/components/avatar';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { ICON_TILE, IconTile, ListRow, SectionHeader } from '@/components/list-row';
 import { Icon } from '@/components/icon';
-import { MyNetwork } from '@/components/graph/my-network';
 import { usePhotoEditor } from '@/components/photo-editor';
 import { SegmentedControl } from '@/components/segmented-control';
 import { TabHeader } from '@/components/tab-header';
@@ -238,7 +237,6 @@ export default function MeScreen() {
             onBadge={() => router.push('/me/badge')}
           />
 
-          {profile ? <MyNetwork threads={threads} /> : null}
         </View>
 
         {profile && !profile.photoURL && !isDemo ? (
