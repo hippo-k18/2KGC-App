@@ -23,7 +23,15 @@ import { useAuth } from '@/lib/auth/auth-provider';
 import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useDirectory } from '@/lib/data/directory';
 import { useAppAccess } from '@/lib/data/app-access';
-import { markThreadRead, sendMessage, useMessages, useThreads } from '@/lib/data/messages';
+import {
+  markThreadRead,
+  sendDirectMessage,
+  useMessages,
+  useSampleMessages,
+  useThreads,
+} from '@/lib/data/messages';
+import { isFixtureId } from '@/data/demo/ids';
+import { FIXTURE_COMMUNITY_PEOPLE } from '@/data/demo/community';
 import { useBlocked } from '@/lib/data/safety';
 import { withDayStamps, type ThreadRow } from '@/lib/data/thread-stamps';
 import { DELETED_USER_ID, DELETED_USER_NAME, WORD_FILTER_MESSAGE, findBlockedWord } from '@kgc/shared';
@@ -65,7 +73,16 @@ export default function ThreadScreen() {
   const { user, isDemo } = useAuth();
   const { people, error: peopleError } = useDirectory();
   const { threads } = useThreads(user?.uid);
-  const { messages, error, retry } = useMessages(threadId);
+  // Derive the other participant from the id when it was not passed in.
+  const other = to ?? otherFromThreadId(threadId, user?.uid);
+  // A sample person (T503): the conversation is kept on this phone (T509) and
+  // no listener opens on a thread id that holds a sample uid.
+  const sample = isFixtureId(other);
+  const live = useMessages(sample ? undefined : threadId);
+  const sampleMessages = useSampleMessages(sample ? other : undefined);
+  const messages = sample ? sampleMessages : live.messages;
+  const error = sample ? null : live.error;
+  const retry = live.retry;
   const [draft, setDraft] = useState('');
   const listRef = useRef<FlatList<ThreadRow<(typeof messages)[number]>>>(null);
 
@@ -77,8 +94,6 @@ export default function ThreadScreen() {
     [messages],
   );
 
-  // Derive the other participant from the id when it was not passed in.
-  const other = to ?? otherFromThreadId(threadId, user?.uid);
   // `people` is `undefined` until the directory listener delivers, which on a
   // cold open of a link to this screen is a second or two. Titling the header
   // "Attendee" in the meantime states, wrongly and confidently, that the name
@@ -91,12 +106,16 @@ export default function ThreadScreen() {
   const otherDeleted = Boolean(
     threads?.find((t) => t.id === threadId)?.participantIds?.includes(DELETED_USER_ID),
   );
-  const person = people?.find((p) => p.uid === other);
+  const person =
+    people?.find((p) => p.uid === other) ??
+    (sample ? FIXTURE_COMMUNITY_PEOPLE.find((p) => p.uid === other) : undefined);
   const role = otherDeleted ? '' : [person?.title, person?.company].filter(Boolean).join(', ');
   const name = otherDeleted
     ? DELETED_USER_NAME
+    : person
+    ? person.name
     : people
-    ? (people.find((p) => p.uid === other)?.name ?? 'Attendee')
+    ? 'Attendee'
     : peopleError
       ? 'Attendee'
       : '';
@@ -119,7 +138,7 @@ export default function ThreadScreen() {
   // write anyway, so a box that took the message would only lose it.
   const { blocked } = useBlocked();
   const isBlocked = Boolean(other && blocked.has(other));
-  const canSend = messagingEnabled && writesOpen && !isBlocked && !isDemo;
+  const canSend = sample ? Boolean(user) : messagingEnabled && writesOpen && !isBlocked && !isDemo;
   const [sendError, setSendError] = useState<string | null>(null);
   const [filterError, setFilterError] = useState<string | null>(null);
 
@@ -129,7 +148,7 @@ export default function ThreadScreen() {
   // count both to avoid a write on every render and because a thread reached
   // from a profile may not exist yet, where an update is a `not-found`.
   useEffect(() => {
-    if (!uid || !threadId || unreadForMe === 0) return;
+    if (!uid || !threadId || unreadForMe === 0 || sample) return;
     void markThreadRead(threadId, uid);
   }, [threadId, uid, unreadForMe]);
 
@@ -147,7 +166,7 @@ export default function ThreadScreen() {
     // what someone typed is worse than the failure itself.
     setDraft('');
     try {
-      const result = await sendMessage(user.uid, other, body);
+      const result = await sendDirectMessage(user.uid, other, body);
       if (!result.ok) failed(body);
     } catch {
       failed(body);
@@ -185,7 +204,7 @@ export default function ThreadScreen() {
           />
         )}
         headerRight={() =>
-          threadId && other ? (
+          threadId && other && !sample ? (
             <SafetyMenu
               target={{ type: 'message', threadId }}
               // The rules want the other participant named on a conversation

@@ -23,6 +23,7 @@ import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
+import { setSampleLocalUser } from '@/lib/data/sample-local';
 import { rootGate } from '@/lib/auth/password-gate';
 import { useWelcome } from '@/lib/welcome/use-welcome';
 import { ScrollProbe } from '@/lib/perf/scroll-probe';
@@ -82,6 +83,10 @@ function RootNavigator() {
   const welcome = useWelcome();
   const [timedOut, setTimedOut] = useState(false);
   const moved = useRef<string | null>(null);
+
+  // Reactions, replies and messages on sample content live on the phone, per
+  // account (T509): point that store at whoever is signed in.
+  useEffect(() => setSampleLocalUser(user?.uid), [user?.uid]);
 
   // The one decision (T498): temporary password, then the welcome, then the app.
   const gate = rootGate({

@@ -3,9 +3,9 @@ import { FlatList, Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { groupSponsorsByTier, threadIdFor } from '@kgc/shared';
+import { groupSponsorsByTier } from '@kgc/shared';
 
-import { isFixtureId } from '@/data/demo/ids';
+import { canMessagePerson, directMessageRoute } from '@/lib/data/dm-core';
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
@@ -541,9 +541,8 @@ export default function PeopleScreen() {
                 tags={p.interests ?? []}
                 onPress={() => router.push({ pathname: '/people/[uid]', params: { uid: p.uid } })}
                 onSayHi={
-                  // A sample person cannot be messaged: the thread would be
-                  // written to Firestore under an invented uid (T503).
-                  user && !isMe && messagingEnabled && !isFixtureId(p.uid)
+                  // A sample person's conversation stays on this phone (T509).
+                  user && canMessagePerson({ me: user.uid, other: p.uid, messagingEnabled, blocked: false })
                     ? // Pushing out of the tab group into `messages` hoists the
                       // params onto the root-level `messages` route as well as
                       // the leaf, so expo-router serialises the id twice:
@@ -555,7 +554,7 @@ export default function PeopleScreen() {
                       () =>
                         router.push({
                           pathname: '/messages/[threadId]',
-                          params: { threadId: threadIdFor(user.uid, p.uid), to: p.uid },
+                          params: directMessageRoute(user.uid, p.uid).params,
                         })
                     : undefined
                 }
@@ -746,14 +745,22 @@ function DirectoryRow({
             onPressOut={() => setPressed(false)}
             accessibilityRole="button"
             accessibilityLabel={[name, ...detail, ...tags].join(', ')}
-            style={mainStyle}>
+            style={[mainStyle, onSayHi ? null : { paddingRight: 14 }]}>
             {main}
+            {/* The chevron is inside the row's own target, so the whole width
+                is one press (T509: it sat in a sibling View and a tap on the
+                arrow did nothing). */}
+            {onSayHi ? null : (
+              <View {...DECORATIVE}>
+                <Chevron />
+              </View>
+            )}
           </Pressable>
         ) : (
-          <View style={mainStyle}>{main}</View>
+          <View style={[mainStyle, onSayHi ? null : { paddingRight: 14 }]}>{main}</View>
         )}
-        <View style={{ paddingLeft: 12, paddingRight: 14 }}>
-          {onSayHi ? (
+        {onSayHi ? (
+          <View style={{ paddingLeft: 12, paddingRight: 14 }}>
             <Pressable
               onPress={onSayHi}
               accessibilityRole="button"
@@ -772,12 +779,8 @@ function DirectoryRow({
                 Say hi
               </Text>
             </Pressable>
-          ) : onPress ? (
-            <View {...DECORATIVE}>
-              <Chevron />
-            </View>
-          ) : null}
-        </View>
+          </View>
+        ) : null}
       </View>
       {last ? null : (
         <View

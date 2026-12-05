@@ -3,12 +3,17 @@ import { useRouter } from 'expo-router';
 
 import { webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
+import { Icon } from '@/components/icon';
 import { ListRow } from '@/components/list-row';
 import { SectionCard } from '@/components/section-card';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { Suggestion } from '@/lib/data/suggestions';
+import { useAuth } from '@/lib/auth/auth-provider';
+import { useAppAccess } from '@/lib/data/app-access';
+import { canMessagePerson, directMessageRoute } from '@/lib/data/dm-core';
+import { useBlocked } from '@/lib/data/safety';
 
 /** Width of one carousel card: about two and a half on a phone, so the row reads as scrollable. */
 const CARD_WIDTH = 156;
@@ -32,6 +37,54 @@ function useOpenPerson() {
 }
 
 /**
+ * The quick Message action on a suggestion (T509): the real thread for a real
+ * person, an on-phone conversation for a sample one. Undefined when this
+ * person cannot be messaged.
+ */
+function useMessagePerson() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const { messagingEnabled } = useAppAccess();
+  const { blocked } = useBlocked();
+  return (uid: string): (() => void) | undefined => {
+    if (!user || !canMessagePerson({ me: user.uid, other: uid, messagingEnabled, blocked: blocked.has(uid) })) {
+      return undefined;
+    }
+    return () => {
+      const route = directMessageRoute(user.uid, uid);
+      router.push({ pathname: route.pathname, params: route.params });
+    };
+  };
+}
+
+/** Size of the round message button on a card or row. */
+const MESSAGE_DOT = 32;
+
+function MessageDot({ name, onPress }: { name: string; onPress: () => void }) {
+  const colors = useTheme();
+  const slop = (HIT_TARGET - MESSAGE_DOT) / 2;
+  return (
+    <Pressable
+      onPress={onPress}
+      hitSlop={slop}
+      accessibilityRole="button"
+      accessibilityLabel={`Message ${name}`}
+      testID="suggested-message"
+      style={({ pressed }) => ({
+        width: MESSAGE_DOT,
+        height: MESSAGE_DOT,
+        borderRadius: MESSAGE_DOT / 2,
+        alignItems: 'center',
+        justifyContent: 'center',
+        backgroundColor: pressed ? colors.surfacePressed : colors.accentSoft,
+        ...webSlop({}, { top: slop, bottom: slop, left: slop, right: slop }),
+      })}>
+      <Icon name="bubble.left" size={16} color={colors.tint} />
+    </Pressable>
+  );
+}
+
+/**
  * Home's "People you might want to meet": a horizontal row of cards, each a
  * person, their role and the one line saying why. See all opens the full list.
  *
@@ -47,6 +100,7 @@ export function SuggestedCarousel({
 }) {
   const colors = useTheme();
   const open = useOpenPerson();
+  const message = useMessagePerson();
   if (!suggestions?.length) return null;
 
   return (
@@ -98,7 +152,13 @@ export function SuggestedCarousel({
               padding: 14,
               gap: 4,
             })}>
-            <View style={{ marginBottom: 6 }}>
+            <View
+              style={{
+                marginBottom: 6,
+                flexDirection: 'row',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+              }}>
               <Avatar
                 name={s.person.name}
                 photoURL={s.person.photoURL}
@@ -107,6 +167,10 @@ export function SuggestedCarousel({
                 seed={s.person.uid}
                 interests={s.person.interests}
               />
+              {(() => {
+                const send = message(s.person.uid);
+                return send ? <MessageDot name={s.person.name} onPress={send} /> : null;
+              })()}
             </View>
             <Text variant="heading" numberOfLines={2}>
               {s.person.name}
@@ -132,9 +196,12 @@ export function SuggestedCarousel({
  */
 export function SuggestedRows({ suggestions }: { suggestions: Suggestion[] }) {
   const open = useOpenPerson();
+  const message = useMessagePerson();
   return (
     <>
-      {suggestions.map((s, i) => (
+      {suggestions.map((s, i) => {
+        const send = message(s.person.uid);
+        return (
         <ListRow
           key={s.person.uid}
           leading={
@@ -149,13 +216,15 @@ export function SuggestedRows({ suggestions }: { suggestions: Suggestion[] }) {
           title={s.person.name}
           subtitle={affiliation(s) || undefined}
           meta={s.reason}
+          trailing={send ? <MessageDot name={s.person.name} onPress={send} /> : undefined}
           chevron
           first={i === 0}
           last={i === suggestions.length - 1}
           onPress={() => open(s.person.uid)}
           accessibilityLabel={`${s.person.name}. ${affiliation(s)}. ${s.reason}`}
         />
-      ))}
+        );
+      })}
     </>
   );
 }

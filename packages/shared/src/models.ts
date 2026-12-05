@@ -120,6 +120,11 @@ export interface UserDoc extends BaseDoc {
   company?: string;
   bio?: string;
   interests: string[];
+  /**
+   * LinkedIn and X (T509), each in the one canonical form `social-links.ts`
+   * produces and the rules require. `github` and `website` were never written
+   * by anything and the rules refuse them.
+   */
   social?: { linkedin?: string; x?: string; github?: string; website?: string };
   /** False until onboarding is completed. */
   onboarded: boolean;
@@ -244,6 +249,11 @@ export interface DirectoryDoc {
   interests: string[];
   /** @deprecated See `UserDoc.avatarVariant`. Older builds still write it. */
   avatarVariant?: number;
+  /**
+   * The profile's LinkedIn and X links (T509), canonical URLs only
+   * (`publicSocial` in social-links.ts). Absent when there are none.
+   */
+  social?: { linkedin?: string; x?: string };
   updatedAt: Timestamp;
 }
 

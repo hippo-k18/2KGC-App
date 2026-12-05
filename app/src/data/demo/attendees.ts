@@ -2,6 +2,8 @@ import { Timestamp } from 'firebase/firestore';
 
 import { EVENT_ID, type DirectoryDoc, type WithId } from '@kgc/shared';
 
+import { sampleSocial } from './social';
+
 /**
  * Sample attendees for the directory and for "People you might want to meet".
  *
@@ -66,7 +68,7 @@ const ROWS: [string, string, string, string, string[], string[]][] = [
 ];
 
 export const FIXTURE_ATTENDEES: WithId<DirectoryDoc>[] = ROWS.map(
-  ([uid, name, title, company, interests]) => ({
+  ([uid, name, title, company, interests], i) => ({
     id: uid,
     uid,
     eventId: EVENT_ID,
@@ -74,6 +76,7 @@ export const FIXTURE_ATTENDEES: WithId<DirectoryDoc>[] = ROWS.map(
     title,
     company,
     interests,
+    social: sampleSocial(name, i),
     updatedAt: STAMP,
   }),
 );

@@ -1,4 +1,4 @@
-import { COLLECTIONS, migrateInterests } from '@kgc/shared';
+import { COLLECTIONS, migrateInterests, publicSocial } from '@kgc/shared';
 import type { UserDoc } from '@kgc/shared';
 import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
@@ -47,6 +47,10 @@ const INTERESTS_MAX = 20;
  * `directory/{uid}` (T497 gate: it used to take any Storage URL). Interests
  * are translated to the current list (T498), and `avatarVariant` is no longer
  * copied: there is one avatar style.
+ *
+ * LinkedIn and X (T509) are copied only in the canonical form the rules
+ * accept on a client write (`publicSocial`), so this path, which bypasses
+ * rules, cannot publish a link a client could not.
  */
 export const mirrorDirectory = onDocumentWritten(
   { document: `${COLLECTIONS.users}/{uid}`, ...TRIGGER },
@@ -66,6 +70,7 @@ export const mirrorDirectory = onDocumentWritten(
       return;
     }
 
+    const social = publicSocial(user.social);
     await directoryRef.set({
       eventId: user.eventId,
       uid,
@@ -74,6 +79,7 @@ export const mirrorDirectory = onDocumentWritten(
       ...(user.title ? { title: user.title.slice(0, TITLE_MAX) } : {}),
       ...(user.company ? { company: user.company.slice(0, COMPANY_MAX) } : {}),
       ...(isOwnAvatarUrl(uid, user.photoURL) ? { photoURL: user.photoURL } : {}),
+      ...(social ? { social } : {}),
       updatedAt: FieldValue.serverTimestamp(),
     });
   },

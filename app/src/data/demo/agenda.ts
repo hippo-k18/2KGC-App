@@ -2,6 +2,8 @@ import { Timestamp } from 'firebase/firestore';
 
 import { EVENT_BASICS_FALLBACK, EVENT_ID, TIME_ZONE, type SessionDoc, type SessionFormat, type SpeakerDoc, type TrackDoc, type WithId } from '@kgc/shared';
 
+import { sampleSocial } from './social';
+
 /**
  * The sample KGC 2027 programme: five days, six tracks, six rooms.
  *
@@ -222,7 +224,7 @@ export const FIXTURE_SESSIONS: WithId<SessionDoc>[] = SESSION_ROWS.map(
 );
 
 export const FIXTURE_SPEAKERS: WithId<SpeakerDoc>[] = SPEAKER_ROWS.map(
-  ([id, name, title, company, bio]) => ({
+  ([id, name, title, company, bio], i) => ({
     id,
     eventId: EVENT_ID,
     createdAt: STAMP,
@@ -231,6 +233,7 @@ export const FIXTURE_SPEAKERS: WithId<SpeakerDoc>[] = SPEAKER_ROWS.map(
     title,
     company,
     bio,
+    social: sampleSocial(name, i),
     sessionIds: FIXTURE_SESSIONS.filter((s) => s.speakerIds.includes(id)).map((s) => s.id),
     unlisted: false,
   }),

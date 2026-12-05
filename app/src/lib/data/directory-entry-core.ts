@@ -1,4 +1,4 @@
-import { migrateInterests, type UserDoc } from '@kgc/shared';
+import { migrateInterests, publicSocial, type UserDoc } from '@kgc/shared';
 
 import { isOwnAvatarUrl } from '@/lib/photo/photo-core';
 
@@ -18,18 +18,23 @@ import { isOwnAvatarUrl } from '@/lib/photo/photo-core';
  * `avatarVariant` is no longer written (T498: one avatar style for everyone).
  * The full `setDoc` drops an old one from the listing on the next save, and
  * the rules still accept the field, so an older build keeps saving.
+ *
+ * `social` (T509) carries the LinkedIn and X links, only those in the
+ * canonical form the rules accept (`publicSocial`), and no key at all when
+ * there are none.
  */
 export function directoryEntryFields(
   uid: string,
   eventId: string,
   profile: Partial<
-    Pick<UserDoc, 'name' | 'title' | 'company' | 'interests' | 'photoURL'>
+    Pick<UserDoc, 'name' | 'title' | 'company' | 'interests' | 'photoURL' | 'social'>
   >,
   fallbackName = 'Attendee',
 ): Record<string, unknown> {
   const name = profile.name?.trim() || fallbackName;
   const title = profile.title?.trim();
   const company = profile.company?.trim();
+  const social = publicSocial(profile.social);
   return {
     eventId,
     uid,
@@ -38,5 +43,6 @@ export function directoryEntryFields(
     ...(company ? { company: company.slice(0, 120) } : {}),
     interests: migrateInterests(profile.interests),
     ...(isOwnAvatarUrl(uid, profile.photoURL) ? { photoURL: profile.photoURL } : {}),
+    ...(social ? { social } : {}),
   };
 }

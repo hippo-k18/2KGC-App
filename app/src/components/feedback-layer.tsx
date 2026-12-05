@@ -1,5 +1,5 @@
 import { usePathname } from 'expo-router';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Alert, Dimensions, Linking, View, type GestureResponderEvent } from 'react-native';
 import { captureRef, captureScreen } from 'react-native-view-shot';
 
@@ -11,7 +11,7 @@ import {
   IDLE,
   cancelGesture,
   holdComplete,
-  nextGestureState,
+  stepGesture,
   type GestureState,
   type TouchPoint,
 } from '@/lib/feedback/gesture-core';
@@ -26,14 +26,17 @@ import {
 } from '@/lib/feedback/send';
 
 /**
- * In-app feedback (T481): hold three fingers on any screen for a moment and
- * the app takes a screenshot and opens the editor.
+ * In-app feedback (T481): tap three fingers on any screen, or hold them for
+ * a moment, and the app takes a screenshot and opens the editor. Build 5
+ * knew only the hold, so the tap people actually tried did nothing (T509).
+ * Me > Send feedback opens the same editor (`useFeedback`), for anyone the
+ * gesture does not suit.
  *
  * The layer listens: `onTouchStart` and friends bubble to every ancestor
  * whoever handles the touch, so this sees every finger, and a scroll view, a
  * button or the swipe-back gesture underneath behaves exactly as before. It
  * takes the touch only once a third finger lands (see `claim`).
- * `gesture-core.ts` decides what counts as the hold.
+ * `gesture-core.ts` decides what counts as a tap or a hold.
  *
  * Signed-in attendees only. The demo login is told it cannot send, before it
  * draws anything, because the rules would refuse it at the end.
@@ -48,6 +51,13 @@ const TEST_LINK = process.env.EXPO_PUBLIC_FEEDBACK_TEST_LINK === '1';
 
 const touchesOf = (e: GestureResponderEvent): TouchPoint[] =>
   e.nativeEvent.touches.map((t) => ({ id: t.identifier, x: t.pageX, y: t.pageY }));
+
+/** Opens the feedback editor on the current screen, if signed in. */
+const FeedbackContext = createContext<{ openFeedback: () => void }>({ openFeedback: () => {} });
+
+export function useFeedback() {
+  return useContext(FeedbackContext);
+}
 
 export function FeedbackLayer({ children }: { children: ReactNode }) {
   const { user } = useAuth();
@@ -102,26 +112,35 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
     timer.current = null;
   };
 
+  /** Fired: open the editor. The fingers still down are ignored until they all lift. */
+  const fire = useCallback(() => {
+    clearTimer();
+    gesture.current = { phase: 'spent' };
+    void trigger();
+  }, [trigger]);
+
   const onTouch = useCallback(
     (e: GestureResponderEvent) => {
       if (!latest.current.user || latest.current.open) return;
       const before = gesture.current.phase;
-      const next = nextGestureState(gesture.current, touchesOf(e), Date.now());
-      gesture.current = next;
-      if (next.phase === 'armed' && before !== 'armed') {
+      const step = stepGesture(gesture.current, touchesOf(e), Date.now());
+      gesture.current = step.state;
+      if (step.fire) {
+        // A three-finger tap: the last finger just lifted.
+        fire();
+        return;
+      }
+      if (step.state.phase === 'armed' && before !== 'armed') {
         clearTimer();
         timer.current = setTimeout(() => {
           timer.current = null;
-          if (holdComplete(gesture.current, Date.now())) {
-            gesture.current = { phase: 'spent' };
-            void trigger();
-          }
+          if (holdComplete(gesture.current, Date.now())) fire();
         }, HOLD_MS + 20);
-      } else if (next.phase !== 'armed') {
+      } else if (step.state.phase !== 'armed') {
         clearTimer();
       }
     },
-    [trigger],
+    [fire],
   );
 
   const onCancel = useCallback((e: GestureResponderEvent) => {
@@ -246,6 +265,8 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
   }, [open]);
   useEffect(() => () => current.current?.send.cancelUpload(), []);
 
+  const feedbackApi = useMemo(() => ({ openFeedback: () => void trigger() }), [trigger]);
+
   return (
     <View
       ref={root}
@@ -258,7 +279,7 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
       onStartShouldSetResponderCapture={claim}
       onMoveShouldSetResponderCapture={claim}
       onResponderTerminationRequest={() => true}>
-      {children}
+      <FeedbackContext.Provider value={feedbackApi}>{children}</FeedbackContext.Provider>
       {open ? (
         <FeedbackEditor
           shot={open.shot}

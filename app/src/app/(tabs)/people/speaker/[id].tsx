@@ -5,6 +5,7 @@ import { doc } from 'firebase/firestore';
 import { COLLECTIONS, type SpeakerDoc, type WithId } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
+import { SocialLinks, socialLinksToShow } from '@/components/social-links';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { PushedHeader } from '@/components/pushed-header';
@@ -123,6 +124,11 @@ export default function SpeakerScreen() {
             <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
               {[speaker.title, speaker.company].filter(Boolean).join(', ')}
             </Text>
+          ) : null}
+          {socialLinksToShow(speaker.social?.linkedin, speaker.social?.x).length ? (
+            <View style={{ paddingTop: 10 }}>
+              <SocialLinks linkedin={speaker.social?.linkedin} x={speaker.social?.x} name={speaker.name} />
+            </View>
           ) : null}
         </View>
 

@@ -124,8 +124,9 @@ export default function PostScreen() {
   // no way to tell that apart from a slow load.
   //
   // A sample topic (T503) comes from the bundle through the same hook and
-  // never opens a listener. It is read-only: no reactions, no replies, no
-  // reports, all of which would write its invented id to Firestore.
+  // never opens a listener. Reactions and replies on it stay on this phone
+  // (T509, `sample-local.ts`); reports and blocks are not offered, because
+  // they would write its invented id to Firestore.
   const {
     data: post,
     status: postStatus,
@@ -133,7 +134,10 @@ export default function PostScreen() {
     retry: retryPost,
     isSample,
   } = useCommunityPost(id);
-  const canReact = canReactLive && !isSample;
+  // Sample activity is stored on the phone, so neither the access window nor
+  // the demo account's read-only server writes apply to it.
+  const canReact = isSample ? !!user : canReactLive;
+  const canReply = isSample ? !!user : writesOpen;
   // Settled and absent, which is different from settled and refused.
   const missing = postStatus === 'ready' && !post;
 
@@ -337,9 +341,16 @@ export default function PostScreen() {
                 padding: Spacing.md,
                 gap: Spacing.sm,
               }}>
-              <Text variant="label" tone="teal">
-                {categoryLabel(post.category)}
-              </Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                <Text variant="label" tone="teal">
+                  {categoryLabel(post.category)}
+                </Text>
+                {isSample ? (
+                  <Text variant="label" tone="tertiary" testID="sample-tag">
+                    Sample
+                  </Text>
+                ) : null}
+              </View>
 
               {editing ? (
                 <>
@@ -423,8 +434,7 @@ export default function PostScreen() {
               {!editing ? (
                 <View accessibilityLabel={reactionsSentence(postSummary) || undefined}>
                   <ReactionBar
-                    // A sample post shows its reactions only, with no empty quick row to tap.
-                    chips={isSample ? postSummary : chipsWithQuickRow(postSummary)}
+                    chips={chipsWithQuickRow(postSummary)}
                     canReact={canReact}
                     onToggle={(emoji) => void react({ postId: post.id }, postReactions ?? [], emoji)}
                     onShowWho={(emoji) => openWho(postSummary, emoji)}
@@ -503,7 +513,7 @@ export default function PostScreen() {
                 variant="callout"
                 tone="secondary"
                 style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
-                {writesOpen ? 'No replies yet.' : 'No replies.'}
+                {canReply ? 'No replies yet.' : 'No replies.'}
               </Text>
             ) : null}
 
@@ -611,22 +621,7 @@ export default function PostScreen() {
             write past the read-only boundary, so a box that still accepted a
             reply here would take what somebody typed and drop it.
           */}
-          {isSample ? (
-            <View
-              testID="sample-post-note"
-              style={{
-                padding: Spacing.md,
-                paddingBottom: Spacing.md + tabBarInset,
-                borderTopWidth: HAIRLINE,
-                borderTopColor: colors.hairline,
-                backgroundColor: colors.background,
-              }}>
-              <Text variant="subhead" tone="secondary">
-                This is a sample post, so replies and reactions are turned off.
-              </Text>
-            </View>
-          ) : null}
-          {!isSample && writesOpen && filterError && !editing ? (
+          {canReply && filterError && !editing ? (
             <Text
               variant="subhead"
               tone="danger"
@@ -635,7 +630,7 @@ export default function PostScreen() {
               {filterError}
             </Text>
           ) : null}
-          {!isSample && writesOpen && replyingTo ? (
+          {canReply && replyingTo ? (
             <View
               style={{
                 flexDirection: 'row',
@@ -665,7 +660,7 @@ export default function PostScreen() {
               </Pressable>
             </View>
           ) : null}
-          {isSample ? null : writesOpen ? (
+          {canReply ? (
           <View
             style={{
               flexDirection: 'row',

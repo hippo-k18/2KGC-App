@@ -30,6 +30,7 @@ import { directoryEntryFields } from '@/lib/data/directory-entry-core';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { setAppearance, useAppearance, type AppearanceChoice } from '@/lib/appearance';
 import { appVersionLabel } from '@/lib/app-version';
+import { useFeedback } from '@/components/feedback-layer';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -47,6 +48,7 @@ export default function MeScreen() {
   const colors = useTheme();
   const { event, branding } = useEventSettings();
   const router = useRouter();
+  const { openFeedback } = useFeedback();
   const photo = usePhotoEditor();
   const { user, profile, profileError, retryProfile, isDemo } = useAuth();
   const { saved, error: savedError, retry: retrySaved } = useSavedSessions();
@@ -359,7 +361,7 @@ export default function MeScreen() {
 
         <SectionHeader>Account</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
-          <ListRow title="Email" value={user?.email ?? 'Signed in'} first />
+          <ListRow title="Email" value={user?.email ?? 'Signed in'} valueOneLine first />
           <ListRow title="Sign out" accent onPress={confirmSignOut} />
           <ListRow
             title="Delete account"
@@ -377,6 +379,13 @@ export default function MeScreen() {
             subtitle={contactAddress(branding.supportEmail)}
             first
             onPress={() => void Linking.openURL(`mailto:${contactAddress(branding.supportEmail)}`)}
+            chevron
+          />
+          <ListRow
+            title="Send feedback"
+            subtitle="Or tap the screen with three fingers"
+            testID="me-send-feedback"
+            onPress={openFeedback}
             chevron
           />
           <ListRow

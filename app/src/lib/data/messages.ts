@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import {
   collection,
   doc,
@@ -27,6 +28,8 @@ import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
 import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
+import { updateSampleLocal, useSampleLocal } from '@/lib/data/sample-local';
+import { addSampleMessage, sampleMessageDocs } from '@/lib/data/sample-local-core';
 
 export type Thread = WithId<ThreadDoc>;
 export type Message = WithId<MessageDoc>;
@@ -81,7 +84,9 @@ export function useThreads(uid: string | undefined) {
 export function useMessages(threadId: string | undefined) {
   const { data, error, retry } = useCollection<Message>(
     () =>
-      query(
+      !threadId
+        ? null
+        : query(
         collection(getDb(), COLLECTIONS.threads, threadId ?? '_', SUBCOLLECTIONS.messages),
         orderBy('sentAt', 'asc'),
         limitToLast(MESSAGE_PAGE_SIZE),
@@ -121,6 +126,40 @@ export function useMessages(threadId: string | undefined) {
  * The preview is `threadPreview`, cut by code point so it never ends in half
  * an emoji; the rule accepts any honest prefix.
  */
+/**
+ * My side of a conversation with a sample person (T509), from this phone.
+ * The sample person does not answer.
+ */
+export function useSampleMessages(to: string | undefined) {
+  const { state, uid } = useSampleLocal();
+  return useMemo(
+    () => (to && isFixtureId(to) ? sampleMessageDocs(state, to, uid) : []),
+    [state, to, uid],
+  );
+}
+
+/**
+ * Sends to anyone: a real person through `sendMessage`, a sample person onto
+ * this phone only, never Firestore.
+ */
+export async function sendDirectMessage(
+  from: string,
+  to: string,
+  body: string,
+): Promise<WriteResult & { threadId: string }> {
+  if (!isFixtureId(to)) return sendMessage(from, to, body);
+  const threadId = threadIdFor(from, to);
+  let id: string | null = null;
+  await updateSampleLocal(from, (st) => {
+    const r = addSampleMessage(st, to, body, Date.now());
+    id = r.id;
+    return r.state;
+  });
+  return id
+    ? { ok: true, error: null, threadId }
+    : { ok: false, error: new Error('Message not sent.'), threadId };
+}
+
 export async function sendMessage(
   from: string,
   to: string,

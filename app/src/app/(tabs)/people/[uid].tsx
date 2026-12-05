@@ -2,9 +2,10 @@ import { Pressable, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { doc } from 'firebase/firestore';
 
-import { COLLECTIONS, threadIdFor, type DirectoryDoc, type WithId } from '@kgc/shared';
+import { COLLECTIONS, type DirectoryDoc, type WithId } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
+import { SocialLinks, socialLinksToShow } from '@/components/social-links';
 import { Button } from '@/components/button';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
@@ -18,6 +19,7 @@ import { BUTTON_HEIGHT, HAIRLINE, Layout, Radius, Spacing } from '@/constants/th
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
+import { canMessagePerson, directMessageRoute } from '@/lib/data/dm-core';
 import { fixtureAttendee, useSavedContacts } from '@/lib/data/directory';
 import { useBlocked } from '@/lib/data/safety';
 import { useSuggestionReason } from '@/lib/data/suggestions';
@@ -153,9 +155,9 @@ export default function PersonScreen() {
   }
 
   const isMe = person.uid === user?.uid;
-  // Sample people cannot be messaged or bookmarked: either would write an
-  // invented uid to Firestore.
-  const canMessage = !sample && !isMe && Boolean(user) && messagingEnabled && !isBlocked;
+  // A sample person's conversation stays on this phone (T509), so Message is
+  // offered to them too. Bookmarking would write an invented uid to Firestore.
+  const canMessage = canMessagePerson({ me: user?.uid, other: person.uid, messagingEnabled, blocked: isBlocked });
   // The bookmark moved here from the star on each People row: the redesign's
   // rows carry a chevron and nothing else. Bookmarking yourself means nothing.
   const canBookmark = !sample && !isMe && Boolean(user);
@@ -184,6 +186,12 @@ export default function PersonScreen() {
             <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
               {[person.title, person.company].filter(Boolean).join(', ')}
             </Text>
+          ) : null}
+          {/* LinkedIn and X from their listing (T509); nothing if they added neither. */}
+          {socialLinksToShow(person.social?.linkedin, person.social?.x).length ? (
+            <View style={{ paddingTop: 10 }}>
+              <SocialLinks linkedin={person.social?.linkedin} x={person.social?.x} name={person.name} />
+            </View>
           ) : null}
         </View>
 
@@ -218,12 +226,10 @@ export default function PersonScreen() {
                 label="Message"
                 icon="bubble.left"
                 accessibilityLabel={`Message ${person.name}`}
-                onPress={() =>
-                  router.push({
-                    pathname: '/messages/[threadId]',
-                    params: { threadId: threadIdFor(user.uid, person.uid), to: person.uid },
-                  })
-                }
+                onPress={() => {
+                  const route = directMessageRoute(user.uid, person.uid);
+                  router.push({ pathname: route.pathname, params: route.params });
+                }}
                 style={{ flex: 1 }}
               />
             ) : null}

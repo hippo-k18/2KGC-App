@@ -104,9 +104,10 @@ describe('sample organisations are invented', () => {
 const REAL_DATA_EXPORTS = new Set(['SPONSORS', 'ROOMS', 'TRACKS']);
 /**
  * Mentions that are not a claim about anyone's employer: a public dataset as
- * a talk topic, and a social network as a marketing channel.
+ * a talk topic, a social network as a marketing channel, and a sample
+ * person's invented LinkedIn link (T509).
  */
-const NOT_A_CLAIM = [/^Wikidata as /, /^LinkedIn post/, /^linkedin$/];
+const NOT_A_CLAIM = [/^Wikidata as /, /^LinkedIn post/, /^linkedin$/, /^https:\/\/www\.linkedin\.com\/in\/sample-[a-z0-9-]+-kgc$/];
 const sponsorNames = SPONSORS.map((sp) => sp.name.toLowerCase());
 
 function strings(value: unknown, path: string, out: { where: string; text: string }[], seen = new Set<unknown>()) {

@@ -1,0 +1,16 @@
+name: ThreeFingerRunner
+options: { bundleIdPrefix: kgc.threefinger }
+targets:
+  Host:
+    type: application
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [Host]
+    info: { path: Host/Info.plist, properties: { UILaunchScreen: {} } }
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [UITests]
+    dependencies: [{ target: Host }]
+    info: { path: UITests/Info.plist }

@@ -66,4 +66,18 @@ describe('directoryEntryFields', () => {
     const old = { name: 'A', avatarVariant: 3 } as Parameters<typeof directoryEntryFields>[2];
     expect(directoryEntryFields(UID, 'e', old)).not.toHaveProperty('avatarVariant');
   });
+  it('carries LinkedIn and X, so a save or a photo change keeps them on the listing (T509)', () => {
+    const social = { linkedin: 'https://www.linkedin.com/in/ada-l', x: 'https://x.com/ada_l' };
+    expect(directoryEntryFields(UID, 'e', { name: 'A', social }).social).toEqual(social);
+  });
+
+  it('leaves out a link the rules would refuse, and the key when none is left', () => {
+    const out = directoryEntryFields(UID, 'e', {
+      name: 'A',
+      social: { linkedin: 'https://www.linkedin.com@evil.example/in/a', x: 'https://x.com/ada_l', github: 'g' },
+    });
+    expect(out.social).toEqual({ x: 'https://x.com/ada_l' });
+    expect(directoryEntryFields(UID, 'e', { name: 'A', social: { linkedin: 'javascript:alert(1)' } })).not.toHaveProperty('social');
+    expect(directoryEntryFields(UID, 'e', { name: 'A' })).not.toHaveProperty('social');
+  });
 });

@@ -101,4 +101,26 @@ describe('mirrorDirectory', () => {
     expect(entry?.interests).toEqual(['Healthcare & Life Sciences', 'Government & Public Sector']);
     expect(entry?.avatarVariant).toBeUndefined();
   }, 20_000);
+  it('mirrors LinkedIn and X in the canonical form only, and drops the rest (T509)', async () => {
+    await userRef.update({
+      social: {
+        linkedin: 'https://www.linkedin.com/in/sample-demo-001',
+        x: 'https://x.com@evil.example/a',
+        github: 'https://evil.example',
+      },
+      title: 't-social-1',
+    });
+    await expect
+      .poll(async () => (await directoryEntry())?.title, { timeout: 15_000, interval: 300 })
+      .toBe('t-social-1');
+    expect((await directoryEntry())?.social).toEqual({
+      linkedin: 'https://www.linkedin.com/in/sample-demo-001',
+    });
+
+    await userRef.update({ social: { linkedin: 'javascript:alert(1)' }, title: 't-social-2' });
+    await expect
+      .poll(async () => (await directoryEntry())?.title, { timeout: 15_000, interval: 300 })
+      .toBe('t-social-2');
+    expect((await directoryEntry())?.social).toBeUndefined();
+  }, 40_000);
 });

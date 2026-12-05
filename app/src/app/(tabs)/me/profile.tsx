@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { MAX_INTERESTS, migrateInterests } from '@kgc/shared';
+import { MAX_INTERESTS, migrateInterests, parseLinkedIn, parseX } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
@@ -43,6 +43,10 @@ export default function EditProfileScreen() {
   const [company, setCompany] = useState('');
   const [bio, setBio] = useState('');
   const [interests, setInterests] = useState<string[]>([]);
+  const [linkedin, setLinkedin] = useState('');
+  const [x, setX] = useState('');
+  const [linkedinError, setLinkedinError] = useState<string | null>(null);
+  const [xError, setXError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
@@ -56,6 +60,8 @@ export default function EditProfileScreen() {
     setCompany(profile.company ?? '');
     setBio(profile.bio ?? '');
     setInterests(migrateInterests(profile.interests));
+    setLinkedin(profile.social?.linkedin ?? '');
+    setX(profile.social?.x ?? '');
     setHydrated(true);
   }, [profile, hydrated]);
 
@@ -66,10 +72,28 @@ export default function EditProfileScreen() {
       setError('Enter your name.');
       return;
     }
+    // LinkedIn and X (T509): checked here so the message sits under the field
+    // that is wrong; `saveProfile` checks again and the rules a third time.
+    const li = parseLinkedIn(linkedin);
+    const xx = parseX(x);
+    setLinkedinError(li.ok ? null : li.error);
+    setXError(xx.ok ? null : xx.error);
+    if (!li.ok || !xx.ok) {
+      setError(null);
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      await saveProfile(user.uid, profile, { name: trimmed, title, company, bio, interests });
+      await saveProfile(user.uid, profile, {
+        name: trimmed,
+        title,
+        company,
+        bio,
+        interests,
+        linkedin,
+        x,
+      });
 
       // `router.back()` was wrong, and wrong in a way that depended on where you
       // came from. This screen is pushed from three places — the Me row, and the
@@ -199,6 +223,56 @@ export default function EditProfileScreen() {
               multiline
               maxLength={600}
             />
+          </Labelled>
+
+          <Labelled label="LinkedIn">
+            <TextInput
+              value={linkedin}
+              onChangeText={(v) => {
+                setLinkedin(v);
+                if (linkedinError) setLinkedinError(null);
+              }}
+              style={[field, linkedinError ? { borderColor: colors.danger } : null]}
+              placeholder="linkedin.com/in/your-name"
+              placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="LinkedIn profile link"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              textContentType="URL"
+              maxLength={400}
+              testID="profile-linkedin"
+            />
+            {linkedinError ? (
+              <Text tone="danger" variant="caption" accessibilityLiveRegion="polite">
+                {linkedinError}
+              </Text>
+            ) : null}
+          </Labelled>
+
+          <Labelled label="X">
+            <TextInput
+              value={x}
+              onChangeText={(v) => {
+                setX(v);
+                if (xError) setXError(null);
+              }}
+              style={[field, xError ? { borderColor: colors.danger } : null]}
+              placeholder="@yourname"
+              placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="X handle or profile link"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              textContentType="URL"
+              maxLength={400}
+              testID="profile-x"
+            />
+            {xError ? (
+              <Text tone="danger" variant="caption" accessibilityLiveRegion="polite">
+                {xError}
+              </Text>
+            ) : null}
           </Labelled>
 
           <Labelled label={`Interests, ${interests.length}/${MAX_INTERESTS}`}>

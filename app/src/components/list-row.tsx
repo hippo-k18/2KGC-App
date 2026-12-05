@@ -41,6 +41,7 @@ export function ListRow({
   subtitle,
   meta,
   value,
+  valueOneLine,
   trailing,
   chevron,
   onPress,
@@ -60,6 +61,12 @@ export function ListRow({
   meta?: string;
   /** Trailing text in the tertiary tone: "6 sessions", an email. */
   value?: string;
+  /**
+   * Keep `value` on one line: shrink it a little, then cut the end with an
+   * ellipsis. For an email address, which reads wrong broken over two lines
+   * (T509).
+   */
+  valueOneLine?: boolean;
   trailing?: ReactNode;
   /** A disclosure chevron after everything else. */
   chevron?: boolean;
@@ -114,8 +121,11 @@ export function ListRow({
           <Text
             variant="callout"
             tone="tertiary"
-            numberOfLines={lines}
-            style={{ flexShrink: 1, maxWidth: '55%', textAlign: 'right' }}>
+            numberOfLines={valueOneLine ? 1 : lines}
+            ellipsizeMode={valueOneLine ? 'tail' : undefined}
+            adjustsFontSizeToFit={valueOneLine}
+            minimumFontScale={valueOneLine ? 0.8 : undefined}
+            style={{ flexShrink: 1, maxWidth: valueOneLine ? '78%' : '55%', textAlign: 'right' }}>
             {value}
           </Text>
         ) : null}

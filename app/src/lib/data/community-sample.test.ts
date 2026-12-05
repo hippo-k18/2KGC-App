@@ -32,6 +32,16 @@ vi.mock('firebase/firestore', async (importOriginal) => {
 // `counts.ts` imports expo-router, which pulls in React Native's Flow sources.
 vi.mock('expo-router', () => ({ useFocusEffect: () => {} }));
 
+/** AsyncStorage, in memory: where sample activity goes instead (T509). */
+const disk = vi.hoisted(() => new Map<string, string>());
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: {
+    getItem: async (k: string) => disk.get(k) ?? null,
+    setItem: async (k: string, v: string) => void disk.set(k, v),
+    removeItem: async (k: string) => void disk.delete(k),
+  },
+}));
+
 vi.mock('@/lib/firebase/client', () => ({
   getDb: () => {
     throw new Error('getDb reached with a sample id');
@@ -50,7 +60,15 @@ import {
 import { isFixtureId } from '@/data/demo/ids';
 import { FIXTURE_EXHIBITORS, FIXTURE_SPONSORS } from '@/data/demo/sponsors';
 import { addReply, editPost, SAMPLE_REFUSED, toggleReaction } from '@/lib/data/community';
-import { sendMessage } from '@/lib/data/messages';
+import { sendDirectMessage, sendMessage } from '@/lib/data/messages';
+import { readSampleLocal } from '@/lib/data/sample-local';
+import {
+  parseSampleState,
+  sampleMessageDocs,
+  sampleReactionDocs,
+  sampleReplyDocs,
+  storageKeyFor,
+} from '@/lib/data/sample-local-core';
 import { blockUser, fileReport } from '@/lib/data/safety';
 
 const SAMPLE_POST = FIXTURE_COMMUNITY_POSTS[0].id;
@@ -68,10 +86,24 @@ beforeEach(() => {
   for (const fn of Object.values(writes)) fn.mockClear();
 });
 
-describe('sample community posts are read-only', () => {
-  it('refuses a reply on a sample post without touching Firestore', async () => {
-    expect(await addReply(SAMPLE_POST, 'me', 'hello')).toBe(SAMPLE_REFUSED);
-    expect(await addReply(SAMPLE_POST, 'me', 'hello', SAMPLE_REPLY.id)).toBe(SAMPLE_REFUSED);
+describe('sample community posts never reach Firestore', () => {
+  it('keeps a reply on a sample post on this phone, per account (T509)', async () => {
+    const uid = 'reply-user';
+    expect((await addReply(SAMPLE_POST, uid, 'hello')).ok).toBe(true);
+    expect((await addReply(SAMPLE_POST, uid, 'and you', SAMPLE_REPLY.id)).ok).toBe(true);
+    expectNoWrite();
+    const mine = sampleReplyDocs(readSampleLocal(uid), SAMPLE_POST, uid);
+    expect(mine.map((r) => r.body)).toEqual(['hello', 'and you']);
+    expect(mine[1].parentId).toBe(SAMPLE_REPLY.id);
+    // Every local id still reads as a sample id, so every other guard holds.
+    for (const r of mine) expect(isFixtureId(r.id)).toBe(true);
+    // Written through to the phone's storage, and only under this account.
+    expect(sampleReplyDocs(parseSampleState(disk.get(storageKeyFor(uid))), SAMPLE_POST, uid)).toHaveLength(2);
+    expect(sampleReplyDocs(readSampleLocal('someone-else'), SAMPLE_POST, 'someone-else')).toEqual([]);
+  });
+
+  it('refuses an empty reply on a sample post', async () => {
+    expect(await addReply(SAMPLE_POST, 'reply-user-2', '   ')).toBe(SAMPLE_REFUSED);
     expectNoWrite();
   });
 
@@ -80,13 +112,19 @@ describe('sample community posts are read-only', () => {
     expectNoWrite();
   });
 
-  it('refuses a reaction on a sample post or one of its replies, adding or removing', async () => {
-    expect(await toggleReaction({ postId: SAMPLE_POST }, 'me', '👍', [])).toBe(SAMPLE_REFUSED);
-    expect(
-      await toggleReaction({ postId: SAMPLE_POST, replyId: SAMPLE_REPLY.id }, 'me', '👍', [
-        { id: 'me__thumbsup', uid: 'me', emoji: '👍' },
-      ]),
-    ).toBe(SAMPLE_REFUSED);
+  it('keeps a reaction on a sample post or reply on this phone, adding and removing (T509)', async () => {
+    const uid = 'react-user';
+    const post = { postId: SAMPLE_POST };
+    const reply = { postId: SAMPLE_POST, replyId: SAMPLE_REPLY.id };
+    expect((await toggleReaction(post, uid, '👍', [])).ok).toBe(true);
+    expect((await toggleReaction(reply, uid, '🚀', [])).ok).toBe(true);
+    expectNoWrite();
+    const onPost = sampleReactionDocs(readSampleLocal(uid), SAMPLE_POST, uid);
+    expect(onPost.map((r) => r.emoji)).toEqual(['👍']);
+    expect(sampleReactionDocs(readSampleLocal(uid), `${SAMPLE_POST}/${SAMPLE_REPLY.id}`, uid).map((r) => r.emoji)).toEqual(['🚀']);
+    // Tapping it again, with my reaction on screen, takes it off.
+    expect((await toggleReaction(post, uid, '👍', onPost)).ok).toBe(true);
+    expect(sampleReactionDocs(readSampleLocal(uid), SAMPLE_POST, uid)).toEqual([]);
     expectNoWrite();
   });
 
@@ -107,10 +145,25 @@ describe('sample community posts are read-only', () => {
     expectNoWrite();
   });
 
-  it('refuses a message to a sample person', async () => {
+  it('sendMessage itself still refuses a sample person', async () => {
     const res = await sendMessage('me', 'demo-u-01', 'hi');
     expect(res.ok).toBe(false);
     expectNoWrite();
+  });
+
+  it('a message to a sample person stays on this phone (T509)', async () => {
+    const res = await sendDirectMessage('dm-user', 'demo-u-01', 'Hi Ana');
+    expect(res.ok).toBe(true);
+    expectNoWrite();
+    expect(sampleMessageDocs(readSampleLocal('dm-user'), 'demo-u-01', 'dm-user').map((m) => m.body)).toEqual([
+      'Hi Ana',
+    ]);
+  });
+
+  it('a message to a real person goes to the real thread', async () => {
+    // getDb throws in this file, so reaching it is the proof.
+    await expect(sendDirectMessage('dm-user', 'realUid', 'hello')).rejects.toThrow(/getDb reached/);
+    expect(sampleMessageDocs(readSampleLocal('dm-user'), 'realUid', 'dm-user')).toEqual([]);
   });
 
   it('still lets a real post through to the SDK (the guard is not a blanket refusal)', async () => {

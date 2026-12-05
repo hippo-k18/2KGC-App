@@ -20,7 +20,12 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
 import { useDirectory } from '@/lib/data/directory';
-import { otherParticipant, totalUnread, useThreads } from '@/lib/data/messages';
+import { otherParticipant, totalUnread, useThreads, type Thread } from '@/lib/data/messages';
+import { useSampleLocal } from '@/lib/data/sample-local';
+import { sampleConversations } from '@/lib/data/sample-local-core';
+import { FIXTURE_COMMUNITY_PEOPLE } from '@/data/demo/community';
+import { EVENT_ID, threadIdFor, threadPreview } from '@kgc/shared';
+import { Timestamp as FirestoreTimestamp } from 'firebase/firestore';
 import { useBlocked } from '@/lib/data/safety';
 import { DELETED_USER_ID, DELETED_USER_NAME } from '@kgc/shared';
 
@@ -83,13 +88,28 @@ export default function MessagesScreen() {
   // Conversations with people I blocked are left out of the inbox. The rules
   // already stop either side writing in them.
   const { blocked } = useBlocked();
-  const threads = useMemo(
-    () =>
+  // Conversations with sample people are on this phone only (T509), and are
+  // listed with the real ones, newest first.
+  const local = useSampleLocal();
+  const threads = useMemo(() => {
+    const real =
       allThreads && user
         ? allThreads.filter((t) => !blocked.has(otherParticipant(t, user.uid)))
-        : allThreads,
-    [allThreads, blocked, user],
-  );
+        : allThreads;
+    if (!user) return real;
+    const sample: Thread[] = sampleConversations(local.state).map(({ to, last }) => ({
+      id: threadIdFor(user.uid, to),
+      eventId: EVENT_ID,
+      participantIds: [user.uid, to].sort(),
+      lastMessage: threadPreview(last.body),
+      lastMessageAt: FirestoreTimestamp.fromMillis(last.at),
+      lastSenderId: user.uid,
+      unread: {},
+    }) as unknown as Thread);
+    if (!sample.length) return real;
+    const ms = (t: Thread) => t.lastMessageAt?.toMillis?.() ?? 0;
+    return [...(real ?? []), ...sample].sort((a, b) => ms(b) - ms(a));
+  }, [allThreads, blocked, user, local.state]);
   const { messagingEnabled } = useAppAccess();
   const { people, error: peopleError, retry: retryPeople } = useDirectory();
   // Session-scoped, not persisted: a preference this small is not worth a
@@ -98,7 +118,8 @@ export default function MessagesScreen() {
   const [noticeDismissed, setNoticeDismissed] = useState(false);
 
   const unread = totalUnread(threads, user?.uid, blocked);
-  const personFor = (uid: string) => people?.find((p) => p.uid === uid);
+  const personFor = (uid: string) =>
+    people?.find((p) => p.uid === uid) ?? FIXTURE_COMMUNITY_PEOPLE.find((p) => p.uid === uid);
   const nameFor = (uid: string) =>
     uid === DELETED_USER_ID ? DELETED_USER_NAME : (personFor(uid)?.name ?? 'Attendee');
   const origin = TABS[from as keyof typeof TABS] ?? TABS.people;

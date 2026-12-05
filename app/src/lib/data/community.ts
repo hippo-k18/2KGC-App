@@ -40,6 +40,14 @@ import { useDocument } from '@/lib/data/use-document';
 import { useSubcollectionCounts, type CountsResult } from '@/lib/data/counts';
 import { reactionToggle, type RawReaction } from '@/lib/data/reaction-core';
 import { runWrite, type WriteResult } from '@/lib/data/write';
+import { updateSampleLocal, useSampleLocal } from '@/lib/data/sample-local';
+import {
+  addSampleReply,
+  sampleReactionDocs,
+  sampleReplyDocs,
+  sampleTargetKey,
+  toggleSampleReaction,
+} from '@/lib/data/sample-local-core';
 
 export type Post = WithId<CommunityPostDoc>;
 export type Reply = WithId<CommunityReplyDoc>;
@@ -185,6 +193,7 @@ function withSampleCounts(
  */
 export function useReplyCounts(posts: Post[] | null): Record<string, number> | null {
   const { real, sample } = splitIds(posts);
+  const local = useSampleLocal();
   const server = useSubcollectionCounts(
     real && real.length ? real : null,
     (id) => [COLLECTIONS.communityPosts, id, SUBCOLLECTIONS.replies],
@@ -193,7 +202,9 @@ export function useReplyCounts(posts: Post[] | null): Record<string, number> | n
     // Counting the visible ones is also the number the board should print.
     (c) => query(c, where('status', '==', 'visible')),
   ).counts;
-  return withSampleCounts(server, real, sample, (p) => FIXTURE_COMMUNITY_REPLIES[p.id]?.length ?? 0);
+  return withSampleCounts(server, real, sample, (p) =>
+    (FIXTURE_COMMUNITY_REPLIES[p.id]?.length ?? 0) + (local.state.replies[p.id]?.length ?? 0),
+  );
 }
 
 /**
@@ -212,13 +223,16 @@ export function useReplyCounts(posts: Post[] | null): Record<string, number> | n
  */
 export function useReactionCounts(posts: Post[] | null): CountsResult {
   const { real, sample } = splitIds(posts);
+  const local = useSampleLocal();
   const server = useSubcollectionCounts(real && real.length ? real : null, (id) => [
     COLLECTIONS.communityPosts,
     id,
     SUBCOLLECTIONS.reactions,
   ]);
   return {
-    counts: withSampleCounts(server.counts, real, sample, (p) => FIXTURE_COMMUNITY_REACTIONS[p.id]?.length ?? 0),
+    counts: withSampleCounts(server.counts, real, sample, (p) =>
+        (FIXTURE_COMMUNITY_REACTIONS[p.id]?.length ?? 0) + (local.state.reactions[p.id]?.length ?? 0),
+    ),
     adjust: server.adjust,
   };
 }
@@ -232,6 +246,7 @@ export function useReactionCounts(posts: Post[] | null): CountsResult {
  */
 export function useReplies(postId: string | undefined) {
   const sample = isFixtureId(postId);
+  const local = useSampleLocal();
   const { data, error, retry } = useCollection<Reply>(
     () =>
       sample || !postId
@@ -260,7 +275,14 @@ export function useReplies(postId: string | undefined) {
     [postId, sample],
     (id, d) => ({ id, ...d }) as Reply,
   );
-  if (sample) return { replies: FIXTURE_COMMUNITY_REPLIES[postId!] ?? [], error: null, retry };
+  if (sample) {
+    // The bundle's replies, then mine from this phone (T509).
+    const replies = [
+      ...(FIXTURE_COMMUNITY_REPLIES[postId!] ?? []),
+      ...sampleReplyDocs(local.state, postId!, local.uid),
+    ];
+    return { replies, error: null, retry };
+  }
   /**
    * Kept, although the query now does the same job on the server.
    *
@@ -282,10 +304,11 @@ export function useReplies(postId: string | undefined) {
 }
 
 /**
- * What every write path returns for a sample (`demo-`) post, without touching
- * Firestore (T503). The screens do not offer these actions on a sample post;
- * this is the second lock, so a sample id can never be written however a
- * screen is wired.
+ * What a write path returns for a sample (`demo-`) post that it cannot keep on
+ * the phone, without touching Firestore (T503). Since T509 a reply and a
+ * reaction on a sample post are stored on this phone (`sample-local.ts`); an
+ * edit, a report or anything else still stops here, so a sample id can never be
+ * written to Firestore however a screen is wired.
  */
 export const SAMPLE_REFUSED: WriteResult = Object.freeze({
   ok: false,
@@ -348,7 +371,16 @@ export async function addReply(
   body: string,
   parentId?: string | null,
 ): Promise<WriteResult> {
-  if (isFixtureId(postId)) return SAMPLE_REFUSED;
+  if (isFixtureId(postId)) {
+    // A sample post keeps my reply on this phone only (T509).
+    let added: string | null = null;
+    await updateSampleLocal(authorId, (st) => {
+      const r = addSampleReply(st, postId, body, parentId, Date.now());
+      added = r.id;
+      return r.state;
+    });
+    return added ? { ok: true, error: null } : SAMPLE_REFUSED;
+  }
   return runWrite('add reply', () =>
     addDoc(collection(getDb(), COLLECTIONS.communityPosts, postId, SUBCOLLECTIONS.replies), {
       authorId,
@@ -383,6 +415,7 @@ function reactionsPath(t: ReactionTarget): [string, ...string[]] {
  */
 export function useReactions(target: ReactionTarget | null) {
   const sample = isFixtureId(target?.postId);
+  const local = useSampleLocal();
   const path = target && !sample ? reactionsPath(target) : null;
   const { data, error } = useCollection<RawReaction>(
     () => (path ? collection(getDb(), ...path) : null),
@@ -390,8 +423,12 @@ export function useReactions(target: ReactionTarget | null) {
     (id, d) => ({ id, uid: d?.uid, emoji: d?.emoji, createdAt: d?.createdAt }),
   );
   if (sample && target) {
-    const key = target.replyId ? `${target.postId}/${target.replyId}` : target.postId;
-    return { reactions: (FIXTURE_COMMUNITY_REACTIONS[key] ?? []) as RawReaction[], error: null };
+    const key = sampleTargetKey(target.postId, target.replyId);
+    const reactions = [
+      ...((FIXTURE_COMMUNITY_REACTIONS[key] ?? []) as RawReaction[]),
+      ...sampleReactionDocs(local.state, key, local.uid),
+    ];
+    return { reactions, error: null };
   }
   return { reactions: data, error };
 }
@@ -407,7 +444,12 @@ export async function toggleReaction(
   emoji: string,
   current: RawReaction[],
 ): Promise<WriteResult> {
-  if (isFixtureId(target.postId)) return SAMPLE_REFUSED;
+  if (isFixtureId(target.postId)) {
+    // On this phone only (T509): a sample id never reaches Firestore.
+    const key = sampleTargetKey(target.postId, target.replyId);
+    await updateSampleLocal(uid, (st) => toggleSampleReaction(st, key, uid, emoji, current, Date.now()));
+    return { ok: true, error: null };
+  }
   const step = reactionToggle(current, uid, emoji);
   const path = reactionsPath(target);
   return runWrite('toggle reaction', async () => {
