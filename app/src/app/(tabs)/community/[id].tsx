@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { doc } from 'firebase/firestore';
@@ -15,6 +15,7 @@ import {
 
 import { webSlop } from '@/components/a11y';
 import { Avatar } from '@/components/avatar';
+import { ReactionBar, ReactionPicker, WhoReactedSheet } from '@/components/community-reactions';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
@@ -34,10 +35,25 @@ import {
   categoryLabel,
   editPost,
   toggleReaction,
-  useMyReactions,
-  useReactionCounts,
+  useReactions,
   useReplies,
+  type ReactionTarget,
+  type Reply,
 } from '@/lib/data/community';
+import {
+  chipsWithQuickRow,
+  reactionsSentence,
+  summariseReactions,
+  type RawReaction,
+  type ReactionSummary,
+} from '@/lib/data/reaction-core';
+import {
+  buildThread,
+  focusAfterReply,
+  threadRows,
+  toggleCollapsed,
+  type ThreadNode,
+} from '@/lib/data/thread-core';
 import { useDirectory, type DirectoryEntry } from '@/lib/data/directory';
 import { useBlocked } from '@/lib/data/safety';
 import { useDocument } from '@/lib/data/use-document';
@@ -58,6 +74,9 @@ const REACTION_SLOP = { top: 11, bottom: 11, left: 11, right: 11 };
 /** The round reply field and send button, as on a message thread. */
 const COMPOSER_HEIGHT = 40;
 
+/** How far each level of a threaded reply steps in. */
+const THREAD_INDENT = 14;
+
 /** A thread: the post, its replies, and a composer pinned to the keyboard. */
 export default function PostScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -65,10 +84,32 @@ export default function PostScreen() {
   // Android draws edge-to-edge and never resizes for the keyboard.
   const keyboard = useAndroidKeyboardInset();
   const tabBarInset = useTabBarInset();
-  const { user, profile } = useAuth();
+  const { user, profile, isDemo } = useAuth();
   const { writesOpen } = useAppAccess();
+  /** Reacting and the Reply buttons: the rules refuse the demo login, so it gets neither. */
+  const canReact = !!user && writesOpen && !isDemo;
+  const inputRef = useRef<TextInput>(null);
 
   const [draft, setDraft] = useState('');
+  /** The reply the composer is answering, or null for the post itself (T498). */
+  const [replyingTo, setReplyingTo] = useState<{ id: string; name: string } | null>(null);
+  /** The branch "Continue thread" opened, or null for the whole thread. */
+  const [focus, setFocus] = useState<string | null>(null);
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
+  /*
+   * The two sheets stay mounted and flip `visible`, so their content is kept
+   * apart from the open flag and survives the closing animation.
+   */
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [picker, setPicker] = useState<{ mine: Set<string>; pick: (emoji: string) => void }>({
+    mine: new Set(),
+    pick: () => {},
+  });
+  const [whoOpen, setWhoOpen] = useState(false);
+  const [who, setWho] = useState<{ summary: ReactionSummary[]; emoji: string | null }>({
+    summary: [],
+    emoji: null,
+  });
   const [editing, setEditing] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
@@ -162,11 +203,46 @@ export default function PostScreen() {
           : (names.get(authorId ?? '') ?? 'Attendee');
     return `${who}, ${relative(at)}`;
   };
-  const reacted = useMyReactions(user?.uid, id ? [id] : []);
-  // `post.reactionCount` is trigger-owned and nothing has ever incremented it,
-  // so this screen printed "👍 0" however many people had reacted. Counted
-  // instead — one aggregation, because there is one post here.
-  const { counts: likes, adjust: adjustLikes } = useReactionCounts(post ? [post] : null);
+  /*
+   * Reactions are read as documents rather than counted (T498): one live
+   * listener gives the counts per emoji, which are yours, and who reacted, so
+   * the three cannot disagree. `post.reactionCount` stays trigger-owned.
+   */
+  const { reactions: postReactions } = useReactions(id ? { postId: id } : null);
+  const postSummary = useMemo(
+    () => summariseReactions(postReactions ?? [], user?.uid),
+    [postReactions, user?.uid],
+  );
+
+  const roots = useMemo(() => buildThread(replies), [replies]);
+  const rows = useMemo(() => threadRows(roots, { collapsed, focus }), [roots, collapsed, focus]);
+
+  const nameFor = (uid: string) =>
+    uid === user?.uid
+      ? 'You'
+      : uid === DELETED_USER_ID
+        ? DELETED_USER_NAME
+        : (names.get(uid) ?? 'Attendee');
+
+  const react = async (target: ReactionTarget, raws: RawReaction[], emoji: string) => {
+    if (!user || !canReact) return;
+    await toggleReaction(target, user.uid, emoji, raws);
+  };
+  const openPicker = (target: ReactionTarget, raws: RawReaction[], summary: ReactionSummary[]) => {
+    setPicker({
+      mine: new Set(summary.filter((s) => s.mine).map((s) => s.emoji)),
+      pick: (emoji) => void react(target, raws, emoji),
+    });
+    setPickerOpen(true);
+  };
+  const openWho = (summary: ReactionSummary[], emoji: string) => {
+    setWho({ summary, emoji });
+    setWhoOpen(true);
+  };
+  const startReply = (r: Reply) => {
+    setReplyingTo({ id: r.id, name: nameFor(r.authorId) });
+    inputRef.current?.focus();
+  };
 
   // Above the early returns — see the note in `agenda/[id].tsx`.
   const header = <PushedHeader backTitle="Community" backHref="/community" />;
@@ -220,7 +296,6 @@ export default function PostScreen() {
   }
 
   const mine = post.authorId === user?.uid;
-  const iReacted = reacted.has(post.id);
 
   if (blocked.has(post.authorId)) {
     return (
@@ -345,28 +420,20 @@ export default function PostScreen() {
                 </>
               )}
 
-              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: 4 }}>
-                <Pressable
-                  onPress={async () => {
-                    if (!user) return;
-                    const on = !iReacted;
-                    const result = await toggleReaction(post.id, user.uid, on);
-                    // Moved only on a write that landed. The thumb itself is a
-                    // live listener on the reader's own document and needs no
-                    // help; the total does, because nothing it listens to changes.
-                    if (result.ok) adjustLikes(post.id, on ? 1 : -1);
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel={iReacted ? 'Remove your reaction' : 'React to this post'}
-                  accessibilityState={{ selected: iReacted }}
-                  hitSlop={REACTION_SLOP}
-                  style={{ justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
-                  <Text tone={iReacted ? 'tint' : 'secondary'}>
-                    {/* A dash until the count arrives — see `useSubcollectionCounts`. */}
-                    👍 {likes?.[post.id] ?? '—'}
-                  </Text>
-                </Pressable>
+              {!editing ? (
+                <View accessibilityLabel={reactionsSentence(postSummary) || undefined}>
+                  <ReactionBar
+                    chips={chipsWithQuickRow(postSummary)}
+                    canReact={canReact}
+                    onToggle={(emoji) => void react({ postId: post.id }, postReactions ?? [], emoji)}
+                    onShowWho={(emoji) => openWho(postSummary, emoji)}
+                    onAdd={() => openPicker({ postId: post.id }, postReactions ?? [], postSummary)}
+                    testIDPrefix="post-reaction"
+                  />
+                </View>
+              ) : null}
 
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.md, paddingTop: 4 }}>
                 {/* Editing your own post — Whova cannot, and it is a top complaint. */}
                 {mine && !editing ? (
                   <Pressable
@@ -437,36 +504,101 @@ export default function PostScreen() {
               </Text>
             ) : null}
 
-            {/* Replies share one grouped card, separated by inset hairlines. */}
-            {replies.map((r, i) => (
-              <View
-                key={r.id}
-                style={[
-                  { backgroundColor: colors.surface },
-                  groupEdge(colors.hairline, i === 0, i === replies.length - 1),
-                ]}>
-                <View style={{ paddingHorizontal: Spacing.md, paddingTop: 12, paddingBottom: 4, gap: 4 }}>
-                  <Text variant="callout">{r.body}</Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    {face(r.authorId, 22)}
-                    <Text variant="subhead" tone="tertiary" style={{ flex: 1 }}>
-                      {byline(r.authorId, r.createdAt)}
-                    </Text>
-                    <SafetyMenu
-                      target={{ type: 'reply', postId: post.id, replyId: r.id }}
-                      authorId={blockable(r.authorId)}
-                      authorName={names.get(r.authorId)}
-                      subject="this reply"
-                    />
-                  </View>
-                </View>
-                {i < replies.length - 1 ? (
+            {focus ? (
+              <Pressable
+                onPress={() => setFocus(null)}
+                accessibilityRole="button"
+                testID="thread-back"
+                style={{
+                  minHeight: HIT_TARGET,
+                  flexDirection: 'row',
+                  alignItems: 'center',
+                  gap: 6,
+                  paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+                }}>
+                <Icon name="chevron.left" size={14} weight="semibold" color={colors.tint} />
+                <Text tone="tint">All replies</Text>
+              </Pressable>
+            ) : null}
+
+            {/*
+              Replies share one grouped card, separated by hairlines. A reply to
+              a reply steps in under a thread line, two levels deep, and deeper
+              branches sit behind "Continue thread" (T498, thread-core.ts).
+            */}
+            {rows.map((row, i) => {
+              const first = i === 0;
+              const last = i === rows.length - 1;
+              if (row.kind === 'continue') {
+                return (
                   <View
-                    style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }}
+                    key={`continue-${row.parentId}`}
+                    style={[
+                      { backgroundColor: colors.surface },
+                      groupEdge(colors.hairline, first, last),
+                    ]}>
+                    <Pressable
+                      onPress={() => setFocus(row.parentId)}
+                      accessibilityRole="button"
+                      testID={`thread-continue-${row.parentId}`}
+                      style={{
+                        minHeight: HIT_TARGET,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        paddingLeft: Spacing.md + row.depth * THREAD_INDENT,
+                        paddingRight: Spacing.md,
+                      }}>
+                      <Text tone="tint" variant="subhead" style={{ fontWeight: '600' }}>
+                        Continue thread ({row.count} more)
+                      </Text>
+                      <Icon name="chevron.right" size={12} weight="semibold" color={colors.tint} />
+                    </Pressable>
+                    {!last ? (
+                      <View style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }} />
+                    ) : null}
+                  </View>
+                );
+              }
+              const r = row.node.reply;
+              return (
+                <View
+                  key={r.id}
+                  style={[
+                    { backgroundColor: colors.surface },
+                    groupEdge(colors.hairline, first, last),
+                  ]}>
+                  <ReplyRow
+                    postId={post.id}
+                    node={row.node}
+                    depth={row.depth}
+                    collapsed={row.collapsed}
+                    canReact={canReact}
+                    me={user?.uid}
+                    face={face}
+                    byline={byline}
+                    onReply={() => startReply(r)}
+                    onToggleCollapsed={() => setCollapsed((c) => toggleCollapsed(c, r.id))}
+                    onReact={react}
+                    onPicker={openPicker}
+                    onWho={openWho}
+                    safety={
+                      <SafetyMenu
+                        target={{ type: 'reply', postId: post.id, replyId: r.id }}
+                        authorId={blockable(r.authorId)}
+                        authorName={names.get(r.authorId)}
+                        subject="this reply"
+                      />
+                    }
                   />
-                ) : null}
-              </View>
-            ))}
+                  {!last ? (
+                    <View
+                      style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }}
+                    />
+                  ) : null}
+                </View>
+              );
+            })}
           </ScrollView>
 
           {/*
@@ -483,6 +615,36 @@ export default function PostScreen() {
               {filterError}
             </Text>
           ) : null}
+          {writesOpen && replyingTo ? (
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: Spacing.sm,
+                paddingLeft: Spacing.md,
+                paddingRight: 4,
+                borderTopWidth: HAIRLINE,
+                borderTopColor: colors.hairline,
+                backgroundColor: colors.background,
+              }}>
+              <Text
+                variant="subhead"
+                tone="secondary"
+                numberOfLines={1}
+                style={{ flex: 1 }}
+                testID="replying-to">
+                Replying to {replyingTo.name}
+              </Text>
+              <Pressable
+                onPress={() => setReplyingTo(null)}
+                accessibilityRole="button"
+                accessibilityLabel="Cancel reply"
+                testID="replying-to-cancel"
+                style={{ width: HIT_TARGET, height: HIT_TARGET, alignItems: 'center', justifyContent: 'center' }}>
+                <Icon name="xmark" size={14} weight="semibold" color={colors.textSecondary} />
+              </Pressable>
+            </View>
+          ) : null}
           {writesOpen ? (
           <View
             style={{
@@ -498,6 +660,7 @@ export default function PostScreen() {
               backgroundColor: colors.background,
             }}>
             <TextInput
+              ref={inputRef}
               value={draft}
               onChangeText={setDraft}
               placeholder="Reply"
@@ -527,9 +690,25 @@ export default function PostScreen() {
                 }
                 setFilterError(null);
                 setDraft('');
-                const result = await addReply(post.id, user.uid, body);
+                const parentId = replyingTo?.id ?? null;
+                const result = await addReply(post.id, user.uid, body, parentId);
                 // Put back what was typed rather than lose it to a refused write.
-                if (!result.ok) setDraft((current) => current || body);
+                if (!result.ok) {
+                  setDraft((current) => current || body);
+                  return;
+                }
+                setReplyingTo(null);
+                if (parentId) {
+                  // Open the branch if the new reply lands past the indent cap,
+                  // and unfold its parent, so it is on screen.
+                  setFocus(focusAfterReply(roots, parentId, focus));
+                  setCollapsed((c) => {
+                    if (!c.has(parentId)) return c;
+                    const next = new Set(c);
+                    next.delete(parentId);
+                    return next;
+                  });
+                }
               }}
               accessibilityRole="button"
               accessibilityLabel="Send reply"
@@ -563,6 +742,140 @@ export default function PostScreen() {
           )}
         </KeyboardAvoidingView>
       </View>
+      <ReactionPicker
+        visible={pickerOpen}
+        onClose={() => setPickerOpen(false)}
+        mine={picker.mine}
+        onPick={picker.pick}
+      />
+      <WhoReactedSheet
+        visible={whoOpen}
+        onClose={() => setWhoOpen(false)}
+        summary={who.summary}
+        emoji={who.emoji}
+        onSelect={(emoji) => setWho((w) => ({ ...w, emoji }))}
+        person={(uid) => ({ name: nameFor(uid), face: face(uid, 32) })}
+      />
     </>
+  );
+}
+
+/**
+ * One reply in the thread: its text, byline, reactions, a Reply button and,
+ * when it has replies, the control that folds them away.
+ *
+ * Its own component so each reply holds its own reactions listener.
+ */
+function ReplyRow({
+  postId,
+  node,
+  depth,
+  collapsed,
+  canReact,
+  me,
+  face,
+  byline,
+  onReply,
+  onToggleCollapsed,
+  onReact,
+  onPicker,
+  onWho,
+  safety,
+}: {
+  postId: string;
+  node: ThreadNode<Reply>;
+  depth: number;
+  collapsed: boolean;
+  canReact: boolean;
+  me: string | undefined;
+  face: (authorId: string | undefined, size: number) => ReactNode;
+  byline: (authorId: string | undefined, at: Parameters<typeof relative>[0]) => string;
+  onReply: () => void;
+  onToggleCollapsed: () => void;
+  onReact: (target: ReactionTarget, raws: RawReaction[], emoji: string) => void;
+  onPicker: (target: ReactionTarget, raws: RawReaction[], summary: ReactionSummary[]) => void;
+  onWho: (summary: ReactionSummary[], emoji: string) => void;
+  safety: ReactNode;
+}) {
+  const colors = useTheme();
+  const r = node.reply;
+  const target = useMemo(() => ({ postId, replyId: r.id }), [postId, r.id]);
+  const { reactions } = useReactions(target);
+  const raws = reactions ?? [];
+  const summary = useMemo(() => summariseReactions(reactions ?? [], me), [reactions, me]);
+  const hasReplies = node.children.length > 0;
+
+  return (
+    <View
+      style={{
+        flexDirection: 'row',
+        paddingLeft: Spacing.md + Math.max(0, depth - 1) * THREAD_INDENT,
+        paddingRight: Spacing.md,
+      }}>
+      {depth > 0 ? (
+        // The thread line: which reply this one answers.
+        <View
+          style={{
+            width: 2,
+            borderRadius: 1,
+            backgroundColor: colors.hairline,
+            marginRight: THREAD_INDENT - 2,
+            marginVertical: 6,
+          }}
+        />
+      ) : null}
+      <View style={{ flex: 1, paddingTop: 12, paddingBottom: 6, gap: 6 }}>
+        <Text variant="callout">{r.body}</Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+          {face(r.authorId, 22)}
+          <Text variant="subhead" tone="tertiary" style={{ flex: 1 }}>
+            {byline(r.authorId, r.createdAt)}
+          </Text>
+          {safety}
+        </View>
+        <View accessibilityLabel={reactionsSentence(summary) || undefined}>
+          <ReactionBar
+            chips={summary}
+            canReact={canReact}
+            onToggle={(emoji) => onReact(target, raws, emoji)}
+            onShowWho={(emoji) => onWho(summary, emoji)}
+            onAdd={() => onPicker(target, raws, summary)}
+            testIDPrefix={`reply-reaction-${r.id}`}
+          />
+        </View>
+        {canReact || hasReplies ? (
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.lg }}>
+            {canReact ? (
+              <Pressable
+                onPress={onReply}
+                accessibilityRole="button"
+                accessibilityLabel="Reply to this reply"
+                hitSlop={REACTION_SLOP}
+                testID={`reply-button-${r.id}`}
+                style={{ minHeight: 28, justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
+                <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
+                  Reply
+                </Text>
+              </Pressable>
+            ) : null}
+            {hasReplies ? (
+              <Pressable
+                onPress={onToggleCollapsed}
+                accessibilityRole="button"
+                accessibilityState={{ expanded: !collapsed }}
+                hitSlop={REACTION_SLOP}
+                testID={`reply-collapse-${r.id}`}
+                style={{ minHeight: 28, justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
+                <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
+                  {collapsed
+                    ? `Show ${node.descendants} ${node.descendants === 1 ? 'reply' : 'replies'}`
+                    : 'Hide replies'}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
+      </View>
+    </View>
   );
 }

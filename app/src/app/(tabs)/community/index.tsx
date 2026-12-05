@@ -532,7 +532,7 @@ function TopicCard({
         author?.name,
         caption,
         replyText,
-        likes ? `${likes} ${likes === 1 ? 'like' : 'likes'}` : null,
+        likes ? `${likes} ${likes === 1 ? 'reaction' : 'reactions'}` : null,
       ]
         .filter(Boolean)
         .join('. ')}

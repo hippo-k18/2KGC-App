@@ -1,4 +1,3 @@
-import { useEffect, useState } from 'react';
 import {
   addDoc,
   collection,
@@ -6,7 +5,6 @@ import {
   doc,
   limit,
   limitToLast,
-  onSnapshot,
   orderBy,
   query,
   serverTimestamp,
@@ -30,6 +28,7 @@ import {
 import { getDb } from '@/lib/firebase/client';
 import { useCollection } from '@/lib/data/use-collection';
 import { useSubcollectionCounts, type CountsResult } from '@/lib/data/counts';
+import { reactionToggle, type RawReaction } from '@/lib/data/reaction-core';
 import { runWrite, type WriteResult } from '@/lib/data/write';
 
 export type Post = WithId<CommunityPostDoc>;
@@ -237,99 +236,83 @@ export async function editPost(
  * `status` is written here, and it is written as `visible`.
  *
  * The field arrived on `CommunityReplyDoc` with moderation, after the first
- * replies were already in the database, and nothing in the app set it — so
- * every reply an attendee wrote was one more document `useReplies` had to treat
- * as "no status means visible". `firestore.rules` now requires the field on
- * create and requires it to say `visible`, so a reply can neither arrive
- * already hidden — moderation state is not the author's to set, the same as a
- * question's `state` — nor arrive with no state at all, which would put it in
- * no list and no count while leaving it readable one at a time: a reply that is
- * neither on the board nor off it.
+ * replies were already in the database, and nothing in the app set it. The
+ * rules now require it on create and require it to say `visible`, so a reply
+ * can neither arrive already hidden nor arrive in no list at all.
+ *
+ * `parentId` (T498) makes this a reply to another reply in the same post. It is
+ * left off entirely for a reply to the post, since the rules refuse `null`.
  */
 export async function addReply(
   postId: string,
   authorId: string,
   body: string,
+  parentId?: string | null,
 ): Promise<WriteResult> {
   return runWrite('add reply', () =>
     addDoc(collection(getDb(), COLLECTIONS.communityPosts, postId, SUBCOLLECTIONS.replies), {
       authorId,
       body,
       status: 'visible',
+      ...(parentId ? { parentId } : {}),
       createdAt: serverTimestamp(),
     }),
   );
 }
 
-/**
- * One document per reacting user, keyed by uid, so a client can only ever add
- * or remove its own. The aggregate count is a function's job.
- */
-export async function toggleReaction(
-  postId: string,
-  uid: string,
-  on: boolean,
-): Promise<WriteResult> {
-  const ref = doc(
-    getDb(),
-    COLLECTIONS.communityPosts,
-    postId,
-    SUBCOLLECTIONS.reactions,
-    uid,
-  );
-  return runWrite('toggle reaction', () =>
-    on ? setDoc(ref, { uid, emoji: '👍', createdAt: serverTimestamp() }) : deleteDoc(ref),
-  );
+/** A post, or one reply in it: what a reaction hangs off. */
+export interface ReactionTarget {
+  postId: string;
+  replyId?: string;
+}
+
+function reactionsPath(t: ReactionTarget): [string, ...string[]] {
+  return t.replyId
+    ? [COLLECTIONS.communityPosts, t.postId, SUBCOLLECTIONS.replies, t.replyId, SUBCOLLECTIONS.reactions]
+    : [COLLECTIONS.communityPosts, t.postId, SUBCOLLECTIONS.reactions];
 }
 
 /**
- * Which posts the signed-in user has reacted to.
+ * Every reaction on a post or a reply, live (T498).
  *
- * One listener per visible post, which is bounded by `PAGE_SIZE` above. A
- * single `collectionGroup('reactions').where('uid', '==', uid)` listener would
- * replace all of them, and should — but `firestore.rules` matches reactions only
- * under `communityPosts/{postId}`, and a collection group query with no
- * `/{path=**}/reactions/{uid}` rule is denied outright. Until that rule exists,
- * each listener carries its own error callback (an omitted one unmounts the
- * tree) and a mounted flag, because these fan out far enough that a snapshot
- * arriving after the screen closes is routine rather than theoretical.
+ * One document per person per emoji, so the counts, the reader's own chips
+ * and the "who reacted" list all come from this one listener and agree with
+ * each other. A pre-T498 document keyed by the bare uid is read as that
+ * person's 👍 (`normaliseReaction`). The post screen opens one of these for
+ * the post and one per reply on screen, bounded by `PAGE_SIZE`.
  */
-export function useMyReactions(uid: string | undefined, postIds: string[]) {
-  const [reacted, setReacted] = useState<Set<string>>(new Set());
-  const key = postIds.join(',');
+export function useReactions(target: ReactionTarget | null) {
+  const path = target ? reactionsPath(target) : null;
+  const { data, error } = useCollection<RawReaction>(
+    () => (path ? collection(getDb(), ...path) : null),
+    [path?.join('/')],
+    (id, d) => ({ id, uid: d?.uid, emoji: d?.emoji }),
+  );
+  return { reactions: data, error };
+}
 
-  useEffect(() => {
-    // Cleared on resubscribe: switching category must not carry the previous
-    // list's reactions over onto whatever post ids happen to line up.
-    setReacted(new Set());
-    if (!uid || !postIds.length) return;
-
-    let mounted = true;
-    const unsubs = postIds.map((postId) =>
-      onSnapshot(
-        doc(getDb(), COLLECTIONS.communityPosts, postId, SUBCOLLECTIONS.reactions, uid),
-        (snap) => {
-          if (!mounted) return;
-          setReacted((prev) => {
-            const next = new Set(prev);
-            if (snap.exists()) next.add(postId);
-            else next.delete(postId);
-            return next;
-          });
-        },
-        (e) => {
-          // Signing out denies every live listener before cleanup runs. Whether
-          // a thumb is filled in is not worth taking the app down for.
-          console.warn('[firestore] reaction listener failed:', e.message);
-        },
-      ),
-    );
-    return () => {
-      mounted = false;
-      unsubs.forEach((u) => u());
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [uid, key]);
-
-  return reacted;
+/**
+ * Turns `emoji` on or off for `uid`, worked out from the documents already
+ * on screen (`reactionToggle`). Off deletes every document of theirs with
+ * that emoji, old shape included.
+ */
+export async function toggleReaction(
+  target: ReactionTarget,
+  uid: string,
+  emoji: string,
+  current: RawReaction[],
+): Promise<WriteResult> {
+  const step = reactionToggle(current, uid, emoji);
+  const path = reactionsPath(target);
+  return runWrite('toggle reaction', async () => {
+    if (step.action === 'add') {
+      await setDoc(doc(getDb(), ...path, step.docId), {
+        uid,
+        emoji,
+        createdAt: serverTimestamp(),
+      });
+    } else if (step.action === 'remove') {
+      await Promise.all(step.docIds.map((id) => deleteDoc(doc(getDb(), ...path, id))));
+    }
+  });
 }
