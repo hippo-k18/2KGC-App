@@ -72,3 +72,24 @@ export function isWebUrl(url: unknown): url is string {
     return false;
   }
 }
+
+/** Buckets a profile photo may live in: this project's, or an emulator's `demo-` one. */
+const AVATAR_BUCKET =
+  '(kgc-conference-app-and-website|demo-[a-z0-9-]+)[.](firebasestorage[.]app|appspot[.]com)';
+
+/**
+ * A profile photo `mirrorDirectory` may publish: the download URL of THIS
+ * person's own upload, `avatars/<uid>/<13-digit ms>.jpg`, in this project's
+ * bucket. The same pattern `firestore.rules` (`isOwnAvatarUrl` on
+ * `directory/{uid}`) and the app (`lib/photo/photo-core.ts`) apply; the T497
+ * gate found the trigger publishing any Storage URL, which would have let a
+ * profile point every attendee's phone at someone else's file.
+ * `tests/parity/storage-url.test.ts` compares the three.
+ */
+export function isOwnAvatarUrl(uid: string, url: unknown): url is string {
+  if (typeof url !== 'string' || url.length > 400) return false;
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return false;
+  return new RegExp(
+    `^https://firebasestorage[.]googleapis[.]com/v0/b/${AVATAR_BUCKET}/o/avatars%2F${uid}%2F[0-9]{13}[.]jpg[?]alt=media&token=[A-Za-z0-9-]{1,64}$`,
+  ).test(url);
+}
