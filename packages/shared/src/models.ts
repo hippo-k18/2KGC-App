@@ -1206,8 +1206,10 @@ export interface CommunityPostDoc extends BaseDoc {
  *
  * A subcollection rather than a map on the post, because security rules cannot
  * verify that a writer only touched their own entry inside an array or nested
- * map. The rules rebuild the id from the writer's uid and the emoji's key in
- * `COMMUNITY_REACTIONS`, so a person can hold each emoji once and only their own.
+ * map. The id is `{uid}__{key}`: since T505 the key is the emoji's code points
+ * in hex (`reaction-emoji.ts`), and build 4's short names from
+ * `COMMUNITY_REACTIONS` still pass, so a person holds each emoji once and only
+ * their own.
  *
  * Documents from before T498 are keyed by the bare uid and carry 👍. They still
  * read, count, and can be deleted by their owner; nothing new is written there.

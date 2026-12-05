@@ -72,9 +72,9 @@ describe("COMMUNITY_REACTIONS", () => {
     expect(QUICK_REACTIONS.map((r) => r.emoji)).toEqual(["👍", "❤️", "😂", "🎉", "🤔", "👀"]);
   });
 
-  it("builds the per-person per-emoji id, and refuses an emoji not on the list", () => {
-    expect(reactionDocId("u1", "👍")).toBe("u1__thumbsup");
-    expect(reactionDocId("u1", "❤️")).toBe("u1__heart");
-    expect(reactionDocId("u1", "💩")).toBeUndefined();
+  it("builds the per-person per-emoji id from the code points (T505)", () => {
+    expect(reactionDocId("u1", "👍")).toBe("u1__1f44d");
+    expect(reactionDocId("u1", "❤️")).toBe("u1__2764-fe0f");
+    expect(reactionDocId("u1", "hello")).toBeUndefined();
   });
 });

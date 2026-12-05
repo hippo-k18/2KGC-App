@@ -1,7 +1,15 @@
-import type { ReactNode } from 'react';
-import { Pressable, ScrollView, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Keyboard, Platform, Pressable, ScrollView, useWindowDimensions, View } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import {
+  EmojiKeyboard,
+  emojisByCategory,
+  useRecentPicksPersistence,
+  type EmojisByCategory,
+} from 'rn-emoji-keyboard';
+import unicodeGroups from 'unicode-emoji-json/data-by-group.json';
 
-import { COMMUNITY_REACTIONS } from '@kgc/shared';
+import { COMMUNITY_REACTIONS, QUICK_REACTIONS, reactionIdentity } from '@kgc/shared';
 
 import { webSlop } from '@/components/a11y';
 import { BottomSheet } from '@/components/bottom-sheet';
@@ -10,11 +18,20 @@ import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import type { ReactionSummary } from '@/lib/data/reaction-core';
+import {
+  keywordMap,
+  parseRecents,
+  pickedReaction,
+  pickerCategories,
+  RECENT_LIMIT,
+  type UnicodeGroup,
+} from '@/lib/emoji-data-core';
 
 /**
  * Emoji reactions on the community board (T498), after Slack and Discord:
  * a chip per emoji with its count, filled when it is yours. Tap to toggle,
- * long-press to see who reacted, "+" for the full picker.
+ * long-press to see who reacted, "+" for the full picker, which since T505
+ * offers every emoji.
  */
 
 const CHIP_HEIGHT = 30;
@@ -22,7 +39,8 @@ const SLOP_Y = (HIT_TARGET - CHIP_HEIGHT) / 2;
 const SLOP = { top: SLOP_Y, bottom: SLOP_Y, left: 2, right: 2 };
 
 const labelFor = (emoji: string) =>
-  COMMUNITY_REACTIONS.find((r) => r.emoji === emoji)?.label ?? emoji;
+  COMMUNITY_REACTIONS.find((r) => reactionIdentity(r.emoji) === reactionIdentity(emoji))?.label ??
+  emoji;
 
 function Chip({
   emoji,
@@ -159,9 +177,36 @@ export function ReactionBar({
   );
 }
 
-const GRID_COLUMNS = 6;
+const RECENTS_KEY = 'kgc.reactionRecents.v1';
 
-/** Every allowed emoji in a grid. Yours are filled; a tap toggles and closes. */
+const PICKER_DATA = pickerCategories(
+  unicodeGroups as UnicodeGroup[],
+  keywordMap(emojisByCategory),
+);
+const NAME_BY_IDENTITY = new Map<string, string>(
+  PICKER_DATA.flatMap((c) => c.data.map((e) => [reactionIdentity(e.emoji), e.name] as const)),
+);
+const CATEGORY_ORDER = [
+  'recently_used',
+  'smileys_emotion',
+  'people_body',
+  'animals_nature',
+  'food_drink',
+  'travel_places',
+  'activities',
+  'objects',
+  'symbols',
+  'flags',
+  'search',
+] as const;
+
+/**
+ * The full emoji keyboard (T505), after iMessage and WhatsApp: the quick row
+ * on top, then every emoji by category, search, skin tones on long press, and
+ * the ones you used recently, kept on this phone. A tap toggles and closes.
+ *
+ * `mine` holds identities (`reactionIdentity`), so ❤ and ❤️ are the same.
+ */
 export function ReactionPicker({
   visible,
   onClose,
@@ -174,52 +219,141 @@ export function ReactionPicker({
   onPick: (emoji: string) => void;
 }) {
   const colors = useTheme();
+  const { height: screenHeight } = useWindowDimensions();
+  const keyboard = useSoftKeyboardHeight(visible);
+
+  useRecentPicksPersistence({
+    initialization: async () => parseRecents(await AsyncStorage.getItem(RECENTS_KEY)),
+    onStateChange: (next) =>
+      void AsyncStorage.setItem(RECENTS_KEY, JSON.stringify(next.slice(0, RECENT_LIMIT))).catch(
+        () => {},
+      ),
+  });
+
+  const pick = (emoji: string) => {
+    const e = pickedReaction(emoji);
+    if (e) onPick(e);
+    onClose();
+  };
+
+  const selected = [...mine].map((id) => NAME_BY_IDENTITY.get(id)).filter((n): n is string => !!n);
+  // With the soft keyboard up (searching) the sheet rides above it and the
+  // grid shrinks to what is left; the quick row steps aside.
+  const searching = keyboard > 0;
+  const gridHeight = searching
+    ? Math.max(180, Math.min(320, screenHeight - keyboard - 140))
+    : Math.round(Math.min(440, screenHeight * 0.5));
+
   return (
     <BottomSheet
       visible={visible}
       onClose={onClose}
       testID="reaction-picker"
-      style={{ paddingHorizontal: Spacing.md, paddingBottom: Spacing.lg, gap: Spacing.sm }}>
-      <Text variant="title3" accessibilityRole="header" style={{ paddingTop: Spacing.xs }}>
-        Add a reaction
-      </Text>
-      <View style={{ flexDirection: 'row', flexWrap: 'wrap' }}>
-        {COMMUNITY_REACTIONS.map((r) => {
-          const on = mine.has(r.emoji);
-          return (
-            <Pressable
-              key={r.key}
-              onPress={() => {
-                onPick(r.emoji);
-                onClose();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={r.label}
-              accessibilityState={{ selected: on }}
-              testID={`reaction-picker-${r.key}`}
-              style={{ width: `${100 / GRID_COLUMNS}%`, aspectRatio: 1, padding: 3 }}>
-              {({ pressed }) => (
-                <View
-                  style={{
-                    flex: 1,
-                    borderRadius: Radius.md,
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    backgroundColor: on
-                      ? colors.accentSoft
-                      : pressed
-                        ? colors.surfacePressed
-                        : 'transparent',
-                  }}>
-                  <Text style={{ fontSize: 28, lineHeight: 34 }}>{r.emoji}</Text>
-                </View>
-              )}
-            </Pressable>
-          );
-        })}
+      style={{ paddingHorizontal: Spacing.sm, paddingBottom: searching ? keyboard : Spacing.lg, gap: Spacing.sm }}>
+      {searching ? null : (
+        <>
+          <Text
+            variant="title3"
+            accessibilityRole="header"
+            style={{ paddingTop: Spacing.xs, paddingHorizontal: Spacing.sm }}>
+            Add a reaction
+          </Text>
+          <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: Spacing.xs }}>
+            {QUICK_REACTIONS.map((r) => {
+              const on = mine.has(reactionIdentity(r.emoji));
+              return (
+                <Pressable
+                  key={r.key}
+                  onPress={() => pick(r.emoji)}
+                  accessibilityRole="button"
+                  accessibilityLabel={r.label}
+                  accessibilityState={{ selected: on }}
+                  testID={`reaction-picker-${r.key}`}
+                  style={{ width: HIT_TARGET + 6, height: HIT_TARGET + 6 }}>
+                  {({ pressed }) => (
+                    <View
+                      style={{
+                        flex: 1,
+                        borderRadius: Radius.md,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        backgroundColor: on
+                          ? colors.accentSoft
+                          : pressed
+                            ? colors.surfacePressed
+                            : 'transparent',
+                      }}>
+                      <Text style={{ fontSize: 30, lineHeight: 36 }}>{r.emoji}</Text>
+                    </View>
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+        </>
+      )}
+      <View style={{ height: gridHeight }} testID="reaction-picker-keyboard">
+        <EmojiKeyboard
+          onEmojiSelected={(e) => pick(e.emoji)}
+          emojisByCategory={PICKER_DATA as EmojisByCategory[]}
+          categoryOrder={[...CATEGORY_ORDER]}
+          categoryPosition="top"
+          enableSearchBar
+          enableRecentlyUsed
+          disableSafeArea
+          emojiSize={28}
+          selectedEmojis={selected}
+          theme={{
+            container: colors.surface,
+            header: colors.textSecondary,
+            knob: colors.hairline,
+            skinTonesContainer: colors.fill,
+            category: {
+              icon: colors.textSecondary,
+              iconActive: colors.accent,
+              container: colors.fill,
+              containerActive: colors.surface,
+            },
+            search: {
+              background: colors.fill,
+              text: colors.text,
+              placeholder: colors.textTertiary,
+              icon: colors.textTertiary,
+            },
+            emoji: { selected: colors.accentSoft },
+          }}
+          styles={{
+            container: { borderRadius: 0, shadowOpacity: 0, elevation: 0, paddingTop: 0 },
+            header: { fontSize: 13, fontWeight: '600' },
+          }}
+        />
       </View>
     </BottomSheet>
   );
+}
+
+/** How tall the on-screen keyboard is while `active`, or 0. */
+function useSoftKeyboardHeight(active: boolean): number {
+  const [height, setHeight] = useState(0);
+  useEffect(() => {
+    if (!active) {
+      setHeight(0);
+      return;
+    }
+    const show = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow',
+      (e) => setHeight(e.endCoordinates.height),
+    );
+    const hide = Keyboard.addListener(
+      Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide',
+      () => setHeight(0),
+    );
+    return () => {
+      show.remove();
+      hide.remove();
+    };
+  }, [active]);
+  return height;
 }
 
 /**

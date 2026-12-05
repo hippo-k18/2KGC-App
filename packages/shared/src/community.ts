@@ -1,3 +1,10 @@
+import {
+  canonicalReactionEmoji,
+  emojiFromKey,
+  emojiKey,
+  isReactionEmoji,
+} from "./reaction-emoji.js";
+
 /**
  * The community board's categories — the ids *and* the words printed beside
  * them, in one declaration.
@@ -101,13 +108,12 @@ export function replyIsVisible(reply: { status?: string }): boolean {
 /**
  * The emoji a post or reply can be reacted with (T498).
  *
- * A fixed list, because `firestore.rules` checks every reaction against it:
- * `reactionKeysRulesMap()` below prints the map the rules hold, and
- * `community.test.ts` fails if the two differ. Adding an emoji is one line
- * here plus a rules deploy.
- *
- * The first `QUICK_REACTION_COUNT` are the quick row under a post; the rest
- * are behind the picker. `key` is ASCII so it can sit in a document id.
+ * Since T505 any emoji can be a reaction, and this list is two things: the
+ * quick row (the first `QUICK_REACTION_COUNT`), and build 4's short names.
+ * Build 4 clients still write `{uid}__{key}` with these keys, so
+ * `firestore.rules` keeps the map (`reactionKeysRulesMap()`, pinned by
+ * `community.test.ts`) and the app reads each key as its emoji. Do not rename
+ * or remove an entry while build 4 is in use.
  */
 export const COMMUNITY_REACTIONS = [
   { key: "thumbsup", emoji: "👍", label: "Thumbs up" },
@@ -159,14 +165,52 @@ export function reactionForEmoji(emoji: string): CommunityReaction | undefined {
   return REACTION_BY_EMOJI.get(emoji);
 }
 
+/** Build 4's short name for an emoji (`heart` for ❤️), or undefined. */
+const LEGACY_EMOJI_BY_KEY = new Map<string, string>(
+  COMMUNITY_REACTIONS.map((r) => [r.key, r.emoji]),
+);
+
+/** The emoji a build 4 key stands for (`thumbsup` → 👍), or undefined. */
+export function legacyReactionEmoji(key: string): string | undefined {
+  return LEGACY_EMOJI_BY_KEY.get(key);
+}
+
 /**
- * `{uid}__{key}`: one document per person per emoji. The rules rebuild this
- * id from the writer's uid and the emoji, so a second tap is the same
- * document and nobody can write someone else's.
+ * `{uid}__{key}`: one document per person per emoji, where the key is the
+ * emoji's code points (`emojiKey`, T505). Undefined for anything that is not
+ * one emoji, which the rules would refuse. A second tap is the same document.
+ *
+ * Build 4 wrote the short names from `COMMUNITY_REACTIONS` instead
+ * (`u1__thumbsup`); those still read and still pass the rules.
  */
 export function reactionDocId(uid: string, emoji: string): string | undefined {
+  const e = canonicalReactionEmoji(emoji);
+  return isReactionEmoji(e) ? `${uid}${REACTION_ID_SEPARATOR}${emojiKey(e)}` : undefined;
+}
+
+/** Build 4's id for an emoji on its list, kept for tests and old data. */
+export function legacyReactionDocId(uid: string, emoji: string): string | undefined {
   const r = reactionForEmoji(emoji);
   return r ? `${uid}${REACTION_ID_SEPARATOR}${r.key}` : undefined;
+}
+
+/**
+ * The emoji a reaction document stands for, or undefined if it should not
+ * count. Shared by the app and the `reactionCount` trigger, because the rules
+ * cannot prove that a key spells its emoji.
+ *
+ * - `{uid}__{hex}` (build 5): the key must spell `emoji` exactly.
+ * - `{uid}__{name}` (build 4): the emoji its name stands for.
+ * - a bare uid (before T498): `emoji` if it is one, else 👍.
+ */
+export function reactionDocEmoji(docId: string, emoji: unknown): string | undefined {
+  const at = docId.indexOf(REACTION_ID_SEPARATOR);
+  if (at < 0) return isReactionEmoji(emoji) ? emoji : LEGACY_REACTION_EMOJI;
+  const key = docId.slice(at + REACTION_ID_SEPARATOR.length);
+  const legacy = legacyReactionEmoji(key);
+  if (legacy) return legacy;
+  if (!isReactionEmoji(emoji)) return undefined;
+  return emojiFromKey(key) === emoji ? emoji : undefined;
 }
 
 /** The body of `function reactionKeys()` in `firestore.rules`: emoji to key. */
