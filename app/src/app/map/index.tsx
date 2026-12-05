@@ -11,6 +11,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { DECORATIVE } from '@/components/a11y';
 import { BottomSheet } from '@/components/bottom-sheet';
@@ -41,6 +42,7 @@ import {
   orderBucket,
   paintOrder,
   projectedBounds,
+  tiltAfterDrag,
   walkDurationMs,
   wrapAngle,
   type Camera,
@@ -75,6 +77,8 @@ const MAX_ZOOM = 6;
 /** Furthest out: a little under "whole floor fits", since a turned floor is wider. */
 const MIN_ZOOM = 0.6;
 const FRAME_MS = 450;
+/** Below this tilt the map counts as flat, for the 2D/3D button. */
+const TILT_FLAT = 0.1;
 /** Points between the opening view of the venue and the edges of its free area. */
 const OVERVIEW_MARGIN = 16;
 /** How long the route takes to draw in before the walker sets off. */
@@ -343,7 +347,9 @@ function MapView({
   const gesture = useMemo(() => {
     const vw = view.w;
     const vh = visibleH;
+    // One finger moves the map. Two fingers pinch, turn and tilt.
     const pan = Gesture.Pan()
+      .maxPointers(1)
       .averageTouches(true)
       .onChange((e) => {
         const c = clampToFloor(tx.value + e.changeX, ty.value + e.changeY, s.value * k, vw, vh, yaw.value, tilt.value);
@@ -381,6 +387,29 @@ function MapView({
       .onEnd(() => {
         yaw.value = wrapAngle(yaw.value);
       });
+    // Two fingers dragged up or down together tip the map (T498), keeping the
+    // point between them in place. Mostly vertical, so a pinch or a turn
+    // does not tilt it by accident.
+    const tiltDrag = Gesture.Pan()
+      .minPointers(2)
+      .maxPointers(2)
+      .averageTouches(true)
+      .activeOffsetY([-14, 14])
+      .failOffsetX([-40, 40])
+      .onChange((e) => {
+        const scaleE = s.value * k;
+        const from = { yaw: yaw.value, tilt: tilt.value };
+        const to = { yaw: yaw.value, tilt: tiltAfterDrag(tilt.value, e.changeY) };
+        if (to.tilt === from.tilt) return;
+        const t = keepAnchor(e.x, e.y, tx.value, ty.value, scaleE, from, to, PIVOT);
+        const c = clampToFloor(t.x, t.y, scaleE, vw, vh, to.yaw, to.tilt);
+        tilt.value = to.tilt;
+        tx.value = c.x;
+        ty.value = c.y;
+      })
+      .onEnd(() => {
+        scheduleOnRN(setThreeD, tilt.value > TILT_FLAT);
+      });
     const doubleTap = Gesture.Tap()
       .numberOfTaps(2)
       .onEnd((e) => {
@@ -404,7 +433,10 @@ function MapView({
     const tap = Gesture.Tap()
       .runOnJS(true)
       .onEnd((e) => onTap(e.x, e.y));
-    return Gesture.Race(Gesture.Simultaneous(pan, pinch, rotate), Gesture.Exclusive(doubleTap, tap));
+    return Gesture.Race(
+      Gesture.Simultaneous(pan, pinch, rotate, tiltDrag),
+      Gesture.Exclusive(doubleTap, tap),
+    );
   }, [view.w, visibleH, k, minS, maxS, s, tx, ty, yaw, tilt, onTap]);
 
   const zoomBy = (factor: number) => {
@@ -436,7 +468,11 @@ function MapView({
   const contentStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: tx.value }, { translateY: ty.value }, { scale: s.value }],
   }));
-  const compassStyle = useAnimatedStyle(() => ({ transform: [{ rotate: rad(yaw.value) }] }));
+  // The arrow turns with the map and lies back as it tilts, so the button
+  // shows the view it resets.
+  const compassStyle = useAnimatedStyle(() => ({
+    transform: [{ perspective: 120 }, { rotateX: `${tilt.value * 0.8}rad` }, { rotate: rad(yaw.value) }],
+  }));
 
   // ── Search ──────────────────────────────────────────────────────────────
   const hits = useMemo(() => searchPlaces(query, occupants).slice(0, 12), [query, occupants]);

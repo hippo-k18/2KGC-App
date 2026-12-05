@@ -57,6 +57,25 @@ export interface Box {
 export const DEFAULT_YAW = -0.3;
 export const DEFAULT_TILT = 0.85;
 export const MAX_TILT = 1.05;
+/** Straight down: the flattest the map goes. */
+export const MIN_TILT = 0;
+/**
+ * Radians of tilt per point of two-finger vertical drag (T498). A drag of
+ * about 190 pt runs the whole range, so a thumb-length swipe on any phone
+ * takes the map from top-down to the steepest view.
+ */
+export const TILT_PER_POINT = MAX_TILT / 190;
+
+/**
+ * The tilt after a two-finger vertical drag of `dy` points. Up (negative
+ * `dy`) tips the far edge away, as in Maps; down flattens it. Clamped to the
+ * range the faces are drawn for.
+ */
+export function tiltAfterDrag(tilt: number, dy: number): number {
+  'worklet';
+  const next = tilt - dy * TILT_PER_POINT;
+  return next < MIN_TILT ? MIN_TILT : next > MAX_TILT ? MAX_TILT : next;
+}
 
 /** Plan point to u-space. */
 export function project(x: number, y: number, z: number, cam: Camera, pivot: Pivot): Vec {

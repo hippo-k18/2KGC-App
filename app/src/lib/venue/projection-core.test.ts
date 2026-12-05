@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { VENUE } from '@/data/demo/venue';
 import {
+  MAX_TILT,
+  MIN_TILT,
+  TILT_PER_POINT,
+  tiltAfterDrag,
   applyFace,
   cameraFrame,
   clampAxis,
@@ -425,5 +429,36 @@ describe('clampAxis with content smaller than the view', () => {
   it('has no jump where content and view are the same size', () => {
     expect(clampAxis(150, 1, 400, 0, 400)).toBe(150);
     expect(clampAxis(150, 1, 400, 0, 400.001)).toBeCloseTo(150, 2);
+  });
+});
+
+describe('tiltAfterDrag (two-finger look around, T498)', () => {
+  it('tips the map back as two fingers move up, and flattens it as they move down', () => {
+    expect(tiltAfterDrag(0.5, -10)).toBeCloseTo(0.5 + 10 * TILT_PER_POINT);
+    expect(tiltAfterDrag(0.5, 10)).toBeCloseTo(0.5 - 10 * TILT_PER_POINT);
+  });
+
+  it('stops at straight down and at the steepest view the faces are drawn for', () => {
+    expect(tiltAfterDrag(0.05, 500)).toBe(MIN_TILT);
+    expect(tiltAfterDrag(1, -500)).toBe(MAX_TILT);
+  });
+
+  it('covers the whole range in a thumb-length drag', () => {
+    let t = MIN_TILT;
+    for (let i = 0; i < 19; i++) t = tiltAfterDrag(t, -10);
+    expect(t).toBeCloseTo(MAX_TILT);
+  });
+
+  it('keeps the point between the fingers in place as it tilts', () => {
+    const pivot = pivotOf(VENUE);
+    const from = { yaw: DEFAULT_YAW, tilt: DEFAULT_TILT };
+    const to = { yaw: DEFAULT_YAW, tilt: tiltAfterDrag(DEFAULT_TILT, -40) };
+    const scaleE = 2;
+    const t = keepAnchor(200, 300, 10, 20, scaleE, from, to, pivot);
+    // The plan point under (200, 300) before is still under it after.
+    const before = unproject((200 - 10) / scaleE, (300 - 20) / scaleE, 0, from, pivot);
+    const after = unproject((200 - t.x) / scaleE, (300 - t.y) / scaleE, 0, to, pivot);
+    expect(after.x).toBeCloseTo(before.x);
+    expect(after.y).toBeCloseTo(before.y);
   });
 });
