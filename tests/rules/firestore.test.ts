@@ -1346,17 +1346,19 @@ describe('the community board', () => {
     );
     // Own path, someone else's name inside — the same lie, told the other way.
     await assertFails(
-      setDoc(doc(asB(), `communityPosts/p1/reactions/${B}`), { uid: A, emoji: '👎' }),
+      setDoc(doc(asB(), `communityPosts/p1/reactions/${B}__thumbsup`), { uid: A, emoji: '👍' }),
     );
     await assertFails(deleteDoc(doc(asB(), `communityPosts/p1/reactions/${A}`)));
   });
 
   it('takes the app’s reaction and refuses extra keys (T263)', async () => {
+    // One document per person per emoji since T498: `{uid}__{key}`. The
+    // full set is in community-threads.test.ts.
     await assertSucceeds(
-      setDoc(doc(asA(), `communityPosts/p1/reactions/${A}`), { uid: A, emoji: '👍', createdAt: serverTimestamp() }),
+      setDoc(doc(asA(), `communityPosts/p1/reactions/${A}__thumbsup`), { uid: A, emoji: '👍', createdAt: serverTimestamp() }),
     );
     await assertFails(
-      setDoc(doc(asA(), `communityPosts/p1/reactions/${A}`), { uid: A, emoji: '👍', blob: 'x'.repeat(1000) }),
+      setDoc(doc(asA(), `communityPosts/p1/reactions/${A}__thumbsup`), { uid: A, emoji: '👍', blob: 'x'.repeat(1000) }),
     );
   });
 
@@ -3206,7 +3208,7 @@ describe('the app access window', () => {
         authorId: A, body: 'late', status: 'visible',
       }),
     );
-    await assertFails(setDoc(doc(asA(), `communityPosts/p1/reactions/${A}`), { uid: A, emoji: '👍' }));
+    await assertFails(setDoc(doc(asA(), `communityPosts/p1/reactions/${A}__thumbsup`), { uid: A, emoji: '👍' }));
     await assertFails(
       setDoc(doc(asA(), `threads/${A}_${B}/messages/mLate`), { senderId: A, body: 'late' }),
     );
@@ -3521,7 +3523,7 @@ describe('the shared demo login', () => {
       }),
     );
     await assertFails(
-      setDoc(doc(asDemo(), `communityPosts/p1/reactions/${D}`), { uid: D, emoji: '👍' }),
+      setDoc(doc(asDemo(), `communityPosts/p1/reactions/${D}__thumbsup`), { uid: D, emoji: '👍' }),
     );
   });
 
