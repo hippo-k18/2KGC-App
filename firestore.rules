@@ -1818,8 +1818,13 @@ service cloud.firestore {
      * that was on their screen and the team is the only audience. Every key
      * is pinned, the image path is the one their upload went to (and only
      * `storage.rules` can admit that upload), `status` starts at `new` and
-     * `createdAt` is the server's clock. The demo login is refused: its
-     * password is public, so anything it sent would be anyone's.
+     * `createdAt` is the server's clock.
+     *
+     * The demo login may send too (T512): every tester signs in with it, and
+     * feedback is the point of a preview. It sends no screenshot, because
+     * `storage.rules` refuses it an upload, so its `imagePath` is empty, and
+     * it may add `senderName` (which tester sent it), which no one else may.
+     * Like everyone else it cannot read, change or delete what it sent.
      *
      * Organizers read the queue and move `status` between `new` and `done`,
      * and nothing else. The dashboard does the same through the Admin SDK.
@@ -1843,7 +1848,8 @@ service cloud.firestore {
 
       function validFeedback(d) {
         return d.keys().hasOnly(['eventId', 'uid', 'comment', 'screen', 'deviceModel', 'os', 'osVersion',
-                                 'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt'])
+                                 'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt',
+                                 'senderName'])
           && d.keys().hasAll(['eventId', 'uid', 'comment', 'screen', 'deviceModel', 'os', 'osVersion',
                               'appVersion', 'buildNumber', 'imagePath', 'status', 'createdAt'])
           && d.eventId is string && d.eventId.size() <= 64
@@ -1855,13 +1861,16 @@ service cloud.firestore {
           && d.osVersion is string && d.osVersion.size() <= 40
           && d.appVersion is string && d.appVersion.size() <= 40
           && d.buildNumber is string && d.buildNumber.size() <= 40
-          && d.imagePath == 'feedback/' + request.auth.uid + '/' + feedbackId + '.png'
+          && ((!isDemo() && d.imagePath == 'feedback/' + request.auth.uid + '/' + feedbackId + '.png')
+              || (isDemo() && d.imagePath == ''))
+          && (!('senderName' in d)
+              || (isDemo() && d.senderName is string
+                  && d.senderName.size() >= 1 && d.senderName.size() <= 60))
           && d.status == 'new'
           && d.createdAt == request.time;
       }
 
       allow create: if isRegistered()
-        && !isDemo()
         && feedbackId.matches('[A-Za-z0-9]{20}')
         && validFeedback(request.resource.data)
         && limitAdmits(feedbackId);
@@ -1884,6 +1893,10 @@ service cloud.firestore {
      * (`lastId`). The day is a window that starts with the first send and
      * restarts with the first send after it has run 24 hours. The owner may
      * read it, so the app can say why a send was refused.
+     *
+     * The demo login (T512) is one uid shared by every tester, so its cap is
+     * the group's: no gap between sends and at most 60 in an hour
+     * (`FEEDBACK_DEMO_*` in `packages/shared/src/feedback.ts`).
      */
     match /feedbackLimits/{uid} {
       function limitShape(d) {
@@ -1898,22 +1911,26 @@ service cloud.firestore {
         return d.windowStart == request.time && d.count == 1;
       }
 
+      /** The next send inside the cap: the gap kept, then a new window or the count up by one. */
+      function nextSend(gap, window, max) {
+        return request.time > resource.data.lastAt + gap
+          && ((request.time >= resource.data.windowStart + window
+                && newDay(request.resource.data))
+              || (request.resource.data.windowStart == resource.data.windowStart
+                && request.resource.data.count == resource.data.count + 1
+                && request.resource.data.count <= max));
+      }
+
       allow get: if isRegistered() && request.auth.uid == uid;
       allow create: if isRegistered()
-        && !isDemo()
         && request.auth.uid == uid
         && limitShape(request.resource.data)
         && newDay(request.resource.data);
       allow update: if isRegistered()
-        && !isDemo()
         && request.auth.uid == uid
         && limitShape(request.resource.data)
-        && request.time > resource.data.lastAt + duration.value(30, 's')
-        && ((request.time >= resource.data.windowStart + duration.value(1, 'd')
-              && newDay(request.resource.data))
-            || (request.resource.data.windowStart == resource.data.windowStart
-              && request.resource.data.count == resource.data.count + 1
-              && request.resource.data.count <= 20));
+        && ((!isDemo() && nextSend(duration.value(30, 's'), duration.value(1, 'd'), 20))
+            || (isDemo() && nextSend(duration.value(0, 's'), duration.value(1, 'h'), 60)));
       allow list, delete: if false;
     }
 

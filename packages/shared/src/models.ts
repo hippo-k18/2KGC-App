@@ -4210,9 +4210,14 @@ export interface FeedbackDoc {
   osVersion: string;
   appVersion: string;
   buildNumber: string;
-  /** `feedback/{uid}/{id}.png` in Storage. Never a download URL. */
+  /**
+   * `feedback/{uid}/{id}.png` in Storage. Never a download URL. Empty when
+   * no screenshot was sent (the demo login, T512).
+   */
   imagePath: string;
   status: FeedbackStatus;
+  /** Demo login only (T512): the name the tester typed, if any. */
+  senderName?: string;
   createdAt: Timestamp;
   /** Set by the dashboard when an organizer moves the status. */
   updatedAt?: Timestamp;

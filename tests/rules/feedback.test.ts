@@ -193,8 +193,7 @@ describe('firestore: feedback', () => {
     );
   });
 
-  it('refuses the demo login, an account with no ticket, and nobody signed in', async () => {
-    await assertFails(send(asDemo(), DEMO, ID, payload(DEMO)));
+  it('refuses an account with no ticket, and nobody signed in', async () => {
     await assertFails(send(asNoTicket(A), A, ID, payload(A)));
     await assertFails(send(env.unauthenticatedContext().firestore(), A, ID, payload(A)));
   });
@@ -312,7 +311,140 @@ describe('firestore: feedback', () => {
       await assertFails(getDocs(collection(as(A), 'feedbackLimits')));
       await assertFails(deleteDoc(doc(as(A), `feedbackLimits/${A}`)));
       await assertFails(setDoc(doc(as(B), `feedbackLimits/${A}`), next(serverTimestamp(), 1)));
-      await assertFails(setDoc(doc(asDemo(), `feedbackLimits/${DEMO}`), next(serverTimestamp(), 1)));
+      // A limit write alone admits nothing (T512: the demo may now write its own).
+      await assertFails(setDoc(doc(asDemo(), `feedbackLimits/${A}`), next(serverTimestamp(), 1)));
+    });
+  });
+
+  /**
+   * The shared demo login (T512): every tester signs in with it, so it may
+   * send feedback, as text with an optional name and no screenshot, under a
+   * group cap of 60 an hour. It still reads, changes and deletes nothing.
+   */
+  describe('the shared demo login', () => {
+    const ago = (ms: number) => Timestamp.fromMillis(Date.now() - ms);
+    const S = 1000, M = 60 * S;
+    const demoPayload = (id = ID, over: Record<string, unknown> = {}) => ({
+      ...buildFeedbackPayload({
+        id, uid: DEMO, comment: 'The map is blank.', screen: '/venue', deviceModel: 'iPhone 17',
+        os: 'ios', osVersion: '27.0', appVersion: '1.0.0', buildNumber: '7',
+        withImage: false, senderName: 'Min Park',
+      }),
+      createdAt: serverTimestamp(),
+      ...over,
+    });
+    const seedLimit = (d: { lastAt: Timestamp; windowStart: Timestamp; count: number }) =>
+      env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `feedbackLimits/${DEMO}`), { ...d, lastId: ID2 });
+      });
+    const next = (windowStart: Timestamp | ReturnType<typeof serverTimestamp>, count: number, id = ID) => ({
+      lastAt: serverTimestamp(), windowStart, count, lastId: id,
+    });
+
+    it('can send valid feedback, with or without a name', async () => {
+      await assertSucceeds(send(asDemo(), DEMO, ID, demoPayload()));
+      await env.clearFirestore();
+      const { senderName: _n, ...noName } = demoPayload();
+      await assertSucceeds(send(asDemo(), DEMO, ID, noName));
+    });
+
+    it('the name is checked: a string of 1 to 60 characters', async () => {
+      await assertSucceeds(send(asDemo(), DEMO, ID, demoPayload(ID, { senderName: 'x'.repeat(60) })));
+      for (const senderName of ['', 'x'.repeat(61), 7, ['Min'], { first: 'Min' }]) {
+        await env.clearFirestore();
+        await assertFails(send(asDemo(), DEMO, ID, demoPayload(ID, { senderName })));
+      }
+    });
+
+    it('sends no screenshot: the image path must be empty', async () => {
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(ID, { imagePath: feedbackImagePath(DEMO, ID) })));
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(ID, { imagePath: feedbackImagePath(A, ID) })));
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(ID, { imagePath: 'https://evil.example/x.png' })));
+    });
+
+    it('the usual validation still holds', async () => {
+      for (const over of [
+        { uid: A },
+        { status: 'done' },
+        { createdAt: new Date() },
+        { comment: 'x'.repeat(FEEDBACK_COMMENT_MAX + 1) },
+        { os: 'web' },
+        { extra: true },
+      ]) {
+        await assertFails(send(asDemo(), DEMO, ID, demoPayload(ID, over)));
+      }
+      await assertFails(send(asDemo(), DEMO, 'short', demoPayload('AbCdEfGhIjKlMnOpQrSt')));
+      await assertFails(setDoc(doc(asDemo(), `feedback/${ID}`), demoPayload()));
+      // Not in someone else's name, nor moving someone else's limit.
+      await assertFails(send(asDemo(), A, ID, demoPayload()));
+    });
+
+    it('an ordinary attendee may not add a name or skip the screenshot path', async () => {
+      await assertFails(send(as(A), A, ID, payload(A, ID, { senderName: 'Someone else' })));
+      await assertFails(send(as(A), A, ID, payload(A, ID, { imagePath: '' })));
+    });
+
+    it('needs no 30 second gap, so two testers can send close together', async () => {
+      const windowStart = ago(10 * M);
+      await seedLimit({ lastAt: ago(2 * S), windowStart, count: 5 });
+      await assertSucceeds(send(asDemo(), DEMO, ID, demoPayload(), next(windowStart, 6)));
+    });
+
+    it('stops at 60 in an hour, and a fresh hour cannot be claimed early', async () => {
+      const windowStart = ago(30 * M);
+      await seedLimit({ lastAt: ago(S), windowStart, count: 60 });
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(), next(windowStart, 61)));
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(), next(serverTimestamp(), 1)));
+      await seedLimit({ lastAt: ago(S), windowStart, count: 59 });
+      await assertSucceeds(send(asDemo(), DEMO, ID, demoPayload(), next(windowStart, 60)));
+    });
+
+    it('starts a new hour once the last one has run', async () => {
+      const windowStart = ago(61 * M);
+      await seedLimit({ lastAt: ago(2 * M), windowStart, count: 60 });
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(), next(windowStart, 61)));
+      await assertSucceeds(send(asDemo(), DEMO, ID, demoPayload(), next(serverTimestamp(), 1)));
+    });
+
+    it('the count cannot be wound back, skipped or the hour moved', async () => {
+      const windowStart = ago(10 * M);
+      await seedLimit({ lastAt: ago(M), windowStart, count: 5 });
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(), next(windowStart, 5)));
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(), next(windowStart, 7)));
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(), next(ago(5 * M), 6)));
+      await assertFails(send(asDemo(), DEMO, ID, demoPayload(), { ...next(windowStart, 6), lastAt: ago(0) }));
+    });
+
+    it('an ordinary attendee keeps the 30 second gap and 20 a day', async () => {
+      const windowStart = ago(10 * M);
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `feedbackLimits/${A}`), { lastAt: ago(2 * S), windowStart, count: 5, lastId: ID2 });
+      });
+      await assertFails(send(as(A), A, ID, payload(A), next(windowStart, 6)));
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `feedbackLimits/${A}`), { lastAt: ago(M), windowStart, count: 20, lastId: ID2 });
+      });
+      await assertFails(send(as(A), A, ID, payload(A), next(windowStart, 21)));
+    });
+
+    it('cannot read, list, update or delete feedback, its own included', async () => {
+      await env.withSecurityRulesDisabled(async (ctx) => {
+        await setDoc(doc(ctx.firestore(), `feedback/${ID2}`), { ...demoPayload(ID2), createdAt: new Date() });
+      });
+      await assertFails(getDoc(doc(asDemo(), `feedback/${ID2}`)));
+      await assertFails(getDocs(collection(asDemo(), 'feedback')));
+      await assertFails(updateDoc(doc(asDemo(), `feedback/${ID2}`), { comment: 'changed' }));
+      await assertFails(updateDoc(doc(asDemo(), `feedback/${ID2}`), { status: 'done' }));
+      await assertFails(deleteDoc(doc(asDemo(), `feedback/${ID2}`)));
+      await assertFails(send(asDemo(), DEMO, ID2, demoPayload(ID2)));
+    });
+
+    it('reads only its own limit, and cannot list or delete it', async () => {
+      await seedLimit({ lastAt: ago(M), windowStart: ago(10 * M), count: 2 });
+      await assertSucceeds(getDoc(doc(asDemo(), `feedbackLimits/${DEMO}`)));
+      await assertFails(getDoc(doc(asDemo(), `feedbackLimits/${A}`)));
+      await assertFails(getDocs(collection(asDemo(), 'feedbackLimits')));
+      await assertFails(deleteDoc(doc(asDemo(), `feedbackLimits/${DEMO}`)));
     });
   });
 });

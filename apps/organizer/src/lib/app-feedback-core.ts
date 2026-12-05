@@ -10,6 +10,7 @@
  */
 import {
   FEEDBACK_ID_PATTERN,
+  cleanFeedbackName,
   FEEDBACK_STATUSES,
   feedbackDeviceLabel,
   feedbackImagePath,
@@ -106,9 +107,22 @@ export interface FeedbackRow {
   status: FeedbackStatus;
   createdAtMs: number;
   updatedBy?: string;
+  /** False when none was sent (the demo login, T512): the screen shows "No screenshot" without asking. */
+  hasImage: boolean;
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
+
+/**
+ * Who sent it, as the From column says it. Only the shared demo login sends
+ * without a screenshot (the rules pin that), and every tester uses it, so its
+ * feedback shows the name the tester typed, marked as the demo account (T512).
+ */
+export function feedbackSender(d: Record<string, unknown>, profileName: string): string {
+  if (d.imagePath !== '') return profileName;
+  const typed = typeof d.senderName === 'string' ? cleanFeedbackName(d.senderName) : '';
+  return typed ? `${typed} (demo account)` : 'Demo account';
+}
 
 /** A stored document, read defensively: the app writes it, so any field may be odd. */
 export function toFeedbackRow(id: string, d: Record<string, unknown>, sender: string, createdAtMs: number): FeedbackRow {
@@ -116,7 +130,8 @@ export function toFeedbackRow(id: string, d: Record<string, unknown>, sender: st
   return {
     id,
     uid: str(d.uid),
-    sender,
+    sender: feedbackSender(d, sender),
+    hasImage: d.imagePath !== '',
     comment: str(d.comment),
     screen: str(d.screen) || '/',
     device: feedbackDeviceLabel({ deviceModel: str(d.deviceModel), os, osVersion: str(d.osVersion) }),

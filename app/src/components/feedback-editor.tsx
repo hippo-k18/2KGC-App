@@ -16,7 +16,7 @@ import {
 import { captureRef } from 'react-native-view-shot';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { FEEDBACK_COMMENT_MAX, FEEDBACK_IMAGE_MAX_BYTES } from '@kgc/shared';
+import { FEEDBACK_COMMENT_MAX, FEEDBACK_IMAGE_MAX_BYTES, FEEDBACK_NAME_MAX } from '@kgc/shared';
 
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
@@ -65,22 +65,33 @@ export interface Shot {
 
 export function FeedbackEditor({
   shot,
+  textOnly = false,
+  name: initialName,
   busy,
   canCancel = true,
   onCancel,
   onSend,
 }: {
   shot: Shot;
+  /**
+   * The demo login (T512): the screenshot is shown but not sent, so there is
+   * no pen, and Send passes a null PNG.
+   */
+  textOnly?: boolean;
+  /** Shows "Your name", filled with this. Undefined hides the field. */
+  name?: string;
   busy: boolean;
   /** False while the comment is being saved; true again once it is in. */
   canCancel?: boolean;
   onCancel: () => void;
-  /** Called with the marked-up PNG, or null when it could not be captured, and the comment. */
-  onSend: (png: Blob | null, comment: string) => void;
+  /** Called with the marked-up PNG (null when it could not be captured, or `textOnly`), the comment and the name. */
+  onSend: (png: Blob | null, comment: string, name: string) => void;
 }) {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const [comment, setComment] = useState('');
+  const [name, setName] = useState(initialName ?? '');
+  const askName = initialName !== undefined;
   const [strokes, setStrokes] = useState<Point[][]>([]);
   const [live, setLive] = useState<Point[] | null>(null);
   const [area, setArea] = useState<{ w: number; h: number } | null>(null);
@@ -145,7 +156,13 @@ export function FeedbackEditor({
   if (fitted) sizeRef.current = fitted;
 
   const send = useCallback(async () => {
-    if (!canvas.current || busy || capturing) return;
+    if (busy || capturing) return;
+    if (textOnly) {
+      Keyboard.dismiss();
+      onSend(null, comment, name);
+      return;
+    }
+    if (!canvas.current) return;
     setCapturing(true);
     try {
       // With the keyboard down the canvas is back to full size, so the PNG is
@@ -162,14 +179,14 @@ export function FeedbackEditor({
         png = await snapshot(canvas, width);
         width = Math.floor(width / 2);
       }
-      onSend(png, comment);
+      onSend(png, comment, name);
     } catch (e) {
       console.warn('[feedback] capture failed:', (e as Error).message);
-      onSend(null, comment);
+      onSend(null, comment, name);
     } finally {
       setCapturing(false);
     }
-  }, [busy, capturing, comment, fitted, onSend]);
+  }, [busy, capturing, comment, fitted, name, onSend, textOnly]);
 
   const working = busy || capturing;
   const bar = { paddingHorizontal: Spacing.md, flexDirection: 'row' as const, alignItems: 'center' as const };
@@ -210,8 +227,8 @@ export function FeedbackEditor({
                 ref={canvas}
                 collapsable={false}
                 style={{ width: fitted.w, height: fitted.h, borderWidth: HAIRLINE, borderColor: colors.border }}
-                accessibilityLabel="Screenshot. Draw on it to mark the problem."
-                {...pan.panHandlers}>
+                accessibilityLabel={textOnly ? 'Screenshot' : 'Screenshot. Draw on it to mark the problem.'}
+                {...(textOnly ? {} : pan.panHandlers)}>
                 <Image source={{ uri: shot.uri }} style={{ width: '100%', height: '100%' }} resizeMode="stretch" />
                 <View pointerEvents="none" style={{ position: 'absolute', left: 0, top: 0, right: 0, bottom: 0 }}>
                   {strokes.map((s, i) => (
@@ -224,15 +241,55 @@ export function FeedbackEditor({
           ) : null}
         </View>
 
-        <View style={[bar, { gap: Spacing.sm, paddingVertical: Spacing.xs }]}>
-          <Text variant="subhead" tone="secondary" style={{ flex: 1 }}>
-            Draw on it to mark the problem.
-          </Text>
-          <BarButton label="Undo" onPress={() => setStrokes((s) => s.slice(0, -1))} disabled={!strokes.length || working} />
-          <BarButton label="Clear" onPress={() => setStrokes([])} disabled={!strokes.length || working} />
-        </View>
+        {textOnly ? (
+          <View style={[bar, { paddingVertical: Spacing.xs, minHeight: HIT_TARGET }]}>
+            <Text variant="subhead" tone="secondary" style={{ flex: 1 }}>
+              The demo account sends your comment and device details, not the screenshot.
+            </Text>
+          </View>
+        ) : (
+          <View style={[bar, { gap: Spacing.sm, paddingVertical: Spacing.xs }]}>
+            <Text variant="subhead" tone="secondary" style={{ flex: 1 }}>
+              Draw on it to mark the problem.
+            </Text>
+            <BarButton label="Undo" onPress={() => setStrokes((s) => s.slice(0, -1))} disabled={!strokes.length || working} />
+            <BarButton label="Clear" onPress={() => setStrokes([])} disabled={!strokes.length || working} />
+          </View>
+        )}
 
-        <View style={{ paddingHorizontal: Spacing.md, paddingBottom: Math.max(insets.bottom, Spacing.md) }}>
+        <View
+          style={{
+            paddingHorizontal: Spacing.md,
+            paddingBottom: Math.max(insets.bottom, Spacing.md),
+            gap: Spacing.sm,
+          }}>
+          {askName ? (
+            <TextInput
+              value={name}
+              onChangeText={setName}
+              placeholder="Your name (optional)"
+              placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="Your name"
+              maxLength={FEEDBACK_NAME_MAX}
+              autoCapitalize="words"
+              autoComplete="name"
+              textContentType="name"
+              returnKeyType="next"
+              editable={!working}
+              testID="feedback-name"
+              style={{
+                minHeight: HIT_TARGET,
+                borderWidth: HAIRLINE,
+                borderColor: colors.border,
+                borderRadius: Radius.button,
+                backgroundColor: colors.surface,
+                color: colors.text,
+                paddingHorizontal: Spacing.md,
+                fontSize: 16,
+                letterSpacing: 0,
+              }}
+            />
+          ) : null}
           <TextInput
             value={comment}
             onChangeText={setComment}

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { MAX_INTERESTS, migrateInterests, parseLinkedIn, parseX } from '@kgc/shared';
@@ -50,6 +50,12 @@ export default function EditProfileScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  // Where the link fields sit in the scroll view, so a refused Save can take
+  // the attendee to the one that is wrong (T512).
+  const scroller = useRef<ScrollView>(null);
+  const linkedinInput = useRef<TextInput>(null);
+  const xInput = useRef<TextInput>(null);
+  const fieldY = useRef<{ linkedin: number; x: number }>({ linkedin: 0, x: 0 });
 
   // Seed the form once the profile arrives, but never again — re-seeding on a
   // later snapshot would wipe what the user is halfway through typing.
@@ -79,7 +85,18 @@ export default function EditProfileScreen() {
     setLinkedinError(li.ok ? null : li.error);
     setXError(xx.ok ? null : xx.error);
     if (!li.ok || !xx.ok) {
-      setError(null);
+      // The field is often a screen above Save, so say it here too and go
+      // there: a Save that does nothing visible looks broken (T510).
+      setError(
+        !li.ok && !xx.ok
+          ? 'Check the LinkedIn and X links above.'
+          : !li.ok
+            ? 'Check the LinkedIn link above.'
+            : 'Check the X link above.',
+      );
+      const y = !li.ok ? fieldY.current.linkedin : fieldY.current.x;
+      scroller.current?.scrollTo({ y: Math.max(0, y - Spacing.md), animated: true });
+      (!li.ok ? linkedinInput : xInput).current?.focus();
       return;
     }
     setBusy(true);
@@ -137,6 +154,7 @@ export default function EditProfileScreen() {
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}
         keyboardVerticalOffset={90}>
         <ScrollView
+          ref={scroller}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl }}>
           <Text
@@ -225,12 +243,16 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label="LinkedIn">
+          <Labelled label="LinkedIn" onLayout={(e) => (fieldY.current.linkedin = e.nativeEvent.layout.y)}>
             <TextInput
+              ref={linkedinInput}
               value={linkedin}
               onChangeText={(v) => {
                 setLinkedin(v);
-                if (linkedinError) setLinkedinError(null);
+                if (linkedinError) {
+                  setLinkedinError(null);
+                  setError(null);
+                }
               }}
               style={[field, linkedinError ? { borderColor: colors.danger } : null]}
               placeholder="linkedin.com/in/your-name"
@@ -250,12 +272,16 @@ export default function EditProfileScreen() {
             ) : null}
           </Labelled>
 
-          <Labelled label="X">
+          <Labelled label="X" onLayout={(e) => (fieldY.current.x = e.nativeEvent.layout.y)}>
             <TextInput
+              ref={xInput}
               value={x}
               onChangeText={(v) => {
                 setX(v);
-                if (xError) setXError(null);
+                if (xError) {
+                  setXError(null);
+                  setError(null);
+                }
               }}
               style={[field, xError ? { borderColor: colors.danger } : null]}
               placeholder="@yourname"
@@ -298,9 +324,17 @@ export default function EditProfileScreen() {
   );
 }
 
-function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
+function Labelled({
+  label,
+  children,
+  onLayout,
+}: {
+  label: string;
+  children: React.ReactNode;
+  onLayout?: (e: LayoutChangeEvent) => void;
+}) {
   return (
-    <View style={{ gap: Spacing.sm }}>
+    <View style={{ gap: Spacing.sm }} onLayout={onLayout}>
       <Text
         variant="subhead"
         tone="secondary"

@@ -11,6 +11,7 @@ import {
   buildFeedbackPayload,
   feedbackImagePath,
   feedbackLimitDecision,
+  feedbackLimitsFor,
 } from '@kgc/shared';
 
 import { withDeadline } from '@/lib/feedback/deadline';
@@ -27,9 +28,14 @@ import { getDb, getFirebaseStorage } from '@/lib/firebase/client';
  * a day), and Storage admits the image only once that document exists. So
  * there are no orphan files; at worst a document whose image failed to
  * upload, which the dashboard shows without a screenshot.
+ *
+ * The demo login (T512) sends the comment, device facts and an optional
+ * tester name, but no screenshot: `storage.rules` refuses it an upload, so
+ * its document says `imagePath: ''` and nothing is uploaded. Its cap is the
+ * demo one (60 an hour, no gap), since every tester shares its uid.
  */
 
-/** The demo login's password is public, so the rules refuse it; say so before it draws anything. */
+/** True for the shared demo login, which sends feedback without a screenshot. */
 export async function isDemoAccount(user: User): Promise<boolean> {
   try {
     const { claims } = await getIdTokenResult(user);
@@ -97,14 +103,32 @@ export interface FeedbackSend {
  * error. Nothing here waits on the SDK without a deadline of our own.
  */
 export function sendFeedback(
-  { user, png, comment, screen }: { user: User; png: Blob; comment: string; screen: string },
+  {
+    user,
+    png,
+    comment,
+    screen,
+    demo = false,
+    senderName,
+  }: {
+    user: User;
+    /** The marked-up screenshot; null for the demo login, which sends none. */
+    png: Blob | null;
+    comment: string;
+    screen: string;
+    demo?: boolean;
+    senderName?: string;
+  },
   onSaved: () => void,
 ): FeedbackSend {
   let cancel: (() => void) | null = null;
   let cancelled = false;
 
   const done = (async () => {
-    if (png.size > FEEDBACK_IMAGE_MAX_BYTES) throw new FeedbackTooLarge('Screenshot over 5 MB');
+    const image = demo ? null : png;
+    if (!demo && !image) throw new Error('No screenshot to send');
+    if (image && image.size > FEEDBACK_IMAGE_MAX_BYTES) throw new FeedbackTooLarge('Screenshot over 5 MB');
+    const policy = feedbackLimitsFor(demo);
     const db = getDb();
 
     const id = await withDeadline(
@@ -114,13 +138,21 @@ export function sendFeedback(
         // gap is left to the rules, which use the server's clock: a phone
         // clock running fast or slow would otherwise mislead in either
         // direction. A refusal by the rules is reported as the gap below.
-        const decision = feedbackLimitDecision(limit?.state ?? null, Date.now());
+        const decision = feedbackLimitDecision(limit?.state ?? null, Date.now(), policy);
         if (!decision.ok && decision.reason === 'daily') throw new FeedbackCapped('daily');
         const resetWindow = decision.ok ? decision.resetWindow : false;
         const count = decision.ok ? decision.count : (limit?.state.count ?? 0) + 1;
 
         const newId = doc(collection(db, COLLECTIONS.feedback)).id;
-        const payload = buildFeedbackPayload({ id: newId, uid: user.uid, comment, screen, ...deviceFacts() });
+        const payload = buildFeedbackPayload({
+          id: newId,
+          uid: user.uid,
+          comment,
+          screen,
+          ...deviceFacts(),
+          withImage: !demo,
+          ...(demo ? { senderName } : {}),
+        });
         const batch = writeBatch(db);
         batch.set(doc(db, COLLECTIONS.feedback, newId), { ...payload, createdAt: serverTimestamp() });
         batch.set(doc(db, COLLECTIONS.feedbackLimits, user.uid), {
@@ -135,7 +167,7 @@ export function sendFeedback(
         } catch (e) {
           if (!isDenied(e)) throw e;
           const again = await readLimit(user.uid).catch(() => null);
-          const now = feedbackLimitDecision(again?.state ?? null, Date.now());
+          const now = feedbackLimitDecision(again?.state ?? null, Date.now(), policy);
           throw new FeedbackCapped(!now.ok && now.reason === 'daily' ? 'daily' : 'wait');
         }
         return newId;
@@ -144,10 +176,11 @@ export function sendFeedback(
       () => new FeedbackOffline('No answer saving the comment'),
     );
 
+    if (!image) return id;
     onSaved();
     if (cancelled) throw new FeedbackImageFailed('cancelled');
 
-    const task = uploadBytesResumable(ref(getFirebaseStorage(), feedbackImagePath(user.uid, id)), png, {
+    const task = uploadBytesResumable(ref(getFirebaseStorage(), feedbackImagePath(user.uid, id)), image, {
       contentType: 'image/png',
     });
     const upload = new Promise<void>((resolve, reject) => {

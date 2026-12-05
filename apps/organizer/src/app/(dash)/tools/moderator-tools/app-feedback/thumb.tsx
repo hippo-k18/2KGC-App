@@ -18,17 +18,20 @@ export function FeedbackThumb({ href, alt }: { href: string; alt: string }) {
     const el = img.current;
     if (el && el.complete && el.currentSrc && el.naturalWidth === 0) setMissing(true);
   }, []);
-  if (missing) {
-    return (
-      <span className="feedback-thumb feedback-thumb-missing" role="img" aria-label="No screenshot">
-        No screenshot
-      </span>
-    );
-  }
+  if (missing) return <NoScreenshot />;
   return (
     <a className="feedback-thumb" href={href} target="_blank" rel="noreferrer">
       {/* eslint-disable-next-line @next/next/no-img-element -- a signed-in route that streams private bytes; next/image would proxy it through the optimizer. */}
       <img ref={img} src={href} alt={alt} loading="lazy" onError={() => setMissing(true)} />
     </a>
+  );
+}
+
+/** The placeholder for a report with no screenshot: a failed upload, or one from the demo login (T512). */
+export function NoScreenshot() {
+  return (
+    <span className="feedback-thumb feedback-thumb-missing" role="img" aria-label="No screenshot">
+      No screenshot
+    </span>
   );
 }

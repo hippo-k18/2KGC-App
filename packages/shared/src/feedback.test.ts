@@ -6,6 +6,10 @@ import {
   FEEDBACK_DAILY_MAX,
   FEEDBACK_MIN_GAP_MS,
   FEEDBACK_WINDOW_MS,
+  FEEDBACK_DEMO_LIMITS,
+  FEEDBACK_DEMO_MAX,
+  FEEDBACK_DEMO_WINDOW_MS,
+  feedbackLimitsFor,
   feedbackLimitDecision,
   buildFeedbackPayload,
   feedbackDeviceLabel,
@@ -115,5 +119,24 @@ describe("feedbackLimitDecision", () => {
     expect(feedbackLimitDecision(prev, 6 * H)).toEqual({ ok: false, reason: "daily", retryAtMs: FEEDBACK_WINDOW_MS });
     expect(feedbackLimitDecision(prev, FEEDBACK_WINDOW_MS)).toEqual({ ok: true, resetWindow: true, count: 1 });
     expect(feedbackLimitDecision({ ...prev, count: 19 }, 6 * H)).toEqual({ ok: true, resetWindow: false, count: 20 });
+  });
+});
+
+describe("feedbackLimitDecision for the shared demo login (T512)", () => {
+  const M = 60 * 1000;
+  it("picks the policy by account", () => {
+    expect(feedbackLimitsFor(true)).toBe(FEEDBACK_DEMO_LIMITS);
+    expect(feedbackLimitsFor(false).max).toBe(FEEDBACK_DAILY_MAX);
+  });
+  it("needs no gap: two testers may send a second apart", () => {
+    const prev = { lastAtMs: 10 * M, windowStartMs: 0, count: 1 };
+    expect(feedbackLimitDecision(prev, 10 * M + 1000, FEEDBACK_DEMO_LIMITS)).toEqual({ ok: true, resetWindow: false, count: 2 });
+    expect(feedbackLimitDecision(prev, 10 * M, FEEDBACK_DEMO_LIMITS)).toMatchObject({ ok: false, reason: "wait" });
+  });
+  it("stops at 60 in an hour and starts again after it", () => {
+    const prev = { lastAtMs: 50 * M, windowStartMs: 0, count: FEEDBACK_DEMO_MAX };
+    expect(feedbackLimitDecision(prev, 51 * M, FEEDBACK_DEMO_LIMITS)).toEqual({ ok: false, reason: "daily", retryAtMs: FEEDBACK_DEMO_WINDOW_MS });
+    expect(feedbackLimitDecision({ ...prev, count: 59 }, 51 * M, FEEDBACK_DEMO_LIMITS)).toEqual({ ok: true, resetWindow: false, count: 60 });
+    expect(feedbackLimitDecision(prev, FEEDBACK_DEMO_WINDOW_MS, FEEDBACK_DEMO_LIMITS)).toEqual({ ok: true, resetWindow: true, count: 1 });
   });
 });

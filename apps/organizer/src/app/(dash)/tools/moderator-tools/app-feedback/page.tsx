@@ -15,7 +15,7 @@ import { recordError } from '@/lib/errors';
 import { Banner, EmptyState, PER_PAGE, PageHeader, Pagination, Panel, Table, Tabs, paginate } from '../../../ui';
 import { setFeedbackStatusAction } from './actions';
 import { FeedbackStatusTag } from './status-tag';
-import { FeedbackThumb } from './thumb';
+import { FeedbackThumb, NoScreenshot } from './thumb';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,8 +46,9 @@ export default async function AppFeedbackPage({
       title="App Feedback"
       info={
         <>
-          Sent from the app by holding three fingers on the screen. Each one has the attendee&apos;s marked-up
-          screenshot, their comment and the screen they were on.
+          Sent from the app with a three-finger tap or Me &gt; Send feedback. Each one has the comment, the screen
+          and the device, and the attendee&apos;s marked-up screenshot. Feedback from the shared demo account has no
+          screenshot and shows the name the tester typed.
         </>
       }
     />
@@ -94,7 +95,11 @@ export default async function AppFeedbackPage({
             { key: 'status', label: 'Status', className: 'cell-sm' },
           ]}
           rows={rows.map((r) => [
-            <FeedbackThumb key="i" href={imageHref(r.id)} alt={`Screenshot from ${r.sender}`} />,
+            r.hasImage ? (
+              <FeedbackThumb key="i" href={imageHref(r.id)} alt={`Screenshot from ${r.sender}`} />
+            ) : (
+              <NoScreenshot key="i" />
+            ),
             <div key="w" className="feedback-text">
               {r.comment ? <p className="feedback-comment">{r.comment}</p> : <p className="muted feedback-comment">No comment</p>}
               <code className="feedback-screen">{r.screen}</code>

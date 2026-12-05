@@ -19,6 +19,7 @@ import {
   listHref,
   parseFeedbackFilter,
   parsePage,
+  feedbackSender,
   senderName,
   toFeedbackRow,
 } from './app-feedback-core';
@@ -118,12 +119,25 @@ describe('App Feedback rows', () => {
     expect(row).toEqual({
       id: ID, uid: 'u1', sender: 'Ada', comment: 'Button cut off', screen: '/agenda/abc',
       device: 'Pixel 9, Android 15', version: '1.0.0 (3)', status: 'done', createdAtMs: 1000, updatedBy: 'owner@x.com',
+      hasImage: true,
     });
     const odd = toFeedbackRow(ID, { status: 'weird', os: 'ios', osVersion: '27.0' }, UNKNOWN_SENDER, 0);
     expect(odd.status).toBe('new');
     expect(odd.screen).toBe('/');
     expect(odd.device).toBe('iOS 27.0');
     expect(odd.version).toBe('');
+  });
+
+  it('demo feedback (T512): no screenshot, and the name the tester typed', () => {
+    const demo = { uid: 'demoU', comment: 'hi', os: 'ios', imagePath: '', senderName: ' Min Park ' };
+    const row = toFeedbackRow(ID, demo, 'Preview Account', 0);
+    expect(row.sender).toBe('Min Park (demo account)');
+    expect(row.hasImage).toBe(false);
+    expect(feedbackSender({ ...demo, senderName: '' }, 'Preview Account')).toBe('Demo account');
+    expect(feedbackSender({ ...demo, senderName: 7 }, 'Preview Account')).toBe('Demo account');
+    // Only an empty imagePath marks it: a name on an ordinary report is ignored.
+    expect(feedbackSender({ imagePath: `feedback/u1/${ID}.png`, senderName: 'Someone else' }, 'Ada')).toBe('Ada');
+    expect(toFeedbackRow(ID, { os: 'ios' }, 'Ada', 0).hasImage).toBe(true);
   });
 
   it('counts by status', () => {

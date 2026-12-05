@@ -24,6 +24,7 @@ import {
   sendFeedback,
   type FeedbackSend,
 } from '@/lib/feedback/send';
+import { loadFeedbackName, saveFeedbackName } from '@/lib/feedback/sender-name';
 
 /**
  * In-app feedback (T481): tap three fingers on any screen, or hold them for
@@ -38,8 +39,9 @@ import {
  * takes the touch only once a third finger lands (see `claim`).
  * `gesture-core.ts` decides what counts as a tap or a hold.
  *
- * Signed-in attendees only. The demo login is told it cannot send, before it
- * draws anything, because the rules would refuse it at the end.
+ * Signed-in accounts only. The shared demo login (T512) sends too, as text
+ * and device facts with an optional "Your name" this phone remembers: Storage
+ * refuses it a screenshot, so the editor shows the screen without the pen.
  */
 
 /**
@@ -66,7 +68,7 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
   const gesture = useRef<GestureState>(IDLE);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const opening = useRef(false);
-  const [open, setOpen] = useState<{ shot: Shot; screen: string } | null>(null);
+  const [open, setOpen] = useState<{ shot: Shot; screen: string; demo: boolean; name: string } | null>(null);
   /**
    * Where a send is: saving the comment (Cancel off, at most 30 s), uploading
    * the screenshot (Cancel stops the upload; the comment is in), or idle.
@@ -86,10 +88,8 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
     if (!u || isOpen || opening.current) return;
     opening.current = true;
     try {
-      if (await isDemoAccount(u)) {
-        Alert.alert('Feedback', "The demo account can't send feedback.");
-        return;
-      }
+      const demo = await isDemoAccount(u);
+      const name = demo ? await loadFeedbackName() : '';
       const { width, height } = Dimensions.get('window');
       let uri: string;
       try {
@@ -98,7 +98,7 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
         // Some Android builds refuse a whole-window capture; the app's own root view is the same picture.
         uri = await captureRef(root, { format: 'png', result: 'tmpfile' });
       }
-      setOpen({ shot: { uri, width, height }, screen });
+      setOpen({ shot: { uri, width, height }, screen, demo, name });
     } catch (e) {
       console.warn('[feedback] capture failed:', (e as Error).message);
       Alert.alert('Feedback', "Couldn't take a screenshot. Try again.");
@@ -187,17 +187,19 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
   }, [trigger]);
 
   const send = useCallback(
-    async (png: Blob | null, comment: string) => {
+    async (png: Blob | null, comment: string, name: string) => {
       const u = latest.current.user;
       if (!open || !u || current.current) return;
-      if (!png) {
+      const { demo } = open;
+      if (!png && !demo) {
         Alert.alert('Not sent', "Couldn't save the screenshot. Try again.");
         return;
       }
       const token = ++tokens.current;
       const mine = () => current.current?.token === token;
       setPhase('saving');
-      const job = sendFeedback({ user: u, png, comment, screen: open.screen }, () => {
+      if (demo) void saveFeedbackName(name);
+      const job = sendFeedback({ user: u, png, comment, screen: open.screen, demo, senderName: name }, () => {
         if (mine()) setPhase('uploading');
       });
       current.current = { token, send: job };
@@ -217,8 +219,12 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
           Alert.alert(
             'Not sent',
             e.reason === 'daily'
-              ? "You've sent 20 today. Try again tomorrow."
-              : 'Wait 30 seconds before sending more feedback.',
+              ? demo
+                ? 'The demo account has sent 60 in the last hour. Try again later.'
+                : "You've sent 20 today. Try again tomorrow."
+              : demo
+                ? 'Wait a moment and send it again.'
+                : 'Wait 30 seconds before sending more feedback.',
           );
         } else if (e instanceof FeedbackOffline) {
           // The save had no answer in time, which can also mean it is only
@@ -283,6 +289,8 @@ export function FeedbackLayer({ children }: { children: ReactNode }) {
       {open ? (
         <FeedbackEditor
           shot={open.shot}
+          textOnly={open.demo}
+          name={open.demo ? open.name : undefined}
           busy={phase !== 'idle'}
           canCancel={phase !== 'saving'}
           onCancel={cancel}

@@ -149,26 +149,24 @@ export function ReactionBar({
           onPress={onAdd}
           hitSlop={SLOP}
           accessibilityRole="button"
-          accessibilityLabel="Add a reaction"
+          accessibilityLabel="Add reaction"
           testID={`${testIDPrefix}-add`}
           style={webSlop({}, SLOP)}>
           {({ pressed }) => (
             <View
               style={{
                 height: CHIP_HEIGHT,
-                minWidth: CHIP_HEIGHT + 8,
+                // 44 pt wide; the slop above and below makes it 44 pt tall.
+                minWidth: HIT_TARGET,
                 borderRadius: CHIP_HEIGHT / 2,
                 borderWidth: HAIRLINE,
                 borderColor: colors.hairline,
                 backgroundColor: pressed ? colors.surfacePressed : colors.fill,
                 alignItems: 'center',
                 justifyContent: 'center',
-                flexDirection: 'row',
-                gap: 2,
                 paddingHorizontal: 8,
               }}>
-              <Icon name="plus" size={13} weight="semibold" color={colors.textSecondary} />
-              <Text style={{ fontSize: 14, lineHeight: 18 }}>🙂</Text>
+              <Icon name="plus" size={16} weight="semibold" color={colors.textSecondary} />
             </View>
           )}
         </Pressable>
