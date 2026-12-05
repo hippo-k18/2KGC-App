@@ -4,6 +4,11 @@ import { FIXTURE_SPEAKERS } from '@/data/demo/agenda';
 import { FIXTURE_ATTENDEES } from '@/data/demo/attendees';
 import { FIXTURE_EXHIBITORS, FIXTURE_SPONSORS } from '@/data/demo/sponsors';
 
+import * as APP_AGENDA from '@/data/demo/agenda';
+import * as APP_ATTENDEES from '@/data/demo/attendees';
+import * as APP_SPONSORS from '@/data/demo/sponsors';
+
+import * as SEED from '../../../../scripts/src/lib/fixtures';
 import {
   CONTACTS,
   EXHIBITORS,
@@ -86,3 +91,86 @@ describe('sample organisations are invented', () => {
     expect(realMatch('Coppervale Bank')).toBeUndefined();
   });
 });
+
+/**
+ * Free text too (T497 gate): a post saying "find me at the Ontotext booth" or
+ * an exhibitor "recruiting for the Jacobs Institute" makes the same false claim
+ * as an employer field. Every string in the sample data is checked, wherever
+ * it sits, except the real data named above: the KGC sponsor list (and the
+ * exhibitor rows that are those sponsors), the venue's room names, and the
+ * programme's tracks.
+ */
+const REAL_DATA_EXPORTS = new Set(['SPONSORS', 'ROOMS', 'TRACKS']);
+/**
+ * Mentions that are not a claim about anyone's employer: a public dataset as
+ * a talk topic, and a social network as a marketing channel.
+ */
+const NOT_A_CLAIM = [/^Wikidata as /, /^LinkedIn post/, /^linkedin$/];
+const sponsorNames = SPONSORS.map((sp) => sp.name.toLowerCase());
+
+function strings(value: unknown, path: string, out: { where: string; text: string }[], seen = new Set<unknown>()) {
+  if (typeof value === 'string') {
+    out.push({ where: path, text: value });
+    return;
+  }
+  if (!value || typeof value !== 'object' || seen.has(value)) return;
+  seen.add(value);
+  if (Array.isArray(value)) {
+    value.forEach((v, i) => strings(v, `${path}[${i}]`, out, seen));
+    return;
+  }
+  for (const [k, v] of Object.entries(value)) strings(v, `${path}.${k}`, out, seen);
+}
+
+function freeText(): { where: string; text: string }[] {
+  const out: { where: string; text: string }[] = [];
+  const modules: [string, Record<string, unknown>][] = [
+    ['seed', SEED as Record<string, unknown>],
+    ['app agenda', APP_AGENDA as Record<string, unknown>],
+    ['app attendees', APP_ATTENDEES as Record<string, unknown>],
+    ['app sponsors', APP_SPONSORS as Record<string, unknown>],
+  ];
+  for (const [name, mod] of modules) {
+    for (const [key, value] of Object.entries(mod)) {
+      if (REAL_DATA_EXPORTS.has(key)) continue;
+      if (key === 'EXHIBITORS') {
+        strings(
+          (value as { name: string }[]).filter((e) => !sponsorNames.includes(e.name.toLowerCase())),
+          `${name}.${key}`,
+          out,
+        );
+        continue;
+      }
+      if (typeof value === 'function') {
+        if (key === 'makeSpeakers') strings((value as (n: number) => unknown)(40), `${name}.${key}()`, out);
+        else if (key === 'makeSessions') strings((value as (n: number) => unknown)(40), `${name}.${key}()`, out);
+        continue;
+      }
+      strings(value, `${name}.${key}`, out);
+    }
+  }
+  return out;
+}
+
+describe('sample free text names no real organisation', () => {
+  const texts = freeText();
+
+  it('reads descriptions, posts, bios and the rest', () => {
+    expect(texts.length).toBeGreaterThan(300);
+    expect(texts.some((t) => /COMMUNITY_POSTS.*\.body$/.test(t.where))).toBe(true);
+    expect(texts.some((t) => /ATTENDEE_BIOS/.test(t.where))).toBe(true);
+    expect(texts.some((t) => /EXHIBITORS.*\.description$/.test(t.where))).toBe(true);
+  });
+
+  it('has no hit outside the real data', () => {
+    const hits = texts
+      // A room is a place at the venue, named after its donor, not an employer.
+      .filter((t) => !/\.room(Name)?$|\.building$/.test(t.where))
+      .filter((t) => !NOT_A_CLAIM.some((re) => re.test(t.text)))
+      .map((t) => ({ ...t, match: realMatch(t.text) }))
+      .filter((t) => t.match && !sponsorNames.some((sp) => t.text.toLowerCase().includes(sp)))
+      .map((t) => `${t.where}: "${t.text.slice(0, 80)}" mentions ${t.match}`);
+    expect(hits).toEqual([]);
+  });
+});
+

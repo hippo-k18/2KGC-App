@@ -625,7 +625,7 @@ export const COMMUNITY_POSTS: {
   {
     category: 'jobs',
     title: 'Hiring: knowledge engineer, remote EU',
-    body: 'Small team, ontology-heavy, permanent. Find me at the Ontotext booth or message here.',
+    body: 'Small team, ontology-heavy, permanent. Find me at the Latticework Labs booth or message here.',
     replies: ['Messaged you.', 'Is there a junior version of this role?'],
   },
   {
@@ -698,7 +698,7 @@ export const EXHIBITORS: {
   { name: 'Latticework Labs', booth: 'E02', contactName: 'Marek Novak', website: 'https://example.invalid/latticework',
     description: 'Text analytics over enterprise knowledge graphs.', passes: 3, used: 2, status: 'confirmed' },
   { name: 'Fernhollow Careers', booth: 'E03', contactName: 'Dana Whitfield',
-    description: 'Graduate recruitment for the Jacobs Institute.', passes: 2, used: 2, status: 'confirmed' },
+    description: 'Graduate recruitment for the Fernhollow Institute.', passes: 2, used: 2, status: 'confirmed' },
   // Over-allocated on purpose: this is the row that makes the warning banner
   // and the progress bar on Exhibitor Manager mean something.
   { name: 'Semantic Foundry', booth: 'E04', contactName: 'Luis Ferreira', website: 'https://example.invalid/foundry',
@@ -937,7 +937,7 @@ export const TASKS: {
   project: string; title: string; assignee?: string; status: 'todo' | 'doing' | 'done' | 'blocked';
   dueOn?: string; notes?: string;
 }[] = [
-  { project: 'Venue', title: 'Confirm room layouts with Cornell Tech facilities', assignee: 'Ana', status: 'done', dueOn: '2027-03-01' },
+  { project: 'Venue', title: 'Confirm room layouts with the venue facilities team', assignee: 'Ana', status: 'done', dueOn: '2027-03-01' },
   { project: 'Venue', title: 'Walk the building with the AV lead', assignee: 'Ana', status: 'doing', dueOn: '2027-04-10' },
   // Overdue on purpose: the red tag and the "overdue" tile need a row.
   { project: 'Venue', title: 'Confirm loading dock access for exhibitors', assignee: 'Ana', status: 'todo', dueOn: '2027-04-01',
