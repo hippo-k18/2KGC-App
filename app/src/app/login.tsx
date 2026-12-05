@@ -445,10 +445,6 @@ export default function LoginScreen() {
       </View>
 
       <View style={{ paddingHorizontal: 28, paddingTop: 28, gap: 12 }}>
-        {PREVIEW_DEMO ? (
-          <Button label="Enter the app" large busy={busy} onPress={signInPreviewDemo} />
-        ) : null}
-
         {step === 'code' ? (
           <>
             <View style={{ gap: 6 }}>
@@ -675,6 +671,18 @@ export default function LoginScreen() {
             />
           </>
         )}
+
+        {/* Preview builds only: last in the stack, under the greyed-out sign-in (T498). */}
+        {PREVIEW_DEMO ? (
+          <Button
+            label="Enter the app"
+            large
+            busy={busy}
+            onPress={signInPreviewDemo}
+            testID="login-enter-app"
+            style={{ marginTop: 8 }}
+          />
+        ) : null}
       </View>
 
       {/* Help and the policies, at the foot of the page. */}
