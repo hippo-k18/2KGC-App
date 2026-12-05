@@ -5,6 +5,9 @@ import {
   applyFace,
   cameraFrame,
   clampAxis,
+  DEFAULT_TILT,
+  DEFAULT_YAW,
+  fitInArea,
   clipSegment,
   compareBoxes,
   cumulativeLengths,
@@ -29,7 +32,7 @@ import {
   type FaceKind,
 } from '@/lib/venue/projection-core';
 import { placeAt } from '@/lib/venue/route-core';
-import { boxesOf } from '@/lib/venue/scene-core';
+import { boxesOf, pivotOf, SLAB, topOf } from '@/lib/venue/scene-core';
 
 const PIVOT = { x: 500, y: 340 };
 const CAMS: Camera[] = [
@@ -349,26 +352,78 @@ describe('shade', () => {
   });
 });
 
-describe('frameClearOf (map opening view)', () => {
-  // A wide floor on a portrait phone, buttons 56 wide down to y=230.
-  const floor = { x: 0, y: 0, w: 400, h: 200 };
-  const controls = { left: 320, bottom: 230 };
+describe('map opening view: the whole venue clear of the buttons (T496 addendum)', () => {
+  // The real venue at the opening camera, as floorBounds() in app/map frames it.
+  const b = projectedBounds(VENUE.floor, -SLAB, topOf(VENUE), { yaw: DEFAULT_YAW, tilt: DEFAULT_TILT }, pivotOf(VENUE));
+  const MARGIN = 16;
+  // The button column: 16 in from the top and right, four 44 buttons 8 apart,
+  // plus the 8 gap the screen adds when it measures it.
+  const controlsFor = (viewW: number) => ({ left: viewW - 16 - 44 - 8, bottom: 16 + 4 * 44 + 3 * 8 + 8 });
+  // The map view on each screen: the screen less the status bar, header,
+  // search row, places filter and home indicator.
+  const screens = [
+    { name: 'iPhone SE 375x667', w: 375, h: 667 - 20 - 44 - 96 },
+    { name: 'iPhone 393x852', w: 393, h: 852 - 59 - 44 - 96 - 34 },
+    { name: 'iPhone Pro Max 430x932', w: 430, h: 932 - 59 - 44 - 96 - 34 },
+    { name: 'Android 412x915', w: 412, h: 915 - 24 - 56 - 96 - 24 },
+  ];
 
-  it('puts a wide floor under the buttons, full width, with no band above', () => {
-    const f = frameClearOf(floor, 375, 560, controls, 8);
-    expect(f.scale).toBeCloseTo(375 / 416);
-    const top = f.y;
-    const bottom = f.y + floor.h * f.scale;
-    expect(top).toBeGreaterThanOrEqual(controls.bottom);
-    expect(bottom).toBeLessThanOrEqual(560);
-    // Centred in the space below the buttons.
-    expect(top - controls.bottom).toBeCloseTo(560 - bottom);
+  for (const sc of screens) {
+    it(`fits, centred and clear of the buttons, on ${sc.name}`, () => {
+      const controls = controlsFor(sc.w);
+      const f = frameClearOf(b, sc.w, sc.h, controls, MARGIN);
+      const box = { left: f.x + b.x * f.scale, top: f.y + b.y * f.scale, w: b.w * f.scale, h: b.h * f.scale };
+      const right = box.left + box.w;
+      const bottom = box.top + box.h;
+      // On screen with the margin all round.
+      expect(box.left).toBeGreaterThanOrEqual(MARGIN - 0.01);
+      expect(right).toBeLessThanOrEqual(sc.w - MARGIN + 0.01);
+      expect(box.top).toBeGreaterThanOrEqual(MARGIN - 0.01);
+      expect(bottom).toBeLessThanOrEqual(sc.h - MARGIN + 0.01);
+      // Never under the buttons.
+      expect(box.top >= controls.bottom + MARGIN - 0.01 || right <= controls.left - MARGIN + 0.01).toBe(true);
+      // Centred in its free area, and as big as that area allows.
+      const area = box.top >= controls.bottom
+        ? { x: 0, y: controls.bottom, w: sc.w, h: sc.h - controls.bottom }
+        : { x: 0, y: 0, w: controls.left, h: sc.h };
+      expect(box.left + box.w / 2).toBeCloseTo(area.x + area.w / 2, 6);
+      expect(box.top + box.h / 2).toBeCloseTo(area.y + area.h / 2, 6);
+      const fillsWidth = Math.abs(box.w - (area.w - 2 * MARGIN)) < 0.01;
+      const fillsHeight = Math.abs(box.h - (area.h - 2 * MARGIN)) < 0.01;
+      expect(fillsWidth || fillsHeight).toBe(true);
+      // The pan clamp leaves the framing where it is.
+      expect(clampAxis(f.x, f.scale, sc.w, b.x, b.w)).toBeCloseTo(f.x, 6);
+      expect(clampAxis(f.y, f.scale, sc.h, b.y, b.h)).toBeCloseTo(f.y, 6);
+    });
+  }
+
+  it('puts a tall floor beside the buttons when that fits it bigger', () => {
+    const tall = { x: 0, y: 0, w: 100, h: 400 };
+    const f = frameClearOf(tall, 375, 560, { left: 307, bottom: 224 }, MARGIN);
+    expect(f.x + tall.w * f.scale).toBeLessThanOrEqual(307 - MARGIN + 0.01);
+    expect(f.scale).toBeCloseTo((560 - 2 * MARGIN) / 400);
   });
 
-  it('puts a tall floor left of the buttons when that fits it bigger', () => {
-    const tall = { x: 0, y: 0, w: 100, h: 400 };
-    const f = frameClearOf(tall, 375, 560, controls, 8);
-    expect(f.x + tall.w * f.scale).toBeLessThanOrEqual(controls.left);
-    expect(f.scale).toBeCloseTo(560 / 416);
+  it('fitInArea keeps the margin in points at any scale', () => {
+    const f = fitInArea({ x: 1000, y: 1000, w: 2000, h: 1000 }, { x: 0, y: 100, w: 400, h: 600 }, 20);
+    expect(f.scale).toBeCloseTo(360 / 2000);
+    expect(f.x + 1000 * f.scale).toBeCloseTo(20);
+  });
+});
+
+describe('clampAxis with content smaller than the view', () => {
+  it('lets small content sit anywhere fully on screen, not only over the middle', () => {
+    // 100 wide content in a 400 view: its left edge may go from 0 to 300.
+    expect(clampAxis(250, 1, 400, 0, 100)).toBe(250);
+    expect(clampAxis(350, 1, 400, 0, 100)).toBe(300);
+    expect(clampAxis(-50, 1, 400, 0, 100)).toBe(0);
+  });
+  it('is unchanged for content bigger than the view', () => {
+    expect(clampAxis(500, 1, 400, 0, 1000)).toBe(200);
+    expect(clampAxis(-2000, 1, 400, 0, 1000)).toBe(-800);
+  });
+  it('has no jump where content and view are the same size', () => {
+    expect(clampAxis(150, 1, 400, 0, 400)).toBe(150);
+    expect(clampAxis(150, 1, 400, 0, 400.001)).toBeCloseTo(150, 2);
   });
 });

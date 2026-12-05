@@ -446,7 +446,18 @@ export function projectedBounds(r: Rect, z0: number, z1: number, cam: Camera, pi
  */
 export function clampAxis(t: number, scaleE: number, view: number, lo: number, size: number): number {
   'worklet';
-  return Math.min(view / 2 - lo * scaleE, Math.max(view / 2 - (lo + size) * scaleE, t));
+  // The content's near edge on screen may sit anywhere that keeps the view's
+  // middle over it. When the content is no bigger than the view, anywhere
+  // that keeps all of it on screen is fine too: without that, a framed
+  // overview centred below the map buttons was pulled up by this clamp.
+  const extent = size * scaleE;
+  let nearMin = view / 2 - extent;
+  let nearMax = view / 2;
+  if (extent <= view) {
+    nearMin = Math.min(nearMin, 0);
+    nearMax = Math.max(nearMax, view - extent);
+  }
+  return Math.min(nearMax, Math.max(nearMin, t + lo * scaleE)) - lo * scaleE;
 }
 
 export interface Framing {
@@ -468,25 +479,46 @@ export function frameBounds(
   return { scale, x: viewW / 2 - (b.x + b.w / 2) * scale, y: viewH / 2 - (b.y + b.h / 2) * scale };
 }
 
+/** A rectangle in view points. */
+export interface ScreenRect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+/** Scale and offset that fit u-space bounds `b` inside `area`, centred, `margin` points clear of its edges. */
+export function fitInArea(b: Rect, area: ScreenRect, margin: number): Framing {
+  const w = Math.max(1, area.w - margin * 2);
+  const h = Math.max(1, area.h - margin * 2);
+  const scale = Math.min(w / b.w, h / b.h);
+  return {
+    scale,
+    x: area.x + area.w / 2 - (b.x + b.w / 2) * scale,
+    y: area.y + area.h / 2 - (b.y + b.h / 2) * scale,
+  };
+}
+
 /**
- * The whole floor, framed clear of the map's button column (`controls`, its
- * right and bottom edges in view points; the column sits in the top right).
- * Two spaces are tried: the full width under the column, and the full height
- * left of it. The bigger fit wins. On a portrait phone the wide venue goes
- * under the buttons, so there is no empty band above it and Main entrance is
- * not under the buttons (T495 cosmetic finding).
+ * The opening view of the whole venue, clear of the map's button column in
+ * the top right (`controls`: the column's left and bottom edges in view
+ * points, gap included). Two free areas are tried, the full width under the
+ * column and the full height left of it; the venue goes, centred and
+ * `margin` points from every edge, in whichever fits it bigger. A wide venue
+ * on a portrait phone goes under the buttons; a tall one beside them.
+ * T495 and T496 found it touching the screen edge, half under the buttons
+ * or pulled off centre; `fitInArea` margins are in points, not plan units.
  */
 export function frameClearOf(
   b: Rect,
   viewW: number,
   viewH: number,
   controls: { left: number; bottom: number },
-  pad: number,
+  margin: number,
 ): Framing {
-  const below = frameBounds(b, viewW, Math.max(1, viewH - controls.bottom), pad, 0, Infinity);
-  const beside = frameBounds(b, Math.max(1, controls.left), viewH, pad, 0, Infinity);
-  if (below.scale >= beside.scale) return { ...below, y: below.y + controls.bottom };
-  return beside;
+  const below = fitInArea(b, { x: 0, y: controls.bottom, w: viewW, h: viewH - controls.bottom }, margin);
+  const beside = fitInArea(b, { x: 0, y: 0, w: controls.left, h: viewH }, margin);
+  return below.scale >= beside.scale ? below : beside;
 }
 
 /**

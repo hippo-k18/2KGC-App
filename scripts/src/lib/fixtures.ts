@@ -226,10 +226,16 @@ const FIRST = ['Amara', 'Devesh', 'Lena', 'Tomás', 'Ingrid', 'Kwame', 'Sofia', 
 const LAST = ['Okonkwo', 'Lindqvist', 'Nakamura', 'Vasquez', 'Hartmann', 'Adeyemi', 'Moreau', 'Dahl',
   'Raghavan', 'Silva', 'Fontaine', 'Bergström', 'Kovač', 'Almeida', 'Novak', 'Haddad',
   'Weiss', 'Petrova', 'Lindgren', 'Osei'];
-const ORGS = ['Cornell Tech', 'Elsevier', 'Springer Nature', 'AstraZeneca', 'Roche', 'Bloomberg',
-  'The New York Times', 'Wikimedia Foundation', 'EMBL-EBI', 'JPMorgan Chase', 'Siemens',
-  'Airbnb', 'Stanford University', 'TU Delft', 'Ordnance Survey', 'BBC', 'Mayo Clinic',
-  'European Commission', 'Library of Congress', 'Uber'];
+/**
+ * PLACEHOLDER employers for the sample people. Invented, like the names: a
+ * sample attendee shown as working at a real company reads as a claim about a
+ * real person there (T496 addendum; `sample-orgs.test.ts` keeps it so).
+ */
+const ORGS = ['Brindlewater Institute', 'Glassmoor Labs', 'Harrowgate Health', 'Lumenfold Labs',
+  'Coppervale Bank', 'Tidewell Publishing', 'Fernhollow University', 'Larkspur Mobility',
+  'Orchardline Pharma', 'Meridale Insurance', 'Sallowmere Media', 'Kestrel Point Energy',
+  'Corvidale Research', 'Pinewick Retail', 'Bellfount Data', 'Riverlark Systems',
+  'Thistledown Archives', 'Wrenfield Agency', 'Cobaltine Robotics', 'Marrowby Foundation'];
 const TITLES = ['Principal Ontologist', 'Head of Knowledge Engineering', 'Staff Data Architect',
   'Director of Data Science', 'Semantic Technology Lead', 'Research Scientist',
   'VP of Data', 'Knowledge Graph Architect', 'Taxonomy Manager', 'Chief Data Officer'];
@@ -669,16 +675,16 @@ export const EXHIBITORS: {
 }[] = [
   { name: 'Graphwise', booth: 'E01', contactName: 'Priya Raman', website: 'https://example.invalid/graphwise',
     description: 'Graph database tooling and managed RDF hosting.', passes: 4, used: 4, status: 'confirmed' },
-  { name: 'Ontotext Labs', booth: 'E02', contactName: 'Marek Novak', website: 'https://example.invalid/ontotext',
+  { name: 'Latticework Labs', booth: 'E02', contactName: 'Marek Novak', website: 'https://example.invalid/latticework',
     description: 'Text analytics over enterprise knowledge graphs.', passes: 3, used: 2, status: 'confirmed' },
-  { name: 'Cornell Tech Careers', booth: 'E03', contactName: 'Dana Whitfield',
+  { name: 'Fernhollow Careers', booth: 'E03', contactName: 'Dana Whitfield',
     description: 'Graduate recruitment for the Jacobs Institute.', passes: 2, used: 2, status: 'confirmed' },
   // Over-allocated on purpose: this is the row that makes the warning banner
   // and the progress bar on Exhibitor Manager mean something.
   { name: 'Semantic Foundry', booth: 'E04', contactName: 'Luis Ferreira', website: 'https://example.invalid/foundry',
     description: 'Consulting for ontology-led data platforms.', passes: 2, used: 5, status: 'confirmed' },
   // No booth: exercises the "not on the floor plan" count.
-  { name: 'Provenance.io', contactName: 'Aiko Tanaka',
+  { name: 'Provenly', contactName: 'Aiko Tanaka',
     description: 'Lineage and provenance tracking for ML pipelines.', passes: 2, used: 0, status: 'provisional' },
   { name: 'Withdrawn Systems', booth: 'E06', contactName: 'Sam Oduya',
     description: 'Pulled out in March; kept so the booth history is explicable.',
@@ -706,12 +712,12 @@ export const BOOTHS: {
   ticketTypeId?: string;
 }[] = [
   { number: 'E01', size: '6m × 2m', zone: 'Catering aisle', exhibitor: 'Graphwise', status: 'assigned', ticketTypeId: 'exhibitor-premium-booth' },
-  { number: 'E02', size: '3m × 2m', zone: 'Catering aisle', exhibitor: 'Ontotext Labs', status: 'assigned', ticketTypeId: 'exhibitor-standard-booth' },
-  { number: 'E03', size: '3m × 2m', zone: 'Main aisle', exhibitor: 'Cornell Tech Careers', status: 'assigned', ticketTypeId: 'exhibitor-standard-booth' },
+  { number: 'E02', size: '3m × 2m', zone: 'Catering aisle', exhibitor: 'Latticework Labs', status: 'assigned', ticketTypeId: 'exhibitor-standard-booth' },
+  { number: 'E03', size: '3m × 2m', zone: 'Main aisle', exhibitor: 'Fernhollow Careers', status: 'assigned', ticketTypeId: 'exhibitor-standard-booth' },
   { number: 'E04', size: '3m × 2m', zone: 'Main aisle', exhibitor: 'Semantic Foundry', status: 'assigned', ticketTypeId: 'exhibitor-standard-booth' },
   { number: 'E05', size: '3m × 2m', zone: 'Main aisle', status: 'blocked', note: 'Structural pillar takes half the space, unsellable.' },
   { number: 'E06', size: '3m × 2m', zone: 'Main aisle', status: 'available', ticketTypeId: 'exhibitor-standard-booth' },
-  { number: 'E07', size: '3m × 2m', zone: 'Main aisle', exhibitor: 'Provenance.io', status: 'held', ticketTypeId: 'exhibitor-standard-booth' },
+  { number: 'E07', size: '3m × 2m', zone: 'Main aisle', exhibitor: 'Provenly', status: 'held', ticketTypeId: 'exhibitor-standard-booth' },
   { number: 'E08', size: '3m × 2m', zone: 'Back wall', status: 'available', ticketTypeId: 'exhibitor-standard-booth' },
   { number: 'E09', size: '3m × 2m', zone: 'Back wall', status: 'available', ticketTypeId: 'exhibitor-standard-booth' },
   { number: 'E10', size: '3m × 2m', zone: 'Back wall', status: 'available', ticketTypeId: 'exhibitor-standard-booth' },
@@ -741,7 +747,7 @@ export const CONTACTS: {
     source: 'KGC 2026 delegate list', lists: ['KGC 2026 attendees'] },
   { email: 'sofia.marchetti@example.invalid', name: 'Sofia Marchetti', company: 'Northwind Health',
     source: 'KGC 2026 delegate list', lists: ['KGC 2026 attendees', 'Workshop waitlist'] },
-  { email: 'j.okonkwo@example.invalid', name: 'Jide Okonkwo', company: 'Lagos Institute of Technology',
+  { email: 'j.okonkwo@example.invalid', name: 'Jide Okonkwo', company: 'Harmattan Institute of Technology',
     source: 'Notify-me form', lists: ['Notify me'] },
   { email: 'hlin@example.invalid', name: 'Hana Lin', company: 'Cobalt Semantics',
     source: 'KGC 2026 delegate list', lists: ['KGC 2026 attendees'] },
@@ -899,8 +905,8 @@ export const GATHERINGS: {
     status: 'confirmed',
   },
   {
-    kind: 'meeting-slot', title: 'Ontotext Labs: press briefing',
-    host: 'Ontotext Labs', roomName: 'Bloomberg 271',
+    kind: 'meeting-slot', title: 'Latticework Labs: press briefing',
+    host: 'Latticework Labs', roomName: 'Bloomberg 271',
     day: '2027-05-06', startsAtLocal: '09:30', endsAtLocal: '10:30',
     capacity: 6, attendees: [],
     status: 'planned',

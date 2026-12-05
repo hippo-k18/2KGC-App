@@ -74,6 +74,8 @@ const MAX_ZOOM = 6;
 /** Furthest out: a little under "whole floor fits", since a turned floor is wider. */
 const MIN_ZOOM = 0.6;
 const FRAME_MS = 450;
+/** Points between the opening view of the venue and the edges of its free area. */
+const OVERVIEW_MARGIN = 16;
 /** How long the route takes to draw in before the walker sets off. */
 const DRAW_MS = 900;
 
@@ -255,7 +257,7 @@ function MapView({
       if (!view.w) return;
       const b = floorBounds((cam ?? currentCam()).yaw, (cam ?? currentCam()).tilt);
       const f = controls
-        ? frameClearOf(b, view.w, view.h, controls, 8)
+        ? frameClearOf(b, view.w, view.h, controls, OVERVIEW_MARGIN)
         : frameBounds(b, view.w, view.h, 8, 0, Infinity);
       applyFrame(f.scale, f.x, f.y, cam);
     },
