@@ -21,6 +21,16 @@ import {
   usableNote,
   type ConfirmationNote,
 } from './confirmation-note.js';
+import {
+  CONFIRMATION_WORDING_DOC,
+  activeConfirmationWording,
+  fillWordingText,
+  hasWording,
+  usableWording,
+  wordingParagraphs,
+  type ConfirmationWording,
+  type WordingVars,
+} from './confirmation-wording.js';
 import { storedBody, type CaptureInput } from './email-capture.js';
 import { contactId } from './ids.js';
 import { ensureReferralCode, firstNameOf, inviteMailto, personalInviteUrl } from './referrals.js';
@@ -649,6 +659,17 @@ interface ShellImages {
   hero?: { src: string; alt: string };
   /** Play confetti above the heading: an animated GIF, first frame is static. */
   confetti?: boolean;
+  /** The dashboard preview only (T515): grey the footer and label it "Always included". */
+  markLocked?: boolean;
+}
+
+/**
+ * The dashboard preview's marking of a part organizers cannot change (T515):
+ * greyed, dashed, labelled "Always included". Never in a real send.
+ */
+function lockedBlock(inner: string, mark: boolean | undefined): string {
+  if (!mark) return inner;
+  return `<div style="opacity:.55;border:1px dashed #9ca3af;border-radius:4px;padding:6px 10px 2px;margin:6px 0;"><div style="font-size:10px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#6b7280;margin:0 0 2px;">Always included</div>${inner}</div>`;
 }
 
 function emailImage(file: string): string {
@@ -678,8 +699,8 @@ function shell(heading: string, body: string, images: ShellImages = {}): string 
           ${body}
         </td></tr>
         <tr><td style="padding:18px 28px;background:#fafbfc;border-top:1px solid #e3e5e8;font-size:12px;color:#6b7280;">
-          3–7 May 2027 · Jay Conference Bryant Park, New York<br>
-          ${REPLY_LINE_HTML}
+          ${lockedBlock(`3–7 May 2027 · Jay Conference Bryant Park, New York<br>
+          ${REPLY_LINE_HTML}`, images.markLocked)}
         </td></tr>
       </table>
     </td></tr>
@@ -755,6 +776,12 @@ export interface PurchaseEmailInput {
    * Send me a test passes it, so the test shows the words on the form.
    */
   note?: ConfirmationNote | null;
+  /**
+   * The organizer's wording (T515). Left out, it is read from
+   * `settings/confirmationWording`; `null` uses the built-in text. Only the
+   * dashboard's Send me a test passes it, so the test shows the words on the form.
+   */
+  wording?: ConfirmationWording | null;
   /** Send me a test from 1.3 Confirmation Emails: `[Test]` in the subject. */
   test?: boolean;
   /** Who pressed Send me a test. */
@@ -773,6 +800,41 @@ export async function savedConfirmationNote(store: Firestore): Promise<Confirmat
   } catch (err) {
     console.error('[email] could not read the confirmation note, sending without it', err);
     return null;
+  }
+}
+
+/**
+ * How long the wording read may take before the confirmation goes out with the
+ * built-in text. A settings read normally takes milliseconds; a slow one must
+ * not hold the webhook. `CONFIRMATION_WORDING_TIMEOUT_MS` overrides it, for tests.
+ */
+function wordingTimeoutMs(): number {
+  const fromEnv = Number(process.env.CONFIRMATION_WORDING_TIMEOUT_MS);
+  return Number.isFinite(fromEnv) && fromEnv > 0 ? fromEnv : 2_000;
+}
+
+/**
+ * The organizer's wording, as saved on 1.3 Confirmation Emails, or null for
+ * the built-in text. A failed or slow read never stops or delays the receipt
+ * past the timeout: it goes out with the built-in text and the error is logged.
+ */
+export async function savedConfirmationWording(store: Firestore): Promise<ConfirmationWording | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    const read = store
+      .collection(COLLECTIONS.settings)
+      .doc(CONFIRMATION_WORDING_DOC)
+      .get()
+      .then((snap) => activeConfirmationWording(snap.data()));
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`no answer in ${wordingTimeoutMs()} ms`)), wordingTimeoutMs());
+    });
+    return await Promise.race([read, late]);
+  } catch (err) {
+    console.error('[email] could not read the confirmation wording, sending the built-in text', err);
+    return null;
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -881,8 +943,11 @@ const BRING_YOUR_TEAM =
  */
 export async function sendPurchaseConfirmation(store: Firestore, input: PurchaseEmailInput): Promise<SendOutcome> {
   if (input.addedExtra) return sendExtraAdded(store, { ...input, addedExtra: input.addedExtra });
-  const note = input.note !== undefined ? input.note : await savedConfirmationNote(store);
-  const message = purchaseConfirmationMessage(input, await inviteFor(store, input), note);
+  const [note, wording] = await Promise.all([
+    input.note !== undefined ? input.note : savedConfirmationNote(store),
+    input.wording !== undefined ? input.wording : savedConfirmationWording(store),
+  ]);
+  const message = purchaseConfirmationMessage(input, await inviteFor(store, input), note, wording);
   return send(store, {
     to: input.to,
     ...message,
@@ -899,45 +964,82 @@ export async function sendPurchaseConfirmation(store: Firestore, input: Purchase
  * Log can re-create the preview of one sent before bodies were stored (T274).
  * `invite` is the "Bring your team" block, or null to leave it out. `note` is
  * the organizer's block from 1.3 Confirmation Emails (T474): with none, the
- * email is exactly what it was before that block existed.
+ * email is exactly what it was before that block existed. `wording` is the
+ * organizer's subject, heading, intro and sign-off (T515): each blank part
+ * keeps the built-in text. The order details, price, ticket link, badge and
+ * desk instructions and footer are not in it and cannot be removed.
+ * `markLocked` is the dashboard preview's grey "Always included" marking.
  */
 export function purchaseConfirmationMessage(
   input: Pick<PurchaseEmailInput, 'to' | 'name' | 'ticketType' | 'amountCents' | 'currency' | 'orderUrl' | 'merch'>,
   invite: { link: string; mailto: string } | null,
   note: ConfirmationNote | null = null,
+  wording: ConfirmationWording | null = null,
+  opts: { markLocked?: boolean } = {},
 ): { subject: string; html: string; text: string } {
   const price = formatPrice(input.amountCents, input.currency);
   const merch = merchHtml(input.merch);
   const greeting = firstNameOf(input.name) ? `Hi ${esc(firstNameOf(input.name))},` : 'Hi,';
+  const textGreeting = firstNameOf(input.name) ? `Hi ${firstNameOf(input.name)},` : 'Hi,';
+
+  // The organizer's wording (T515). Each part is optional; a blank one, or one
+  // that fills to nothing, keeps the built-in text exactly as it was.
+  const w = hasWording(wording) ? usableWording(wording) : null;
+  const vars: WordingVars = { firstName: firstNameOf(input.name), eventName: EVENT.name, ticketType: input.ticketType };
+  const subject = (w?.subject && fillWordingText(w.subject, vars)) || `Your Knowledge Graph Conference ticket: ${input.ticketType}`;
+  const headingText = w?.heading ? fillWordingText(w.heading, vars) : '';
+  const headingHtml = headingText ? esc(headingText) : "You're going to the Knowledge Graph Conference";
+  const introParas = w?.intro ? wordingParagraphs(w.intro, vars, { link: true }) : [];
+  const introText = w?.intro ? fillWordingText(w.intro, vars) : '';
+  const signOffParas = w?.signOff ? wordingParagraphs(w.signOff, vars) : [];
+  const signOffText = w?.signOff ? fillWordingText(w.signOff, vars) : '';
+
+  const introHtml = introParas.length
+    ? introParas
+        .map((p, i) => `<p style="margin:0 0 ${i === introParas.length - 1 ? '14px' : '12px'};font-size:15px;line-height:1.6;">${p}</p>`)
+        .join('\n     ')
+    : `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} you're registered. Here are the details.</p>`;
+  const signOffHtml = signOffParas.length
+    ? `
+     <p style="margin:24px 0 0;font-size:15px;line-height:1.6;">${signOffParas.join('<br><br>')}</p>`
+    : '';
 
   const html = shell(
-    "You're going to the Knowledge Graph Conference",
-    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} you're registered. Here are the details.</p>
-     <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #e3e5e8;border-bottom:1px solid #e3e5e8;margin:6px 0;">
+    headingHtml,
+    `${introHtml}
+     ${lockedBlock(
+       `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #e3e5e8;border-bottom:1px solid #e3e5e8;margin:6px 0;">
        ${row('Attendee', esc(input.name || input.to))}
        ${row('Ticket', esc(input.ticketType))}
        ${merch.rows}
        ${row('Paid', price)}
      </table>${merch.note}
      ${button(input.orderUrl, 'View your ticket')}
-     <p style="margin:16px 0 0;font-size:13px;color:#6b7280;line-height:1.6;">Your badge QR code is in the KGC app. If you don't have the app, give your name at the registration desk. Keep this link private: anyone with it can see your ticket.</p>${organizerNoteHtml(note, input.orderUrl)}${
+     <p style="margin:16px 0 0;font-size:13px;color:#6b7280;line-height:1.6;">Your badge QR code is in the KGC app. If you don't have the app, give your name at the registration desk. Keep this link private: anyone with it can see your ticket.</p>`,
+       opts.markLocked,
+     )}${organizerNoteHtml(note, input.orderUrl)}${
        invite
          ? `
      <h2 style="margin:28px 0 8px;padding-top:22px;border-top:1px solid #e3e5e8;font-size:17px;line-height:1.3;color:${BRAND};">Bring your team</h2>
      <p style="margin:0;font-size:15px;line-height:1.6;">${esc(BRING_YOUR_TEAM)}</p>
      ${button(esc(invite.mailto), 'Invite your team')}`
          : ''
-     }`,
+     }${signOffHtml}`,
     {
       hero: {
         src: emailImage('ticket-hero.jpg'),
         alt: 'The main hall at the Knowledge Graph Conference',
       },
       confetti: true,
+      markLocked: opts.markLocked,
     },
   );
 
-  const text = `${greeting} you're registered for the Knowledge Graph Conference.
+  const opening = introText
+    ? `${headingText ? `${headingText}\n\n` : ''}${introText}`
+    : `${headingText ? `${headingText}\n\n` : ''}${textGreeting} you're registered for the Knowledge Graph Conference.`;
+
+  const text = `${opening}
 
 Attendee:      ${input.name || input.to}
 Ticket:        ${input.ticketType}
@@ -958,11 +1060,11 @@ ${BRING_YOUR_TEAM}
 Your personal link to share: ${invite.link}
 `
     : ''
-}
+}${signOffText ? `\n${signOffText}\n` : ''}
 3-7 May 2027, Jay Conference Bryant Park, New York.
 ${REPLY_LINE_TEXT}`;
 
-  return { subject: `Your Knowledge Graph Conference ticket: ${input.ticketType}`, html, text };
+  return { subject, html, text };
 }
 
 /** The invite block for a re-created preview: the referral code the registration already holds. */

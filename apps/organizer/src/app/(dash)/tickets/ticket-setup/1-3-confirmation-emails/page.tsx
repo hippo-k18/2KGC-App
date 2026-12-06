@@ -2,13 +2,20 @@ import Link from 'next/link';
 import { senderIdentity } from '@kgc/scripts/src/lib/email';
 import { currentAccess, requireOrganizer } from '@/lib/auth';
 import { recentEmails } from '@/lib/commerce';
-import { previewConfirmation, readConfirmationNote, type ConfirmationNoteView } from '@/lib/confirmation-note';
+import {
+  previewConfirmation,
+  readConfirmationNote,
+  readConfirmationWording,
+  type ConfirmationNoteView,
+  type ConfirmationWordingView,
+} from '@/lib/confirmation-note';
 import { recordError } from '@/lib/errors';
 import { ROUTES } from '@/lib/nav';
 import { stampOfInstant } from '@/lib/time';
 import { EmailFrame } from '../../../tools/email-log/email-frame';
 import { Banner, GapPanel, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../../ui';
 import { NoteForm } from './note-form';
+import { WordingForm } from './wording-form';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,7 +26,7 @@ export const dynamic = 'force-dynamic';
  * real: three transactional templates that send through Resend and write a row
  * to `emailLog` per recipient, so "I never got my confirmation" has an answer.
  *
- * ── Why there is no editor, and why that is a deliberate line ───────────────
+ * ── Why there is no full editor, and why that is a deliberate line ──────────
  *
  * The templates are TypeScript functions in `scripts/src/lib/email.ts`, shared
  * by `apps/web` and this dashboard because neither can import the other. They
@@ -37,6 +44,13 @@ export const dynamic = 'force-dynamic';
  * its own block under the order details, and switch it on and off. The rest
  * of the email (order details, price, the ticket link, the footer) stays
  * code. The rules and rendering are in `@kgc/scripts/src/lib/confirmation-note.ts`.
+ *
+ * ── The wording (T515) ──────────────────────────────────────────────────────
+ *
+ * Organizers can also change the ticket confirmation's subject, heading,
+ * intro and sign-off, as plain text with three placeholders. Blank keeps the
+ * built-in text. The parts that carry the ticket stay code and are greyed in
+ * the preview. See `@kgc/scripts/src/lib/confirmation-wording.ts`.
  */
 /** The mail service answers in JSON. Show its message, not the envelope. */
 function errorText(raw: string): string {
@@ -61,11 +75,18 @@ export default async function ConfirmationEmailsPage({
   const part = sp.part === 'text' ? 'text' : 'html';
   const emails = await recentEmails(200);
   let note: ConfirmationNoteView | null = null;
+  let wording: ConfirmationWordingView | null = null;
   try {
     note = await readConfirmationNote();
   } catch (err) {
     recordError('confirmation-note.read', err);
   }
+  try {
+    wording = await readConfirmationWording();
+  } catch (err) {
+    recordError('confirmation-wording.read', err);
+  }
+  const testTo = access?.email.includes('@') ? access.email : '';
 
   const transactional = emails.filter((e) => e.template !== 'bulk-message');
   const failed = transactional.filter((e) => e.status === 'failed');
@@ -80,8 +101,8 @@ export default async function ConfirmationEmailsPage({
             <strong>Three emails, sent for you</strong>
             <p>
               Buyers get an email when they pay, when an invoice is raised and when a refund is
-              issued. You can add a message and a button to the ticket confirmation below. The
-              rest of the wording is fixed.
+              issued. You can change the wording of the ticket confirmation and add a message and a
+              button to it below. The order details, the ticket link and the footer are fixed.
             </p>
           </>
         }
@@ -123,7 +144,11 @@ export default async function ConfirmationEmailsPage({
         ]}
       />
 
-      <NotePanel note={note} testTo={access?.email.includes('@') ? access.email : ''} part={part} />
+      <WordingPanel wording={wording} testTo={testTo} />
+
+      <NotePanel note={note} testTo={testTo} />
+
+      <PreviewPanel note={note} wording={wording} part={part} />
 
       <Panel style={{ marginTop: 16 }}>
         <h2 style={{ fontSize: 15, marginTop: 0 }}>The three emails</h2>
@@ -138,7 +163,7 @@ export default async function ConfirmationEmailsPage({
             [
               <span key="t">Purchase confirmation</span>,
               'Card payment clears',
-              'Ticket type, amount, the claim code for the app account and a link to the order page.',
+              'Ticket type, amount, a link to the ticket and how to get the badge. The wording, a message and a button can be changed above.',
             ],
             [
               <span key="t">Invoice raised</span>,
@@ -194,9 +219,9 @@ export default async function ConfirmationEmailsPage({
         <h2 style={{ fontSize: 15, marginTop: 0 }}>Not built here</h2>
         <ul className="muted" style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 0 }}>
           <li>
-            <strong>No template editor.</strong> Only the message and button on the ticket
-            confirmation can be changed here, with a preview and a test send. The rest of each
-            email is code.
+            <strong>No full template editor.</strong> Only the wording, message and button of the
+            ticket confirmation can be changed here, with a preview and a test send. The rest of
+            each email is code.
           </li>
           <li>
             <strong>No per-ticket-type confirmation.</strong> Whova sends different copy per tier —
@@ -218,24 +243,53 @@ export default async function ConfirmationEmailsPage({
   );
 }
 
-/**
- * The organizer's message and button (T474): the form, then the whole ticket
- * confirmation as it looks with what is saved, on sample order details.
- */
-function NotePanel({ note, testTo, part }: { note: ConfirmationNoteView | null; testTo: string; part: 'html' | 'text' }) {
-  if (!note) {
+/** The subject, heading, intro and sign-off (T515). */
+function WordingPanel({ wording, testTo }: { wording: ConfirmationWordingView | null; testTo: string }) {
+  if (!wording) {
     return (
       <Panel>
+        <h2 style={{ fontSize: 15, marginTop: 0 }}>Wording</h2>
+        <Banner kind="danger">The wording could not be read just now. Reload the page to try again.</Banner>
+      </Panel>
+    );
+  }
+  const custom = Boolean(wording.subject || wording.heading || wording.intro || wording.signOff);
+  return (
+    <Panel>
+      <h2 style={{ fontSize: 15, marginTop: 0 }}>
+        Ticket confirmation: wording{' '}
+        <Tag color={custom ? 'green' : 'grey'} small>
+          {custom ? 'Your wording' : 'Built-in'}
+        </Tag>
+      </h2>
+      <p className="body-2" style={{ marginTop: 0 }}>
+        Change the subject, heading, intro and sign-off. A blank box keeps the built-in text. The
+        order details, the price, the ticket link, the badge instructions and the footer are always
+        included.
+        {wording.updatedAtMs
+          ? ` Last saved ${stampOfInstant(new Date(wording.updatedAtMs).toISOString())}${wording.updatedBy ? ` by ${wording.updatedBy}` : ''}.`
+          : ''}
+      </p>
+      <WordingForm
+        testTo={testTo}
+        values={{ subject: wording.subject, heading: wording.heading, intro: wording.intro, signOff: wording.signOff }}
+      />
+    </Panel>
+  );
+}
+
+/** The organizer's message and button (T474). */
+function NotePanel({ note, testTo }: { note: ConfirmationNoteView | null; testTo: string }) {
+  if (!note) {
+    return (
+      <Panel style={{ marginTop: 16 }}>
         <h2 style={{ fontSize: 15, marginTop: 0 }}>Message and button</h2>
         <Banner kind="danger">The message settings could not be read just now. Reload the page to try again.</Banner>
       </Panel>
     );
   }
-  const preview = previewConfirmation(note);
-  const sender = senderIdentity();
-  const hasContent = Boolean(note.message || note.buttonLabel);
   return (
-    <Panel>
+    <Panel style={{ marginTop: 16 }}>
       <h2 style={{ fontSize: 15, marginTop: 0 }}>
         Ticket confirmation: message and button{' '}
         <Tag color={note.enabled ? 'green' : 'grey'} small>
@@ -253,14 +307,43 @@ function NotePanel({ note, testTo, part }: { note: ConfirmationNoteView | null; 
         testTo={testTo}
         values={{ enabled: note.enabled, message: note.message, buttonLabel: note.buttonLabel, buttonUrl: note.buttonUrl }}
       />
+    </Panel>
+  );
+}
 
-      <h3 id="preview" style={{ fontSize: 14, margin: '22px 0 4px' }}>Preview</h3>
+/**
+ * The whole ticket confirmation as it goes out with what is saved, on sample
+ * order details. The parts nobody can change are greyed and labelled.
+ */
+function PreviewPanel({
+  note,
+  wording,
+  part,
+}: {
+  note: ConfirmationNoteView | null;
+  wording: ConfirmationWordingView | null;
+  part: 'html' | 'text';
+}) {
+  if (!note && !wording) return null;
+  const preview = previewConfirmation(
+    note ?? { enabled: false, message: '', buttonLabel: '', buttonUrl: '' },
+    wording,
+  );
+  const sender = senderIdentity();
+  const custom = Boolean(
+    wording && (wording.subject || wording.heading || wording.intro || wording.signOff),
+  ) || Boolean(note && (note.message || note.buttonLabel));
+  return (
+    <Panel style={{ marginTop: 16 }}>
+      <h3 id="preview" style={{ fontSize: 14, margin: '0 0 4px' }}>Preview</h3>
       <p className="muted" style={{ fontSize: 12, margin: '0 0 10px' }}>
-        {hasContent
-          ? note.enabled
-            ? 'What is saved, on sample order details. Save to update it.'
-            : 'What is saved, on sample order details. It is off, so buyers do not see the box yet. Save to update it.'
-          : 'Nothing is saved yet, so this is the email as it goes out today.'}
+        {custom
+          ? 'What is saved, on sample order details. Save to update it.'
+          : 'Nothing is saved yet, so this is the email as it goes out today.'}{' '}
+        The grey parts marked Always included cannot be changed or removed.
+        {note && !note.enabled && (note.message || note.buttonLabel)
+          ? ' The message and button are shown here, but they are off, so buyers do not see that box yet.'
+          : ''}
       </p>
       <EmailFrame
         from={sender.from}

@@ -5,7 +5,20 @@ import { COLLECTIONS } from '@kgc/shared';
 import { CONFIRMATION_NOTE_DOC, checkConfirmationNote, usableNote } from '@kgc/scripts/src/lib/confirmation-note';
 import { requireOrganizer } from '@/lib/auth';
 import { appendAudit, diff } from '@/lib/audit';
-import { saveConfirmationNote, sendConfirmationNoteTest } from '@/lib/confirmation-note';
+import {
+  CONFIRMATION_WORDING_DOC,
+  WORDING_FIELDS,
+  checkConfirmationWording,
+  hasWording,
+  usableWording,
+  type ConfirmationWording,
+} from '@kgc/scripts/src/lib/confirmation-wording';
+import {
+  saveConfirmationNote,
+  saveConfirmationWording,
+  sendConfirmationNoteTest,
+  sendConfirmationWordingTest,
+} from '@/lib/confirmation-note';
 import { recordError } from '@/lib/errors';
 
 /**
@@ -81,5 +94,64 @@ export async function noteFormAction(_prev: NoteFormState, formData: FormData): 
     message: after.enabled
       ? 'Saved. Ticket confirmations sent from now on include it.'
       : 'Saved. It is off, so ticket confirmations go out without it.',
+  };
+}
+
+/**
+ * The wording of the ticket confirmation (T515): subject, heading, intro and
+ * sign-off. Same permissions, form shape and audit as the note above. A blank
+ * field means the built-in text.
+ */
+const WORDING_TARGET = {
+  targetPath: `${COLLECTIONS.settings}/${CONFIRMATION_WORDING_DOC}`,
+  targetId: CONFIRMATION_WORDING_DOC,
+  subject: 'Ticket confirmation wording',
+};
+
+function readWording(formData: FormData): ConfirmationWording {
+  return {
+    subject: String(formData.get('subject') ?? ''),
+    heading: String(formData.get('heading') ?? ''),
+    intro: String(formData.get('intro') ?? ''),
+    signOff: String(formData.get('signOff') ?? ''),
+  };
+}
+
+export async function wordingFormAction(_prev: NoteFormState, formData: FormData): Promise<NoteFormState> {
+  const actor = await requireOrganizer();
+  const input = readWording(formData);
+  const problems = checkConfirmationWording(input);
+
+  if (formData.get('intent') === 'test') {
+    if (problems.length) return { error: 'Nothing was sent. Fix these first:', problems };
+    if (!actor.includes('@')) return { error: 'Your sign-in has no email address, so there is nowhere to send a test.' };
+    const outcome = await sendConfirmationWordingTest(actor, input);
+    await appendAudit({ actor, action: 'confirmationWording.test', ...WORDING_TARGET, before: {}, after: { to: actor, outcome } });
+    if (outcome === 'sent') return { ok: true, message: `Test sent to ${actor}. The subject starts with [Test]. Nothing was saved.` };
+    if (outcome === 'skipped') return { error: 'Email is not switched on for the dashboard, so the test was not sent. It is in the Email Log.' };
+    return { error: 'The test was not sent. The Email Log says why.' };
+  }
+
+  if (problems.length) return { error: 'Nothing was saved. Fix these first:', problems };
+
+  let result: Awaited<ReturnType<typeof saveConfirmationWording>>;
+  try {
+    result = await saveConfirmationWording(input, actor);
+  } catch (err) {
+    recordError('confirmation-wording.save', err);
+    return { error: 'Could not save. Try again in a minute.' };
+  }
+  const { before, after } = result;
+  const pick = (w: ConfirmationWording) => Object.fromEntries(WORDING_FIELDS.map((f) => [f, w[f]]));
+  const d = diff(pick(before), pick(after));
+  if (d.changed.length) {
+    await appendAudit({ actor, action: 'confirmationWording.settings', ...WORDING_TARGET, before: d.before, after: d.after });
+  }
+  revalidatePath(PATH);
+  return {
+    ok: true,
+    message: hasWording(usableWording(after))
+      ? 'Saved. Ticket confirmations sent from now on use this wording.'
+      : 'Saved. Every field is blank, so ticket confirmations use the built-in wording.',
   };
 }

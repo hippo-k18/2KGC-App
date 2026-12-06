@@ -530,7 +530,10 @@ export interface AuditEntry {
     | 'checkoutReminder.test'
     /** The organizer's message and button on the ticket confirmation (T474), and its Send me a test. */
     | 'confirmationNote.settings'
-    | 'confirmationNote.test';
+    | 'confirmationNote.test'
+    /** The organizer's wording on the ticket confirmation (T515), and its Send me a test. */
+    | 'confirmationWording.settings'
+    | 'confirmationWording.test';
   /**
    * Which screen made the change, where more than one can. Only the blog
    * access list sets it today: `dashboard` for Admin Settings, `blog` for the
