@@ -51,6 +51,7 @@ const ICON_END_SCALE = 0.62;
 const ICON_RISE = 56;
 const SPRING = { damping: 16, stiffness: 140, mass: 1 } as const;
 const SHEET_SPRING = { damping: 30, stiffness: 260, mass: 1 } as const;
+const closeKeyboard = () => Keyboard.dismiss();
 
 /**
  * The first-run welcome (T498), drawn over the app rather than routed to, so
@@ -173,7 +174,8 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
     .activeOffsetY(12)
     .failOffsetX([-24, 24])
     .onStart(() => {
-      scheduleOnRN(Keyboard.dismiss);
+      // A plain function: a worklet cannot capture the Keyboard module itself.
+      scheduleOnRN(closeKeyboard);
     })
     .onUpdate((e) => {
       drag.value = Math.max(0, e.translationY);
