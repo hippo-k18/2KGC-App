@@ -42,6 +42,7 @@ import { AppContentProvider } from '@/lib/data/app-content';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
 import { initAppearance } from '@/lib/appearance';
 import { perfMark, perfReset } from '@/lib/perf/marks';
+import { lockPortrait } from '@/lib/video/rotation';
 // Defines the Live Activity's background refresh task at startup (T528).
 import '@/lib/live-activity/background';
 
@@ -49,6 +50,9 @@ SplashScreen.preventAutoHideAsync();
 perfMark('js-start');
 // Light unless this phone chose otherwise on Me (T480).
 initAppearance();
+// Portrait everywhere; a video player unlocks rotation while it is on screen
+// (T540). app.json allows landscape only so that a player can use it.
+lockPortrait();
 
 /** Navigation themes, so native headers and tab bars use the brand palette. */
 const navThemes = {

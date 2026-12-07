@@ -16,7 +16,9 @@ import { groupWatchable, playableUrl, recordingPanel, streamPanel } from '../../
 import { buildDemoPlan } from './plan';
 import {
   DEMO_WATCH_LINKS,
+  STREAM_LINK_BY_SESSION,
   planWatchClock,
+  sessionZoomPath,
   staleWatchPaths,
   watchFlagsAt,
   watchPath,
@@ -39,7 +41,7 @@ const SOCIAL = ['dx-s-201', 'dx-s-208', 'dx-s-214'];
 /** The keys `saveStreamAction` writes (watch-actions.ts), `videoId` only when parsed. */
 const STREAM_KEYS = ['allowedTicketTypes', 'embedUrl', 'embeddable', 'eventId', 'provider', 'sessionId', 'source', 'state', 'updatedAt', 'watchUrl'];
 const RECORDING_KEYS = ['allowedTicketTypes', 'embedUrl', 'embeddable', 'eventId', 'provider', 'sessionId', 'source', 'title', 'updatedAt', 'watchUrl'];
-const WATCH_FLAGS = ['streamState', 'hasRecording', 'watchRestricted', 'streamTicketTypes', 'recordingTicketTypes', 'recordingUntil'];
+const WATCH_FLAGS = ['streamState', 'streamProvider', 'hasRecording', 'watchRestricted', 'streamTicketTypes', 'recordingTicketTypes', 'recordingUntil'];
 
 /** What alive.ts caches after reading today's sessions from a seeded plan. */
 function clockFrom(p: Plan): Record<string, WatchClockEntry> {
@@ -79,6 +81,16 @@ describe('demo watch links after an anchored reset', () => {
     expect(watchDocs(plan)).toHaveLength(TALKS.length * 2);
   });
 
+  it('puts the Zoom join in the server-only sessionZoom, never in a client document (T540)', () => {
+    const zoomJoins = plan.writes.filter((w) => w.path.startsWith(`${COLLECTIONS.sessionZoom}/`));
+    expect(zoomJoins.map((w) => w.path)).toEqual([sessionZoomPath('dx-s-204')]);
+    expect(zoomJoins[0].data).toMatchObject({ eventId: EVENT_ID, sessionId: 'dx-s-204', meetingNumber: null, joinUrl: 'https://zoom.us/test' });
+    expect(JSON.stringify(get(plan, watchPath('dx-s-204', WATCH_STREAM_DOC)))).not.toMatch(/pwd=|passcode/i);
+    for (const id of TALKS) {
+      expect(session(plan, id).streamProvider).toBe(get(plan, watchPath(id, WATCH_STREAM_DOC)).provider);
+    }
+  });
+
   it('stamps the state at seed time: the 10:00 block live, the keynote ended, the rest scheduled', () => {
     expect(plan.watch.live).toEqual(['dx-s-203', 'dx-s-204', 'dx-s-205']);
     expect(plan.watch.ended).toEqual(['dx-s-202']);
@@ -96,11 +108,11 @@ describe('demo watch links after an anchored reset', () => {
   it('uses YouTube, Vimeo and the Zoom handoff, through the dashboard parser', () => {
     const provider = (id: string, doc: string) => get(plan, watchPath(id, doc)).provider;
     expect(provider('dx-s-205', WATCH_STREAM_DOC)).toBe('youtube');
-    expect(provider('dx-s-204', WATCH_STREAM_DOC)).toBe('vimeo');
-    expect(provider('dx-s-203', WATCH_STREAM_DOC)).toBe('zoom');
-    expect(provider('dx-s-202', WATCH_RECORDING_DOC)).toBe('youtube');
+    expect(provider('dx-s-203', WATCH_STREAM_DOC)).toBe('youtube');
+    expect(provider('dx-s-204', WATCH_STREAM_DOC)).toBe('zoom');
+    expect(provider('dx-s-202', WATCH_RECORDING_DOC)).toBe('vimeo');
     // Zoom is only ever a stream.
-    expect(provider('dx-s-203', WATCH_RECORDING_DOC)).toBe('vimeo');
+    expect(provider('dx-s-204', WATCH_RECORDING_DOC)).toBe('vimeo');
     const used = new Set(watchDocs(plan).map((w) => (w.data as any).provider));
     expect(used).toEqual(new Set(['youtube', 'vimeo', 'zoom']));
     for (const id of TALKS) expect(provider(id, WATCH_RECORDING_DOC)).not.toBe('zoom');
@@ -110,7 +122,8 @@ describe('demo watch links after an anchored reset', () => {
       const parsed = parseStreamSource(d.provider, d.source);
       expect(parsed.ok).toBe(true);
       if (!parsed.ok) continue;
-      expect(d.source).toBe(DEMO_WATCH_LINKS[d.provider as keyof typeof DEMO_WATCH_LINKS]);
+      const override = w.path.endsWith(`/${WATCH_STREAM_DOC}`) ? STREAM_LINK_BY_SESSION[d.sessionId] : undefined;
+      expect(d.source).toBe(override ?? DEMO_WATCH_LINKS[d.provider as keyof typeof DEMO_WATCH_LINKS]);
       expect(d.watchUrl).toBe(parsed.value.watchUrl);
       expect(d.embedUrl).toBe(parsed.value.embedUrl);
       expect(d.embeddable).toBe(parsed.value.embeddable);
@@ -159,8 +172,8 @@ describe('demo watch links after an anchored reset', () => {
       })!;
     };
     expect(panel('dx-s-205').embedUrl).toBe('https://www.youtube.com/embed/M7lc1UVf-VE');
-    expect(panel('dx-s-204').embedUrl).toBe('https://player.vimeo.com/video/76979871');
-    const zoom = panel('dx-s-203');
+    expect(panel('dx-s-203').embedUrl).toBe('https://www.youtube.com/embed/W2R83qKWSfo');
+    const zoom = panel('dx-s-204');
     expect(zoom.embedUrl).toBeNull();
     expect(zoom.openUrl).toBe('https://zoom.us/test');
     expect(zoom.openLabel).toBe('Join in Zoom');
@@ -171,13 +184,13 @@ describe('demo watch links after an anchored reset', () => {
     const d = get(plan, watchPath('dx-s-202', WATCH_RECORDING_DOC));
     const rec = recordingPanel({
       outcome: 'ready',
-      recording: { ...d, providerLabel: 'YouTube' } as never,
+      recording: { ...d, providerLabel: 'Vimeo' } as never,
       exists: session(plan, 'dx-s-202').hasRecording === true,
       allowed: [],
       myTicketType: 'Demo pass',
       nowMs: NOW.getTime(),
     })!;
-    expect(rec.embedUrl).toBe('https://www.youtube.com/embed/M7lc1UVf-VE');
+    expect(rec.embedUrl).toBe('https://player.vimeo.com/video/76979871');
     expect(rec.barred).toBe(false);
 
     const lists = groupWatchable(TALKS.map((id) => {
@@ -241,10 +254,13 @@ describe('a nightly --no-anchor reset', () => {
 describe('stale watch documents', () => {
   it('lists every watch document a run did not write, for the seed to delete', () => {
     expect(staleWatchPaths(['dx-s-202', 'dx-s-201', 'dx-s-108'], plan.writes)).toEqual([
+      sessionZoomPath('dx-s-202'),
       watchPath('dx-s-201', WATCH_STREAM_DOC),
       watchPath('dx-s-201', WATCH_RECORDING_DOC),
+      sessionZoomPath('dx-s-201'),
       watchPath('dx-s-108', WATCH_STREAM_DOC),
       watchPath('dx-s-108', WATCH_RECORDING_DOC),
+      sessionZoomPath('dx-s-108'),
     ]);
   });
 });

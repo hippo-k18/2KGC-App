@@ -5,6 +5,7 @@ import {
   WATCH_RECORDING_DOC,
   WATCH_STREAM_DOC,
   parseStreamSource,
+  parseZoomJoin,
   type StreamProvider,
   type StreamState,
 } from '@kgc/shared';
@@ -43,6 +44,12 @@ import type { DemoWrite } from './rekey.js';
  * a recording of itself. The document is there all along; the flag is what
  * the app reads first.
  *
+ * The Zoom stream follows T540's server-only passcode model: the client
+ * stream document holds only the clean link, and the join (meeting number,
+ * kind, passcode, full link) goes to `sessionZoom/{id}`, which no client can
+ * read. The session also carries `streamProvider`, as `stampSession()` now
+ * writes it, so Watch can offer "Join in app" without the gated document.
+ *
  * `allowedTicketTypes` is `[]` (every ticket, which is what the demo pass
  * holds) and the recording has no `availableFrom` / `availableUntil`, so
  * `firestore.rules`' window check passes and nothing is closed. The session
@@ -74,20 +81,32 @@ export const DEMO_WATCH_LINKS: Readonly<Record<StreamProvider, string>> = {
 };
 
 /**
+ * Per-session links that replace the provider default. The 10:00 legal-graphs
+ * talk streams KGC's own YouTube channel video (T540).
+ */
+export const STREAM_LINK_BY_SESSION: Readonly<Record<string, string>> = {
+  'dx-s-203': 'https://www.youtube.com/watch?v=W2R83qKWSfo',
+};
+
+/**
  * Who streams on which provider. The 10:00 block is the one an anchored reset
- * puts on now: the two-hour workshop plays in the app (YouTube), the talk in
- * the Sixth Avenue room plays in the app on Vimeo, and the Bryant room talk is
- * the Zoom handoff. Any other session alternates YouTube and Vimeo.
+ * puts on now: the legal-graphs talk and the two-hour workshop play in the app
+ * (YouTube), and the drug-discovery talk is the Zoom session ("Join in app",
+ * which falls back to opening Zoom's test page, T540). Any other session
+ * alternates YouTube and Vimeo.
  */
 export const STREAM_PROVIDER_BY_SESSION: Readonly<Record<string, StreamProvider>> = {
-  'dx-s-203': 'zoom',
-  'dx-s-204': 'vimeo',
+  'dx-s-203': 'youtube',
+  'dx-s-204': 'zoom',
   'dx-s-205': 'youtube',
 };
 
-/** Recordings are never Zoom: the test page is not a recording. */
+/**
+ * Recordings are never Zoom: the test page is not a recording. The finished
+ * keynote has the Vimeo recording (T540).
+ */
 export const RECORDING_PROVIDER_BY_SESSION: Readonly<Record<string, StreamProvider>> = {
-  'dx-s-202': 'youtube',
+  'dx-s-202': 'vimeo',
   'dx-s-203': 'vimeo',
   'dx-s-204': 'vimeo',
   'dx-s-205': 'youtube',
@@ -135,9 +154,12 @@ export function sessionWatchFields(f: WatchFlags): { streamState: StreamState; h
   return f.hasRecording ? { streamState: f.streamState, hasRecording: true } : { streamState: f.streamState };
 }
 
+/** The session-document watch fields: the clock's flags plus `streamProvider` (T540). */
+export type SessionWatchFields = { streamState: StreamState; hasRecording?: true; streamProvider: StreamProvider };
+
 export interface DemoWatchPlan {
   /** Session id → the flags to put on the session document. */
-  sessionFlags: Map<string, { streamState: StreamState; hasRecording?: true }>;
+  sessionFlags: Map<string, SessionWatchFields>;
   /** The watch documents, ready for the seed's batch writer. */
   writes: DemoWrite[];
   /** Every session given links, in start order. */
@@ -151,16 +173,19 @@ export interface DemoWatchPlan {
 export const watchPath = (sessionId: string, doc: string) =>
   `${COLLECTIONS.sessions}/${sessionId}/${SUBCOLLECTIONS.watch}/${doc}`;
 
-function parsed(provider: StreamProvider) {
-  const source = DEMO_WATCH_LINKS[provider];
+/** The server-only Zoom join of a session (T540). */
+export const sessionZoomPath = (sessionId: string) => `${COLLECTIONS.sessionZoom}/${sessionId}`;
+
+function parsed(provider: StreamProvider, override?: string) {
+  const source = override ?? DEMO_WATCH_LINKS[provider];
   const r = parseStreamSource(provider, source);
   if (!r.ok) throw new Error(`Demo ${provider} link does not parse: ${r.error}`);
   return { source, ...r.value };
 }
 
 /** The common fields, as `saveStreamAction` / `saveRecordingAction` write them. */
-function linkFields(sessionId: string, provider: StreamProvider, now: Date) {
-  const p = parsed(provider);
+function linkFields(sessionId: string, provider: StreamProvider, now: Date, override?: string) {
+  const p = parsed(provider, override);
   return {
     eventId: EVENT_ID,
     sessionId,
@@ -187,17 +212,34 @@ export function buildDemoWatch(sessions: readonly WatchCandidateSession[], now: 
     let recordingProvider = RECORDING_PROVIDER_BY_SESSION[s.id] ?? fallback;
     if (recordingProvider === 'zoom') recordingProvider = 'vimeo';
 
+    const streamLink = STREAM_LINK_BY_SESSION[s.id];
     plan.writes.push({
       path: watchPath(s.id, WATCH_STREAM_DOC),
-      data: { ...linkFields(s.id, streamProvider, now), state: flags.streamState },
+      data: { ...linkFields(s.id, streamProvider, now, streamLink), state: flags.streamState },
     });
+    if (streamProvider === 'zoom') {
+      const join = parseZoomJoin({ link: streamLink ?? DEMO_WATCH_LINKS.zoom });
+      if (!join.ok) throw new Error(`Demo Zoom for ${s.id}: ${join.error}`);
+      plan.writes.push({
+        path: sessionZoomPath(s.id),
+        data: {
+          eventId: EVENT_ID,
+          sessionId: s.id,
+          meetingNumber: join.value.meetingNumber,
+          kind: join.value.kind,
+          passcode: join.value.passcode,
+          joinUrl: join.value.joinUrl,
+          updatedAt: now,
+        },
+      });
+    }
     plan.writes.push({
       path: watchPath(s.id, WATCH_RECORDING_DOC),
       // Title defaults to the session's, as the dashboard does when left
       // blank. No duration, no window: both are optional and absent.
       data: { ...linkFields(s.id, recordingProvider, now), title: s.title },
     });
-    plan.sessionFlags.set(s.id, sessionWatchFields(flags));
+    plan.sessionFlags.set(s.id, { ...sessionWatchFields(flags), streamProvider });
     plan.sessions.push(s.id);
     plan[flags.streamState === 'live' ? 'live' : flags.streamState === 'scheduled' ? 'scheduled' : 'ended'].push(s.id);
   });
@@ -239,13 +281,14 @@ export function planWatchClock(entries: Readonly<Record<string, WatchClockEntry>
 }
 
 /**
- * The watch documents of the given sessions that this plan does NOT write.
- * The seed deletes them, so a soft reset at another time of day leaves no
- * orphan link behind a session whose flags it just cleared.
+ * The watch documents of the given sessions that this plan does NOT write,
+ * and their server-only Zoom joins (T540). The seed deletes them, so a soft
+ * reset at another time of day leaves no orphan link behind a session whose
+ * flags it just cleared.
  */
 export function staleWatchPaths(sessionIds: readonly string[], writes: readonly DemoWrite[]): string[] {
   const written = new Set(writes.map((w) => w.path));
   return sessionIds
-    .flatMap((id) => [watchPath(id, WATCH_STREAM_DOC), watchPath(id, WATCH_RECORDING_DOC)])
+    .flatMap((id) => [watchPath(id, WATCH_STREAM_DOC), watchPath(id, WATCH_RECORDING_DOC), sessionZoomPath(id)])
     .filter((p) => !written.has(p));
 }

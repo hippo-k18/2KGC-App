@@ -60,6 +60,8 @@ export interface StreamFacts {
   embedUrl: string;
   watchUrl: string;
   providerLabel: string;
+  /** True for a Zoom stream, which gets "Join in app" rather than a link (T540). */
+  zoom?: boolean;
 }
 
 /** The recording document, reduced the same way. */
@@ -90,6 +92,12 @@ export interface WatchPanel {
   live: boolean;
   /** This reader is being refused, so the block is drawn quietly. */
   barred: boolean;
+  /**
+   * A live Zoom stream (T540): the screen draws "Join in app", which asks www
+   * for the signature and the passcode, instead of a plain link out. `openUrl`
+   * stays as that button's fallback when www cannot be reached.
+   */
+  zoom?: boolean;
 }
 
 /**
@@ -295,6 +303,7 @@ export function streamPanel(input: {
       openLabel: openUrl ? `Join in ${where}` : '',
       live: true,
       barred: false,
+      ...(stream.zoom && openUrl ? { zoom: true } : {}),
     };
   }
 

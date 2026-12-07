@@ -81,10 +81,15 @@ describe("parseStreamSource, Zoom", () => {
     expect(ok("zoom", "https://kgc.zoom.us/j/8412345678?pwd=abcdef").embeddable).toBe(false);
   });
 
-  it("keeps the passcode, because stripping it asks every attendee for one nobody gave them", () => {
-    expect(ok("zoom", "https://kgc.zoom.us/j/8412345678?pwd=abcdef").watchUrl).toContain(
-      "pwd=abcdef",
-    );
+  it("drops a live stream's passcode, because the stream document is read by every entitled phone (T540)", () => {
+    const v = ok("zoom", "https://kgc.zoom.us/j/8412345678?pwd=abcdef");
+    expect(v.watchUrl).toBe("https://kgc.zoom.us/j/8412345678");
+    expect(v.embedUrl).not.toContain("pwd");
+  });
+
+  it("keeps a recording's passcode, because the share link is the only way in", () => {
+    const r = parseStreamSource("zoom", "https://kgc.zoom.us/rec/share/abc?pwd=xyz", { keepZoomPasscode: true });
+    expect(r.ok && r.value.watchUrl).toContain("pwd=xyz");
   });
 
   it("refuses a host that merely ends in the same letters", () => {

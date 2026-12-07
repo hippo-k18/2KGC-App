@@ -184,7 +184,10 @@ export default async function StreamingSetupPage({
           have it and the session starts showing as streaming.
         </p>
         <p className="body-2">
-          Zoom links open outside the app. YouTube and Vimeo play inside it.
+          YouTube and Vimeo play inside the app, with Q&amp;A and polls under the video. Zoom
+          sessions get a Join in app button once the Zoom Meeting SDK keys are set on the
+          website; until then the button opens Zoom. A Zoom passcode is never shown to
+          attendees: the app passes it to Zoom for them.
         </p>
       </Panel>
     </>

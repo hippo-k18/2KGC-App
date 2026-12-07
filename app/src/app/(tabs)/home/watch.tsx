@@ -13,6 +13,7 @@ import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
+import { ZoomJoinButton } from '@/components/zoom-join-button';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSponsors } from '@/lib/data/directory';
@@ -182,6 +183,14 @@ function WatchSection({
               // whether their ticket covers it, and when it closes.
               meta={[row.tag, row.note].filter(Boolean).join(', ')}
               sponsor={sessionSponsor(row.item.session, sponsorsById)}
+              // A live Zoom session joins from here as well as from its page
+              // (T540). The flag on the session says Zoom; the passcode is
+              // fetched from www only when the button is pressed.
+              zoomSessionId={
+                row.item.session.streamState === 'live' && row.item.session.streamProvider === 'zoom'
+                  ? row.item.session.id
+                  : null
+              }
               first={i === 0}
               last={i === arr.length - 1}
               onPress={() => onOpen(row.item.session.id)}
@@ -203,6 +212,7 @@ function WatchRow({
   subtitle,
   meta,
   sponsor,
+  zoomSessionId,
   first,
   last,
   onPress,
@@ -211,6 +221,7 @@ function WatchRow({
   subtitle: string;
   meta: string;
   sponsor: WithId<SponsorDoc> | null;
+  zoomSessionId: string | null;
   first: boolean;
   last: boolean;
   onPress: () => void;
@@ -252,6 +263,11 @@ function WatchRow({
       {sponsor ? (
         <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
           <SponsoredChip sponsor={sponsor} />
+        </View>
+      ) : null}
+      {zoomSessionId ? (
+        <View style={{ paddingHorizontal: 14, paddingBottom: 12 }}>
+          <ZoomJoinButton sessionId={zoomSessionId} variant="secondary" />
         </View>
       ) : null}
       {!last ? (

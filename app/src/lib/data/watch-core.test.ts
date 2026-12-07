@@ -162,6 +162,24 @@ describe('streamPanel', () => {
     expect(panel?.openUrl).toBe('https://kgc.zoom.us/j/123?pwd=abc');
     expect(panel?.openLabel).toBe('Join in Zoom');
     expect(panel?.message).toContain('running in Zoom');
+    // Not marked as a Zoom stream, so no "Join in app": the plain link.
+    expect(panel?.zoom).toBeUndefined();
+  });
+
+  it('marks a live Zoom stream for "Join in app", keeping the link as its fallback (T540)', () => {
+    const panel = stream({
+      stream: {
+        ...STREAM,
+        embeddable: false,
+        embedUrl: 'https://kgc.zoom.us/j/85012345678',
+        watchUrl: 'https://kgc.zoom.us/j/85012345678',
+        providerLabel: 'Zoom',
+        zoom: true,
+      },
+    });
+    expect(panel?.zoom).toBe(true);
+    expect(panel?.embedUrl).toBeNull();
+    expect(panel?.openUrl).toBe('https://kgc.zoom.us/j/85012345678');
   });
 
   it('says when a scheduled stream starts, and does not open a player early', () => {

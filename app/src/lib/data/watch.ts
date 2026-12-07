@@ -80,6 +80,7 @@ function toStreamFacts(d: SessionStreamDoc): StreamFacts {
     embedUrl: d.embedUrl ?? '',
     watchUrl: d.watchUrl ?? '',
     providerLabel: providerLabel(d.provider),
+    zoom: d.provider === 'zoom',
   };
 }
 

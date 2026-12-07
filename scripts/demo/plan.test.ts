@@ -134,4 +134,22 @@ describe('the demo seed plan', () => {
     const again = buildDemoPlan({ now: NOW, photoOrigin: ORIGIN });
     expect(JSON.stringify(again.writes)).toBe(JSON.stringify(plan.writes));
   });
+
+  it('streams YouTube, Zoom and a Vimeo recording, with no passcode in a client document (T540, merged with T539\'s clock)', () => {
+    const yt = get('sessions/dx-s-203/watch/stream');
+    expect(yt).toMatchObject({ provider: 'youtube', embeddable: true, allowedTicketTypes: [] });
+    expect(yt.state).toBe(get('sessions/dx-s-203').streamState);
+    expect(get('sessions/dx-s-203')).toMatchObject({ streamProvider: 'youtube', qaEnabled: true });
+    const zoom = get('sessions/dx-s-204/watch/stream');
+    expect(zoom).toMatchObject({ provider: 'zoom', embeddable: false });
+    expect(JSON.stringify(zoom)).not.toMatch(/pwd=/i);
+    expect(get('sessionZoom/dx-s-204')).toMatchObject({ meetingNumber: null });
+    expect(get('sessions/dx-s-204').streamProvider).toBe('zoom');
+    expect(get('sessions/dx-s-202/watch/recording')).toMatchObject({ provider: 'vimeo', embedUrl: 'https://player.vimeo.com/video/76979871' });
+    // 15:20 unanchored: the keynote is over, so its recording is listed.
+    expect(get('sessions/dx-s-202').hasRecording).toBe(true);
+    // The social slots carry no stream flags at all.
+    expect(get('sessions/dx-s-201').streamState).toBeUndefined();
+    expect(get('sessions/dx-s-201').streamProvider).toBeUndefined();
+  });
 });

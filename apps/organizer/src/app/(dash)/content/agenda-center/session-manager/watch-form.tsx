@@ -87,6 +87,8 @@ interface Typed {
   provider?: string;
   state?: string;
   source?: string;
+  zoomMeetingId?: string;
+  zoomPasscode?: string;
   title?: string;
   duration?: string;
   availableFromLocal?: string;
@@ -105,6 +107,8 @@ function readTyped(data: FormData): Typed {
     provider: one("provider"),
     state: one("state"),
     source: one("source"),
+    zoomMeetingId: one("zoomMeetingId"),
+    zoomPasscode: one("zoomPasscode"),
     title: one("title"),
     duration: one("duration"),
     availableFromLocal: one("availableFromLocal"),
@@ -191,7 +195,7 @@ export function StreamForm({
             defaultValue={typed?.provider ?? existing?.provider ?? "youtube"}
             width="sm"
             options={PROVIDER_OPTIONS}
-            hint="Zoom opens outside the app. The others play inside it."
+            hint="YouTube and Vimeo play inside the app. Zoom joins inside the app once the Zoom keys are set, and opens Zoom until then."
           />
           <Select
             key={`state-${version}`}
@@ -212,13 +216,43 @@ export function StreamForm({
           key={`source-${version}`}
           name="source"
           label="Link"
-          required
           defaultValue={typed?.source ?? existing?.source ?? ""}
           error={errors.source}
           placeholder="https://…"
           width="xl"
-          hint="Paste the link to the video or the meeting. It is checked before it is saved."
+          hint="Paste the link to the video or the meeting. It is checked before it is saved. For Zoom you can type the ID below instead."
         />
+
+        {/*
+          Zoom only (T540). The passcode is stored where no attendee's phone
+          can read it, and handed to each entitled attendee as they join. The
+          `pwd` in a pasted link is Zoom's encoded passcode and only works in
+          a link, so the passcode people type is asked for separately: without
+          it the app asks the attendee for it.
+        */}
+        <FormGrid>
+          <Field
+            key={`zoom-id-${version}`}
+            name="zoomMeetingId"
+            label="Zoom meeting or webinar ID"
+            defaultValue={typed?.zoomMeetingId ?? existing?.zoom?.meetingNumber ?? ""}
+            error={errors.zoomMeetingId}
+            placeholder="850 1234 5678"
+            width="sm"
+            inputMode="numeric"
+            hint="Zoom only. Read from the link when there is one."
+          />
+          <Field
+            key={`zoom-pass-${version}`}
+            name="zoomPasscode"
+            label="Zoom passcode"
+            defaultValue={typed?.zoomPasscode ?? existing?.zoom?.passcode ?? ""}
+            error={errors.zoomPasscode}
+            width="sm"
+            autoComplete="off"
+            hint="Zoom only. Attendees never see it: the app passes it to Zoom for them."
+          />
+        </FormGrid>
 
         <TicketTypes
           legend="Who can watch"

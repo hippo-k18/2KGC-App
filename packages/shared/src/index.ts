@@ -32,6 +32,7 @@ export * from "./attendee-categories.js";
 export * from "./brand-theme.js";
 export * from "./session-seats.js";
 export * from "./stream-core.js";
+export * from "./zoom-core.js";
 export * from "./watch-view-core.js";
 export * from "./watch-promise-core.js";
 export * from "./csv-core.js";

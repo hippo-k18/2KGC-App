@@ -786,6 +786,13 @@ export interface SessionDoc extends BaseDoc {
    * would leave a "Live now" pill on the agenda for ever.
    */
   streamState?: "scheduled" | "live" | "ended";
+  /**
+   * Who hosts the stream: `youtube`, `vimeo`, `zoom` or `embed` (T540). Not a
+   * secret, and on the session so Watch can offer "Join in app" for a Zoom
+   * session without reading every gated stream document. Written and cleared
+   * beside `streamState`.
+   */
+  streamProvider?: "youtube" | "vimeo" | "zoom" | "embed";
   /** A recording exists for this session. The link itself is gated. */
   hasRecording?: boolean;
   /**
@@ -875,6 +882,29 @@ export interface SessionStreamDoc {
    * array so that "I removed the restriction" cannot silently keep it.
    */
   allowedTicketTypes: string[];
+  updatedAt: Timestamp;
+}
+
+/**
+ * `sessionZoom/{sessionId}` — what joins a Zoom session, kept from clients
+ * (T540).
+ *
+ * Server-only: no `match` block in `firestore.rules`, so no client can read or
+ * list it, and the dashboard writes it with the Admin SDK beside the stream
+ * document. `POST /api/zoom/signature` reads it for an attendee who passes the
+ * same ticket check as the stream document and returns the passcode with a
+ * Meeting SDK signature. The stream document keeps only a link without `pwd`.
+ */
+export interface SessionZoomDoc {
+  eventId: string;
+  sessionId: string;
+  /** Digits, or null for a link that names no meeting (handoff only). */
+  meetingNumber: string | null;
+  kind: "meeting" | "webinar";
+  /** As attendees type it. '' when the organizer gave none. */
+  passcode: string;
+  /** The join link with its `pwd`, for the "Open in Zoom" fallback. */
+  joinUrl: string;
   updatedAt: Timestamp;
 }
 
