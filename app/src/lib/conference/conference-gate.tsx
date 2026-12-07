@@ -21,6 +21,7 @@ import {
 } from '@/lib/conference/conference-core';
 import { allConferences, setActiveConference } from '@/lib/conference/conference';
 import { firestoreRestOrigin, getFirebaseAuth } from '@/lib/firebase/client';
+import { endActivityOnSignOut } from '@/lib/live-activity/background';
 
 /**
  * The scope everything else runs in (T522), and the entry order of addendum 2:
@@ -138,6 +139,8 @@ export function ConferenceGate({ children }: { children: ReactNode }) {
         if (!u) {
           setChoice(null);
           void AsyncStorage.removeItem(CONFERENCE_CHOICE_KEY).catch(() => {});
+          // The Live Activity shows this account's schedule: it goes too (T529).
+          void endActivityOnSignOut();
         }
       }),
     [],

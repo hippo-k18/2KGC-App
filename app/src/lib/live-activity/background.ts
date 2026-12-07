@@ -125,4 +125,20 @@ export async function scheduleBackgroundRefresh(on: boolean): Promise<void> {
   }
 }
 
+/**
+ * Signed out of the KGC account (T529): take the activity off the Lock Screen
+ * and forget the stored plan, so the next person on the phone never sees the
+ * last person's schedule and the background refresh has nothing to revive.
+ */
+export async function endActivityOnSignOut(): Promise<void> {
+  lastKey = null;
+  await storePlan('', null);
+  try {
+    if (currentActivity()) await endActivity(null, true);
+  } catch {
+    // Nothing to end on this phone.
+  }
+  await scheduleBackgroundRefresh(false);
+}
+
 defineBackgroundTask();
