@@ -30,6 +30,7 @@ import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
 import { FIXTURE_COMMUNITY_PEOPLE } from '@/data/demo/community';
 import { isFixtureId } from '@/data/demo/ids';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
@@ -212,6 +213,8 @@ export default function CommunityScreen() {
     retry: retryAnnouncements,
   } = useAnnouncements();
   const { seenUpTo } = useAnnouncementsSeen(user?.uid);
+  // Both board listeners: the whole board also feeds the Topics counts.
+  const { refreshControl } = usePullToRefresh([board.retry, picked.retry, retryAnnouncements]);
   // Undefined while the stored mark loads: no count rather than a flash of one.
   const newCount =
     seenUpTo === undefined
@@ -285,6 +288,7 @@ export default function CommunityScreen() {
         {...collapse.scrollProps}
         ref={listRef}
         data={visible}
+        refreshControl={refreshControl}
         // The tab bar floats over the screen on iOS 26+, and iOS only insets
         // the first scroll view it finds, which here is not this one.
         contentInsetAdjustmentBehavior="automatic"
@@ -696,6 +700,10 @@ function Composer({
       visible={visible}
       animationType="slide"
       presentationStyle="pageSheet"
+      // A drag down closes it, as on any iOS sheet; RN keeps a page sheet in
+      // place unless asked. Closing is Cancel, which keeps the draft, so
+      // nothing typed is lost. Held while a post is on its way.
+      allowSwipeDismissal={!busy}
       onRequestClose={onClose}>
       {/*
         Without this the keyboard covers the bottom of the body box on iOS.

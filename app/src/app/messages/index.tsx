@@ -16,6 +16,7 @@ import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { AVATAR_SIZE, HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
@@ -112,6 +113,7 @@ export default function MessagesScreen() {
   }, [allThreads, blocked, user, local.state]);
   const { messagingEnabled } = useAppAccess();
   const { people, error: peopleError, retry: retryPeople } = useDirectory();
+  const { refreshControl } = usePullToRefresh([retry, retryPeople]);
   // Session-scoped, not persisted: a preference this small is not worth a
   // storage round trip on launch, and the strip is one line of standing fact
   // rather than a nag.
@@ -161,6 +163,7 @@ export default function MessagesScreen() {
 
       <FlatList
         data={threads ?? []}
+        refreshControl={refreshControl}
         keyExtractor={(t) => t.id}
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={

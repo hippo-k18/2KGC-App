@@ -15,6 +15,7 @@ import { SegmentedControl } from '@/components/segmented-control';
 import { SessionCard } from '@/components/session-card';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useNow } from '@/lib/clock';
 import { placementWhen, useMyGatherings } from '@/lib/data/gatherings';
@@ -129,6 +130,7 @@ export default function MyScheduleScreen() {
   const error = savedError ?? sessionsError;
   const retry = savedError ? retrySaved : retrySessions;
   const subject = savedError ? 'your saved sessions' : 'the agenda';
+  const { refreshControl } = usePullToRefresh([retrySessions, retrySaved]);
 
   const { sections, clashes } = useMemo(() => {
     const mine = (sessions ?? []).filter((s) => saved.has(s.id));
@@ -178,6 +180,7 @@ export default function MyScheduleScreen() {
           // session sat under it.
           contentInsetAdjustmentBehavior="automatic"
           sections={sections}
+          refreshControl={refreshControl}
           keyExtractor={(s) => s.id}
           contentContainerStyle={{
             flexGrow: 1,

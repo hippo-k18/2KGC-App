@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -70,11 +71,26 @@ export function ConferencePicker({
   const scheme = useScheme();
   const colors = Colors[scheme];
   const insets = useSafeAreaInsets();
+  // Scrolls only when the cards do not fit (T539). Build 8 was always a
+  // scroll view, so on a phone where everything fits a swipe moved the page a
+  // little and sprang back, and a swipe that began on a card pressed it
+  // first: "swiping in the choose a conference up and down should be more
+  // responsive". With room to spare it is a still page; on a small phone or
+  // with large text it scrolls with normal momentum and bounce.
+  const [viewH, setViewH] = useState(0);
+  const [contentH, setContentH] = useState(0);
+  const scrolls = viewH > 0 && contentH > viewH + 1;
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <ScrollView
         testID="conference-picker"
+        onLayout={(e) => setViewH(e.nativeEvent.layout.height)}
+        onContentSizeChange={(_w, h) => setContentH(h)}
+        scrollEnabled={scrolls}
+        alwaysBounceVertical={scrolls}
+        showsVerticalScrollIndicator={scrolls}
+        decelerationRate="normal"
         style={{ flex: 1, backgroundColor: colors.background }}
         contentContainerStyle={[
           styles.content,

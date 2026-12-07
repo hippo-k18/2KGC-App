@@ -135,6 +135,9 @@ export function SuggestedCarousel({
       </View>
       <ScrollView keyboardShouldPersistTaps="handled"
         horizontal
+        // iOS scrolls to the top on a status bar tap only when exactly one
+        // scroll view on screen asks for it, and this one sits inside Home's.
+        scrollsToTop={false}
         showsHorizontalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: Layout.cardGutter, gap: Layout.cardGap }}>
         {suggestions.map((s) => (

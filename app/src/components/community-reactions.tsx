@@ -388,7 +388,12 @@ export function WhoReactedSheet({
       <Text variant="title3" accessibilityRole="header" style={{ paddingTop: Spacing.xs }}>
         Reactions
       </Text>
-      <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 6 }}>
+      {/* Not the one a status bar tap scrolls: that is the list of names. */}
+      <ScrollView
+        horizontal
+        scrollsToTop={false}
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={{ gap: 6 }}>
         {used.map((s) => (
           <Chip
             key={s.emoji}

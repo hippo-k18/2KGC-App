@@ -275,7 +275,12 @@ function RootNavigator() {
         */}
         <Stack.Screen name="messages" options={{ headerShown: false }} />
         {/* The venue map, pushed over any tab; draws its own header like Messages. */}
-        <Stack.Screen name="map" options={{ headerShown: false }} />
+        {/*
+          The map pans with one finger, so the full-width back swipe (on by
+          default on iOS 26) would take a rightward pan as Back. The edge
+          swipe still works (T539).
+        */}
+        <Stack.Screen name="map" options={{ headerShown: false, fullScreenGestureEnabled: false }} />
         {/* Full screen rather than a modal — it gates the app. */}
         <Stack.Screen name="login" options={{ headerShown: false }} />
         {/*

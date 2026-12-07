@@ -21,6 +21,7 @@ import { MessagesButton } from '@/components/messages-button';
 import { SegmentedControl } from '@/components/segmented-control';
 import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
@@ -238,6 +239,8 @@ export default function PeopleScreen() {
     { error: sponsorsError, retry: retrySponsors, subject: 'the sponsor list' },
   ];
   const { error: segmentError, retry: retrySegment, subject: segmentSubject } = sources[segment];
+  // Only the segment on screen, for the same reason.
+  const { refreshControl } = usePullToRefresh([retrySegment]);
   const interests = useInterests(people);
 
   const visiblePeople = useMemo(() => {
@@ -407,6 +410,7 @@ export default function PeopleScreen() {
           {...collapse.scrollProps}
           ref={listRef}
           data={rows}
+          refreshControl={refreshControl}
           // The tab bar floats over the screen on iOS 26+, and iOS only insets
           // the first scroll view it finds, which here is not this one.
           contentInsetAdjustmentBehavior="automatic"

@@ -24,6 +24,7 @@ import { groupEdge } from '@/components/list-row';
 import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
 import { TrackFilter } from '@/components/track-filter';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -124,12 +125,13 @@ export default function AgendaScreen() {
   const colors = useTheme();
   const router = useRouter();
   const { sessions, isFixture: sampleAgenda, error, loading, retry } = useSessions();
-  const { tracks, error: tracksError } = useTracks();
+  const { tracks, error: tracksError, retry: retryTracks } = useTracks();
   const days = useDays(sessions);
   const { saved, toggle, error: savedError, retry: retrySaved } = useSavedSessions();
   const { posts: meetups } = useCommunityPosts('meetup');
   // One sponsors listener for the whole list; each row looks its sponsor up.
   const { byId: sponsorsById } = useSponsors();
+  const { refreshControl } = usePullToRefresh([retry, retryTracks, retrySaved]);
 
   const [day, setDay] = useState<string | null>(null);
   const [pickedTrackIds, setTrackIds] = useState<string[]>([]);
@@ -256,6 +258,7 @@ export default function AgendaScreen() {
         sections={sections}
         keyExtractor={(s) => s.id}
         stickySectionHeadersEnabled
+        refreshControl={refreshControl}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={

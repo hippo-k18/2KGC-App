@@ -1,5 +1,5 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
-import { Image, Pressable, RefreshControl, useWindowDimensions, View } from 'react-native';
+import { useMemo, useState, type ReactNode } from 'react';
+import { Image, Pressable, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
 
@@ -30,6 +30,7 @@ import { ProfileButton, TabHeader } from '@/components/tab-header';
 import { useVenueMapAvailable } from '@/lib/data/app-content';
 import { VenueMapCard } from '@/components/venue/home-map-card';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
@@ -75,8 +76,6 @@ const MY_DAY_ITEMS = 4;
 const STRIP_SESSIONS = 4;
 /** People in the Home carousel. */
 const CAROUSEL_PEOPLE = 10;
-/** How long the refresh spinner stays: long enough to read as an answer. */
-const REFRESH_MS = 700;
 
 /**
  * The event blurb.
@@ -162,22 +161,14 @@ export default function HomeScreen() {
   const openSession = (id: string) =>
     router.push({ pathname: '/agenda/[id]', params: { id } });
 
-  // Pull to refresh re-opens every listener on the screen. They answer on
-  // their own time, so the spinner is held briefly and then an "Updated" note
-  // fades in, rather than spinning until a snapshot that may already be here.
-  const [refreshing, setRefreshing] = useState(false);
-  const [refreshedAt, setRefreshedAt] = useState(0);
-  const onRefresh = useCallback(() => {
-    setRefreshing(true);
-    retrySessions();
-    retryAnnouncements();
-    retrySaved();
-    retryPeople();
-    setTimeout(() => {
-      setRefreshing(false);
-      setRefreshedAt(Date.now());
-    }, REFRESH_MS);
-  }, [retrySessions, retryAnnouncements, retrySaved, retryPeople]);
+  // Pull to refresh re-opens every listener on the screen, and an "Updated"
+  // note fades in once it settles (`usePullToRefresh`).
+  const { refreshControl, refreshedAt } = usePullToRefresh([
+    retrySessions,
+    retryAnnouncements,
+    retrySaved,
+    retryPeople,
+  ]);
 
   // "My day": today's saved sessions, or the next day you saved something on.
   const myDay = useMemo(() => {
@@ -247,15 +238,7 @@ export default function HomeScreen() {
         {...collapse.scrollProps}
         contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ paddingTop: 10, paddingBottom: Spacing.xxl }}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={onRefresh}
-            tintColor={colors.tint}
-            colors={[colors.accent]}
-            progressBackgroundColor={colors.surface}
-          />
-        }>
+        refreshControl={refreshControl}>
         {failure ? <DataErrorBanner {...failure} /> : null}
         <RefreshedNote stamp={refreshedAt} />
 

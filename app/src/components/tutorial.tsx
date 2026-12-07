@@ -75,6 +75,7 @@ export function Tutorial({ onDone }: { onDone: () => void }) {
         data={TUTORIAL_CARDS as Card[]}
         keyExtractor={(c) => c.title}
         horizontal
+        scrollsToTop={false}
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         onViewableItemsChanged={onViewable}

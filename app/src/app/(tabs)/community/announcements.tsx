@@ -8,6 +8,7 @@ import { groupEdge } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Spacing } from '@/constants/theme';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAnnouncements } from '@/lib/data/announcements';
@@ -33,6 +34,7 @@ import { relative } from './index';
 export default function AnnouncementsScreen() {
   const colors = useTheme();
   const { announcements, error, retry } = useAnnouncements();
+  const { refreshControl } = usePullToRefresh([retry]);
   const { user } = useAuth();
   const { seenUpTo, markSeen } = useAnnouncementsSeen(user?.uid);
 
@@ -49,6 +51,7 @@ export default function AnnouncementsScreen() {
       <FlatList
         style={{ flex: 1, backgroundColor: colors.background }}
         data={announcements}
+        refreshControl={refreshControl}
         keyExtractor={(a) => a.id}
         contentContainerStyle={{
           flexGrow: 1,
