@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,6 +7,7 @@ import { parseLinkedIn, parseX } from '@kgc/shared';
 import { Button } from '@/components/button';
 import { Text } from '@/components/text';
 import { Brand, Colors } from '@/constants/theme';
+import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useScheme } from '@/hooks/use-theme';
 import { allConferences } from '@/lib/conference/conference';
 import type { ConferenceId } from '@/lib/conference/conference-core';
@@ -125,6 +126,11 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
     ]);
   }
 
+  // The keyboard (T539): as on the first-run sheet. Next moves down the
+  // single-line fields; About is multi-line, so its return key is a newline.
+  const kb = useKeyboardScroll();
+  const refs = useRef<Record<string, TextInput | null>>({});
+  const ORDER = ['Name', 'Title', 'Company', 'LinkedIn', 'X'];
   const field = (
     label: string,
     value: string,
@@ -136,8 +142,21 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
         {label}
       </Text>
       <TextInput
+        ref={(r) => {
+          refs.current[label] = r;
+        }}
         value={value}
         onChangeText={set}
+        onFocus={kb.reveal({ get current() { return refs.current[label] ?? null; } })}
+        {...(ORDER.includes(label)
+          ? ORDER.indexOf(label) < ORDER.length - 1
+            ? {
+                returnKeyType: 'next' as const,
+                submitBehavior: 'submit' as const,
+                onSubmitEditing: () => refs.current[ORDER[ORDER.indexOf(label) + 1]]?.focus(),
+              }
+            : { returnKeyType: 'done' as const, submitBehavior: 'blurAndSubmit' as const }
+          : {})}
         accessibilityLabel={label}
         placeholderTextColor={colors.textTertiary}
         style={[
@@ -167,7 +186,8 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
         <View style={{ width: 44 }} />
       </View>
       <ScrollView
-        keyboardShouldPersistTaps="handled"
+        ref={kb.ref}
+        {...kb.scrollProps}
         contentContainerStyle={{
           padding: 20,
           gap: 16,

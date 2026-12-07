@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   Image,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -35,6 +36,7 @@ import { InterestPicker } from '@/components/interest-picker';
 import { usePhotoEditor } from '@/components/photo-editor';
 import { Text } from '@/components/text';
 import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
+import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useEventSettings } from '@/lib/data/event-settings';
@@ -78,23 +80,15 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState(profile?.name ?? '');
   const [title, setTitle] = useState(profile?.title ?? '');
   const [company, setCompany] = useState(profile?.company ?? '');
-  // Keyboard-aware (T531): on an iPhone 17 Pro the keyboard covered Title and
-  // Company. Focusing any of the three fields scrolls Name to the top of the
-  // sheet once the keyboard is up, which leaves all three above it, and Next
-  // on the keyboard moves down them.
-  const scrollRef = useRef<ScrollView>(null);
-  const fieldY = useRef<Record<string, number>>({});
+  // The keyboard (T539): the sheet never moves for it. The content scrolls
+  // only as far as it takes to show the focused field just above the keys
+  // (build 8 scrolled Name to the top on every focus, which jumped, and left
+  // Company under the keys on an SE, T531). Dragging the content down pulls
+  // the keyboard down with it; Next moves down the fields and Done closes.
+  const kb = useKeyboardScroll();
+  const nameRef = useRef<TextInput>(null);
   const titleRef = useRef<TextInput>(null);
   const companyRef = useRef<TextInput>(null);
-  const reveal = (key: string) => () => {
-    setTimeout(() => {
-      const y = fieldY.current[key];
-      if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - Spacing.md), animated: true });
-    }, 300);
-  };
-  const place = (key: string) => (e: { nativeEvent: { layout: { y: number } } }) => {
-    fieldY.current[key] = e.nativeEvent.layout.y;
-  };
   const [interests, setInterests] = useState<string[]>(migrateInterests(profile?.interests));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -173,9 +167,14 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
     }
   }
 
+  // The grabber drags the sheet. With the keyboard up the same drag closes it
+  // first, so a tap that wanders a few points no longer nudges the sheet.
   const pan = Gesture.Pan()
-    .activeOffsetY(8)
+    .activeOffsetY(12)
     .failOffsetX([-24, 24])
+    .onStart(() => {
+      scheduleOnRN(Keyboard.dismiss);
+    })
     .onUpdate((e) => {
       drag.value = Math.max(0, e.translationY);
     })
@@ -395,9 +394,9 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
               </View>
             </GestureDetector>
             <ScrollView
-              ref={scrollRef}
-              keyboardShouldPersistTaps="handled"
-              automaticallyAdjustKeyboardInsets
+              ref={kb.ref}
+              {...kb.scrollProps}
+              testID="welcome-scroll"
               contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + Spacing.xl, gap: Spacing.md }}>
               <View style={{ alignItems: 'center', gap: 6, paddingVertical: Spacing.sm }}>
                 <Pressable
@@ -444,6 +443,7 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
               </View>
 
               <TextInput
+                ref={nameRef}
                 value={name}
                 onChangeText={setName}
                 editable={!isDemo}
@@ -453,8 +453,7 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
                 accessibilityLabel="Name"
                 maxLength={120}
                 testID="welcome-name"
-                onLayout={place('name')}
-                onFocus={reveal('name')}
+                onFocus={kb.reveal(nameRef)}
                 returnKeyType="next"
                 submitBehavior="submit"
                 onSubmitEditing={() => titleRef.current?.focus()}
@@ -470,7 +469,7 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
                 accessibilityLabel="Job title"
                 maxLength={120}
                 testID="welcome-title"
-                onFocus={reveal('name')}
+                onFocus={kb.reveal(titleRef)}
                 returnKeyType="next"
                 submitBehavior="submit"
                 onSubmitEditing={() => companyRef.current?.focus()}
@@ -486,8 +485,9 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
                 accessibilityLabel="Company"
                 maxLength={120}
                 testID="welcome-company"
-                onFocus={reveal('name')}
+                onFocus={kb.reveal(companyRef)}
                 returnKeyType="done"
+                submitBehavior="blurAndSubmit"
               />
 
               <Text variant="subhead" tone="secondary" style={{ fontWeight: '600', marginTop: Spacing.xs }}>

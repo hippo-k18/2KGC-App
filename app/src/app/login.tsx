@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   BackHandler,
@@ -24,6 +24,7 @@ import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import {
@@ -79,12 +80,12 @@ import { googleMode, signInWithGoogle, signInWithGoogleStandIn } from '@/lib/aut
  *
  * ── The keyboard ───────────────────────────────────────────────────────────
  *
- * On an iPhone SE the keyboard covered the Sign in button (T208), and it still
- * covered "Email me a sign-in code" with the scroll view inset by the keyboard:
- * the column is centred in the full screen height, so an inset does not move
- * it. On iOS the column is now padded by the keyboard's height, so it centres
- * in the space above the keys, and the logo block steps aside while the
- * keyboard is up so the field, the button and the other-path link all fit.
+ * On an iPhone SE the keyboard covered the Sign in button (T208). The logo
+ * block steps aside while the keyboard is up, and since T539 the form behaves
+ * like every other form in the app (`use-keyboard-scroll.ts`): iOS insets the
+ * scroll view by the keyboard natively, focusing a field scrolls only as far
+ * as it takes to show the whole panel (the field, its button and the other
+ * way in) above the keys, and dragging down pulls the keyboard away.
  * Android resizes the window for the keyboard itself.
  *
  * Nothing about passwords, and no printed credential. A sign-in form that
@@ -180,6 +181,9 @@ export default function LoginScreen() {
   const [code, setCode] = useState('');
 
   const keyboardHeight = useIosKeyboardHeight();
+  const kb = useKeyboardScroll();
+  const formPanel = useRef<View>(null);
+  const revealForm = kb.reveal(formPanel);
   // With the keyboard up, the logo block steps aside so the form, its button
   // and the link to the other way in all sit above the keys. On an iPhone 17
   // Pro the logo still left the link under the keyboard; on an SE it left the
@@ -342,13 +346,14 @@ export default function LoginScreen() {
 
   return (
     <ScrollView
+      ref={kb.ref}
+      {...kb.scrollProps}
       style={{ backgroundColor: page }}
-      keyboardShouldPersistTaps="handled"
       contentInsetAdjustmentBehavior="never"
       contentContainerStyle={{
         flexGrow: 1,
         paddingTop: insets.top,
-        paddingBottom: insets.bottom + Spacing.md + keyboardHeight,
+        paddingBottom: insets.bottom + Spacing.md,
       }}>
       {/* The KGC graph mesh, faint, behind the top of the page. */}
       <Image
@@ -447,7 +452,7 @@ export default function LoginScreen() {
         )}
       </View>
 
-      <View style={{ paddingHorizontal: 28, paddingTop: 28, gap: 12 }}>
+      <View ref={formPanel} collapsable={false} style={{ paddingHorizontal: 28, paddingTop: 28, gap: 12 }}>
         {step === 'code' ? (
           <>
             <View style={{ gap: 6 }}>
@@ -460,6 +465,7 @@ export default function LoginScreen() {
               </Text>
             </View>
             <TextInput
+              onFocus={revealForm}
               value={code}
               onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, CODE_LENGTH))}
               // No `letterSpacing`: Fabric recycles this native view for the next
@@ -524,6 +530,7 @@ export default function LoginScreen() {
               Type the Google address to sign in as.
             </Text>
             <TextInput
+              onFocus={revealForm}
               value={email}
               onChangeText={setEmail}
               style={field}
@@ -556,6 +563,7 @@ export default function LoginScreen() {
           <>
             {label('Email')}
             <TextInput
+              onFocus={revealForm}
               value={email}
               onChangeText={setEmail}
               style={field}
@@ -576,6 +584,7 @@ export default function LoginScreen() {
               (T490). Every secure field in the app gets the same treatment.
             */}
             <TextInput
+              onFocus={revealForm}
               key="login-password"
               value={password}
               onChangeText={setPassword}
@@ -630,6 +639,7 @@ export default function LoginScreen() {
             <View style={PREVIEW_DEMO ? { opacity: 0.45 } : undefined}>{label('Email')}</View>
             <View {...LOCKED_WRAPPER}>
               <TextInput
+                onFocus={revealForm}
                 value={email}
                 onChangeText={setEmail}
                 placeholder="you@company.com"

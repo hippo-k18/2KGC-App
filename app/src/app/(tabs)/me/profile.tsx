@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, TextInput, View, type LayoutChangeEvent } from 'react-native';
+import { ScrollView, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import { useRouter } from 'expo-router';
 
 import { MAX_INTERESTS, migrateInterests, parseLinkedIn, parseX } from '@kgc/shared';
@@ -11,6 +11,7 @@ import { usePhotoEditor } from '@/components/photo-editor';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
+import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { rememberMyProfile } from '@/lib/conference/my-profile';
@@ -53,7 +54,14 @@ export default function EditProfileScreen() {
   const [hydrated, setHydrated] = useState(false);
   // Where the link fields sit in the scroll view, so a refused Save can take
   // the attendee to the one that is wrong (T512).
-  const scroller = useRef<ScrollView>(null);
+  // The keyboard (T539): the same behaviour as the first-run sheet. Native
+  // insets, the focused field scrolled just above the keys, drag to dismiss.
+  const kb = useKeyboardScroll();
+  const scroller = kb.ref;
+  const nameInput = useRef<TextInput>(null);
+  const titleInput = useRef<TextInput>(null);
+  const companyInput = useRef<TextInput>(null);
+  const bioInput = useRef<TextInput>(null);
   const linkedinInput = useRef<TextInput>(null);
   const xInput = useRef<TextInput>(null);
   const fieldY = useRef<{ linkedin: number; x: number }>({ linkedin: 0, x: 0 });
@@ -152,13 +160,10 @@ export default function EditProfileScreen() {
   return (
     <>
       <PushedHeader title="Edit profile" backTitle="Me" backHref="/me" />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}>
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
         <ScrollView
           ref={scroller}
-          keyboardShouldPersistTaps="handled"
+          {...kb.scrollProps}
           contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl }}>
           <Text
             variant="title"
@@ -196,8 +201,13 @@ export default function EditProfileScreen() {
 
           <Labelled label="Name">
             <TextInput
+              ref={nameInput}
               value={name}
               onChangeText={setName}
+              onFocus={kb.reveal(nameInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => titleInput.current?.focus()}
               style={field}
               placeholder="Your name"
               placeholderTextColor={colors.textTertiary}
@@ -208,8 +218,13 @@ export default function EditProfileScreen() {
 
           <Labelled label="Job title">
             <TextInput
+              ref={titleInput}
               value={title}
               onChangeText={setTitle}
+              onFocus={kb.reveal(titleInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => companyInput.current?.focus()}
               style={field}
               // A prompt, not a specimen. "Principal Ontologist" is a real job
               // title, so an empty box read as one somebody had already filled
@@ -223,8 +238,13 @@ export default function EditProfileScreen() {
 
           <Labelled label="Company">
             <TextInput
+              ref={companyInput}
               value={company}
               onChangeText={setCompany}
+              onFocus={kb.reveal(companyInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => bioInput.current?.focus()}
               style={field}
               placeholder="Where you work"
               placeholderTextColor={colors.textTertiary}
@@ -235,8 +255,10 @@ export default function EditProfileScreen() {
 
           <Labelled label="About">
             <TextInput
+              ref={bioInput}
               value={bio}
               onChangeText={setBio}
+              onFocus={kb.reveal(bioInput)}
               style={[field, { minHeight: 110, textAlignVertical: 'top' }]}
               placeholder="What you work on"
               placeholderTextColor={colors.textTertiary}
@@ -250,6 +272,10 @@ export default function EditProfileScreen() {
             <TextInput
               ref={linkedinInput}
               value={linkedin}
+              onFocus={kb.reveal(linkedinInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => xInput.current?.focus()}
               onChangeText={(v) => {
                 setLinkedin(v);
                 if (linkedinError) {
@@ -279,6 +305,9 @@ export default function EditProfileScreen() {
             <TextInput
               ref={xInput}
               value={x}
+              onFocus={kb.reveal(xInput)}
+              returnKeyType="done"
+              submitBehavior="blurAndSubmit"
               onChangeText={(v) => {
                 setX(v);
                 if (xError) {
@@ -322,7 +351,7 @@ export default function EditProfileScreen() {
               : 'You are hidden from the directory.'}
           </Text>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </>
   );
 }
