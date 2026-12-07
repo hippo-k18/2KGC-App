@@ -31,6 +31,7 @@ import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { setAppearance, useAppearance, type AppearanceChoice } from '@/lib/appearance';
 import { appVersionLabel } from '@/lib/app-version';
 import { useFeedback } from '@/components/feedback-layer';
+import { LiveActivitySetting } from '@/components/live-activity-setting';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -358,6 +359,8 @@ export default function MeScreen() {
             label="Appearance"
           />
         </View>
+
+        <LiveActivitySetting />
 
         <SectionHeader>Account</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
