@@ -1,8 +1,8 @@
 # In-app feedback (T481): open the editor, mark the screenshot, comment, send.
-# Needs a preview build made with EXPO_PUBLIC_FEEDBACK_TEST_LINK=1, because a
-# simulator cannot put three fingers down, and a signed-in account without
-# the demo claim (PREVIEW_WRITABLE=1 emulator.sh). On Android the real gesture
-# can be driven with scripts/preview/three-finger-android.sh.
+# Needs a preview build made with EXPO_PUBLIC_FEEDBACK_TEST_LINK=1 (the link
+# stands in for Me > Send feedback; the three-finger gesture is gone since
+# T539), and a signed-in account without the demo claim (PREVIEW_WRITABLE=1
+# emulator.sh).
 appId: tech.knowledgegraph.kgc.preview
 ---
 - openLink: "kgc://agenda?feedbackTest=1"
