@@ -6,8 +6,9 @@ import { CONFIRMATION_NOTE_DOC, checkConfirmationNote, usableNote } from '@kgc/s
 import { requireOrganizer } from '@/lib/auth';
 import { appendAudit, diff } from '@/lib/audit';
 import {
+  ALL_WORDING_KEYS,
   CONFIRMATION_WORDING_DOC,
-  WORDING_FIELDS,
+  buttonProblems,
   checkConfirmationWording,
   hasWording,
   usableWording,
@@ -43,6 +44,8 @@ export interface NoteFormState {
   message?: string;
   error?: string;
   problems?: string[];
+  /** Per-field messages shown under the field (the T534 button). */
+  fieldErrors?: Record<string, string>;
 }
 
 function read(formData: FormData) {
@@ -114,6 +117,8 @@ function readWording(formData: FormData): ConfirmationWording {
     heading: String(formData.get('heading') ?? ''),
     intro: String(formData.get('intro') ?? ''),
     signOff: String(formData.get('signOff') ?? ''),
+    buttonText: String(formData.get('buttonText') ?? ''),
+    buttonUrl: String(formData.get('buttonUrl') ?? ''),
   };
 }
 
@@ -121,9 +126,10 @@ export async function wordingFormAction(_prev: NoteFormState, formData: FormData
   const actor = await requireOrganizer();
   const input = readWording(formData);
   const problems = checkConfirmationWording(input);
+  const fieldErrors = buttonProblems(input);
 
   if (formData.get('intent') === 'test') {
-    if (problems.length) return { error: 'Nothing was sent. Fix these first:', problems };
+    if (problems.length) return { error: 'Nothing was sent. Fix these first:', problems, fieldErrors };
     if (!actor.includes('@')) return { error: 'Your sign-in has no email address, so there is nowhere to send a test.' };
     const outcome = await sendConfirmationWordingTest(actor, input);
     await appendAudit({ actor, action: 'confirmationWording.test', ...WORDING_TARGET, before: {}, after: { to: actor, outcome } });
@@ -132,7 +138,7 @@ export async function wordingFormAction(_prev: NoteFormState, formData: FormData
     return { error: 'The test was not sent. The Email Log says why.' };
   }
 
-  if (problems.length) return { error: 'Nothing was saved. Fix these first:', problems };
+  if (problems.length) return { error: 'Nothing was saved. Fix these first:', problems, fieldErrors };
 
   let result: Awaited<ReturnType<typeof saveConfirmationWording>>;
   try {
@@ -142,7 +148,7 @@ export async function wordingFormAction(_prev: NoteFormState, formData: FormData
     return { error: 'Could not save. Try again in a minute.' };
   }
   const { before, after } = result;
-  const pick = (w: ConfirmationWording) => Object.fromEntries(WORDING_FIELDS.map((f) => [f, w[f]]));
+  const pick = (w: ConfirmationWording) => Object.fromEntries(ALL_WORDING_KEYS.map((f) => [f, w[f]]));
   const d = diff(pick(before), pick(after));
   if (d.changed.length) {
     await appendAudit({ actor, action: 'confirmationWording.settings', ...WORDING_TARGET, before: d.before, after: d.after });

@@ -17,7 +17,7 @@
  * write to `settings/*` and reads of any key not listed) needs no change.
  */
 
-import { cleanLine, cleanMessage } from './confirmation-note.js';
+import { cleanLine, cleanMessage, noteButtonHref } from './confirmation-note.js';
 
 /** `settings/{CONFIRMATION_WORDING_DOC}`. */
 export const CONFIRMATION_WORDING_DOC = 'confirmationWording';
@@ -45,17 +45,43 @@ export const WORDING_PLACEHOLDERS = ['firstName', 'eventName', 'ticketType'] as 
 export type WordingPlaceholder = (typeof WORDING_PLACEHOLDERS)[number];
 export type WordingVars = Record<WordingPlaceholder, string>;
 
-/** Each field as plain text. An empty string means the built-in text. */
-export type ConfirmationWording = Record<WordingField, string>;
+/**
+ * The optional button under the intro (T534): its text and its link. Both
+ * blank means no button; one without the other is refused by the form and
+ * dropped by the email.
+ */
+export const BUTTON_FIELDS = ['buttonText', 'buttonUrl'] as const;
+export type ButtonField = (typeof BUTTON_FIELDS)[number];
+export const BUTTON_TEXT_MAX = 40;
+export const BUTTON_URL_MAX = 500;
+/** Every stored key, for reads, writes and the audit diff. */
+export const ALL_WORDING_KEYS = [...WORDING_FIELDS, ...BUTTON_FIELDS] as const;
 
-export const EMPTY_CONFIRMATION_WORDING: ConfirmationWording = { subject: '', heading: '', intro: '', signOff: '' };
+/**
+ * A relative button link resolves against the live website, whatever site the
+ * ticket link points at: the button is the organizer's, and they type paths
+ * the way they appear on www.
+ */
+export const BUTTON_ORIGIN = 'https://www.knowledgegraph.tech';
+
+/** Each field as plain text. An empty string means the built-in text (or, for the button, none). */
+export type ConfirmationWording = Record<WordingField | ButtonField, string>;
+
+export const EMPTY_CONFIRMATION_WORDING: ConfirmationWording = {
+  subject: '',
+  heading: '',
+  intro: '',
+  signOff: '',
+  buttonText: '',
+  buttonUrl: '',
+};
 
 /**
  * The built-in text, written the way the form would take it, for the form's
  * grey placeholders. The email builds its defaults itself, so a blank field
  * sends exactly what it sent before this feature existed.
  */
-export const DEFAULT_WORDING_HINTS: ConfirmationWording = {
+export const DEFAULT_WORDING_HINTS: Record<WordingField, string> = {
   subject: 'Your Knowledge Graph Conference ticket: {ticketType}',
   heading: "You're going to the Knowledge Graph Conference",
   intro: "Hi {firstName}, you're registered. Here are the details.",
@@ -76,6 +102,8 @@ export function cleanWording(input: ConfirmationWording): ConfirmationWording {
     heading: cleanWordingField('heading', input.heading),
     intro: cleanWordingField('intro', input.intro),
     signOff: cleanWordingField('signOff', input.signOff),
+    buttonText: cleanLine(input.buttonText ?? ''),
+    buttonUrl: (input.buttonUrl ?? '').trim(),
   };
 }
 
@@ -106,10 +134,43 @@ function fieldProblems(field: WordingField, value: string): string[] {
   return problems;
 }
 
+/**
+ * The button's link made absolute, or null when it is not allowed: `https://`
+ * only, or a path on the website (`/tickets/merch`), which becomes
+ * `https://www.knowledgegraph.tech/tickets/merch`. `javascript:`, `data:`,
+ * `http:`, `//host`, credentials, spaces and anything over 500 characters are
+ * refused (the rules are T474's, in `noteButtonHref`).
+ */
+export function wordingButtonHref(url: string): string | null {
+  const raw = url.trim();
+  if (raw.length > BUTTON_URL_MAX) return null;
+  return noteButtonHref(raw, BUTTON_ORIGIN);
+}
+
+/**
+ * What is wrong with the button, by field, as sentences for the form. Takes
+ * the values as typed, so the form can check them as they change.
+ */
+export function buttonProblems(input: { buttonText: string; buttonUrl: string }): Partial<Record<ButtonField, string>> {
+  const text = cleanLine(input.buttonText ?? '');
+  const url = (input.buttonUrl ?? '').trim();
+  const out: Partial<Record<ButtonField, string>> = {};
+  if (text.length > BUTTON_TEXT_MAX) out.buttonText = `The button text is ${text.length} characters. Keep it to ${BUTTON_TEXT_MAX}.`;
+  else if (TAG.test(text)) out.buttonText = 'The button text has HTML in it. Use plain text only, with no tags.';
+  else if (/[{}]/.test(text)) out.buttonText = 'The button text cannot use placeholders or braces.';
+  else if (!text && url) out.buttonText = 'Add text for the button, or clear the link.';
+  if (url.length > BUTTON_URL_MAX) out.buttonUrl = `The link is ${url.length} characters. Keep it to ${BUTTON_URL_MAX}.`;
+  else if (url && !wordingButtonHref(url)) {
+    out.buttonUrl = 'The link must start with https:// or be a page on our website, such as /tickets/merch.';
+  } else if (text && !url) out.buttonUrl = 'Add a link for the button, or clear the button text.';
+  return out;
+}
+
 /** What is wrong with this wording, as sentences for the form. Empty when it can be saved. */
 export function checkConfirmationWording(input: ConfirmationWording): string[] {
   const clean = cleanWording(input);
-  return WORDING_FIELDS.flatMap((f) => fieldProblems(f, clean[f]));
+  const button = buttonProblems(input);
+  return [...WORDING_FIELDS.flatMap((f) => fieldProblems(f, clean[f])), ...BUTTON_FIELDS.flatMap((f) => button[f] ?? [])];
 }
 
 /**
@@ -123,26 +184,38 @@ export function usableWording(input: ConfirmationWording): ConfirmationWording {
   for (const f of WORDING_FIELDS) {
     if (clean[f] && fieldProblems(f, clean[f]).length === 0) out[f] = clean[f];
   }
+  // The button goes in whole or not at all.
+  if (clean.buttonText && clean.buttonUrl && Object.keys(buttonProblems(clean)).length === 0) {
+    out.buttonText = clean.buttonText;
+    out.buttonUrl = clean.buttonUrl;
+  }
   return out;
 }
 
 /** The stored document read back for the form: every field a string. */
 export function readConfirmationWordingDoc(raw: unknown): ConfirmationWording {
   if (!raw || typeof raw !== 'object') return { ...EMPTY_CONFIRMATION_WORDING };
-  const d = raw as Partial<Record<WordingField, unknown>>;
+  const d = raw as Partial<Record<WordingField | ButtonField, unknown>>;
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
-  return { subject: str(d.subject), heading: str(d.heading), intro: str(d.intro), signOff: str(d.signOff) };
+  return {
+    subject: str(d.subject),
+    heading: str(d.heading),
+    intro: str(d.intro),
+    signOff: str(d.signOff),
+    buttonText: str(d.buttonText),
+    buttonUrl: str(d.buttonUrl),
+  };
 }
 
 /** The saved wording for an email, or null when every field is blank (the built-in text). */
 export function activeConfirmationWording(raw: unknown): ConfirmationWording | null {
   const w = usableWording(readConfirmationWordingDoc(raw));
-  return WORDING_FIELDS.some((f) => w[f]) ? w : null;
+  return ALL_WORDING_KEYS.some((f) => w[f]) ? w : null;
 }
 
 /** True when there are any words to use. */
 export function hasWording(w: ConfirmationWording | null | undefined): w is ConfirmationWording {
-  return Boolean(w && WORDING_FIELDS.some((f) => w[f]));
+  return Boolean(w && ALL_WORDING_KEYS.some((f) => w[f]));
 }
 
 // ── Rendering ──────────────────────────────────────────────────────────────
@@ -236,4 +309,38 @@ export function wordingParagraphs(template: string, vars: WordingVars, opts: { l
     .split(/\n\s*\n/)
     .map((para) => fillWordingHtml(para.trim(), vars, opts))
     .filter(Boolean);
+}
+
+/** The button's text and absolute link, or null when there is no usable button. */
+function usableButton(w: Pick<ConfirmationWording, ButtonField> | null | undefined): { text: string; href: string } | null {
+  if (!w) return null;
+  const text = cleanLine(w.buttonText ?? '');
+  const url = (w.buttonUrl ?? '').trim();
+  if (!text || !url || Object.keys(buttonProblems({ buttonText: text, buttonUrl: url })).length) return null;
+  const href = wordingButtonHref(url);
+  return href ? { text, href } : null;
+}
+
+/** Escaped for text or a double- or single-quoted attribute. */
+function escAll(s: string): string {
+  return esc(s).replace(/'/g, '&#39;');
+}
+
+/**
+ * The button as HTML (T534): a bulletproof button, meaning a one-cell table
+ * whose cell carries the navy as `bgcolor` and inline background, so Outlook,
+ * which ignores padding and background on links, still draws a navy block
+ * with the text in it. The text and link are escaped. Empty for none.
+ */
+export function wordingButtonHtml(w: Pick<ConfirmationWording, ButtonField> | null | undefined): string {
+  const b = usableButton(w);
+  if (!b) return '';
+  const navy = '#1c2b4a';
+  return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;border-collapse:separate;"><tr><td align="center" valign="middle" bgcolor="${navy}" style="background:${navy};border-radius:4px;mso-padding-alt:12px 24px;"><a href="${escAll(b.href)}" target="_blank" rel="noopener" style="display:inline-block;padding:12px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;line-height:1.2;color:#ffffff;text-decoration:none;border-radius:4px;">${escAll(b.text)}</a></td></tr></table>`;
+}
+
+/** The button as one plain-text line, "Shop KGC merch: https://…". Empty for none. */
+export function wordingButtonText(w: Pick<ConfirmationWording, ButtonField> | null | undefined): string {
+  const b = usableButton(w);
+  return b ? `${b.text}: ${b.href}` : '';
 }

@@ -27,6 +27,8 @@ import {
   fillWordingText,
   hasWording,
   usableWording,
+  wordingButtonHtml,
+  wordingButtonText,
   wordingParagraphs,
   type ConfirmationWording,
   type WordingVars,
@@ -966,8 +968,9 @@ export async function sendPurchaseConfirmation(store: Firestore, input: Purchase
  * the organizer's block from 1.3 Confirmation Emails (T474): with none, the
  * email is exactly what it was before that block existed. `wording` is the
  * organizer's subject, heading, intro and sign-off (T515): each blank part
- * keeps the built-in text. The order details, price, ticket link, badge and
- * desk instructions and footer are not in it and cannot be removed.
+ * keeps the built-in text. Its optional button (T534) sits under the intro.
+ * The order details, price, ticket link, badge and desk instructions and
+ * footer are not in it and cannot be removed.
  * `markLocked` is the dashboard preview's grey "Always included" marking.
  */
 export function purchaseConfirmationMessage(
@@ -999,6 +1002,9 @@ export function purchaseConfirmationMessage(
         .map((p, i) => `<p style="margin:0 0 ${i === introParas.length - 1 ? '14px' : '12px'};font-size:15px;line-height:1.6;">${p}</p>`)
         .join('\n     ')
     : `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} you're registered. Here are the details.</p>`;
+  // The optional button (T534), under the intro and nowhere else.
+  const ctaHtml = wordingButtonHtml(w);
+  const ctaText = wordingButtonText(w);
   const signOffHtml = signOffParas.length
     ? `
      <p style="margin:24px 0 0;font-size:15px;line-height:1.6;">${signOffParas.join('<br><br>')}</p>`
@@ -1006,7 +1012,8 @@ export function purchaseConfirmationMessage(
 
   const html = shell(
     headingHtml,
-    `${introHtml}
+    `${introHtml}${ctaHtml ? `
+     ${ctaHtml}` : ''}
      ${lockedBlock(
        `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #e3e5e8;border-bottom:1px solid #e3e5e8;margin:6px 0;">
        ${row('Attendee', esc(input.name || input.to))}
@@ -1040,7 +1047,7 @@ export function purchaseConfirmationMessage(
     : `${headingText ? `${headingText}\n\n` : ''}${textGreeting} you're registered for the Knowledge Graph Conference.`;
 
   const text = `${opening}
-
+${ctaText ? `\n${ctaText}\n` : ''}
 Attendee:      ${input.name || input.to}
 Ticket:        ${input.ticketType}
 ${merchText(input.merch)}Paid:          ${price}

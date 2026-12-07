@@ -48,8 +48,8 @@ export const dynamic = 'force-dynamic';
  * ── The wording (T515) ──────────────────────────────────────────────────────
  *
  * Organizers can also change the ticket confirmation's subject, heading,
- * intro and sign-off, as plain text with three placeholders. Blank keeps the
- * built-in text. The parts that carry the ticket stay code and are greyed in
+ * intro and sign-off, as plain text with three placeholders, and add one
+ * button under the intro (T534). Blank keeps the built-in text. The parts that carry the ticket stay code and are greyed in
  * the preview. See `@kgc/scripts/src/lib/confirmation-wording.ts`.
  */
 /** The mail service answers in JSON. Show its message, not the envelope. */
@@ -253,7 +253,9 @@ function WordingPanel({ wording, testTo }: { wording: ConfirmationWordingView | 
       </Panel>
     );
   }
-  const custom = Boolean(wording.subject || wording.heading || wording.intro || wording.signOff);
+  const custom = Boolean(
+    wording.subject || wording.heading || wording.intro || wording.signOff || wording.buttonText || wording.buttonUrl,
+  );
   return (
     <Panel>
       <h2 style={{ fontSize: 15, marginTop: 0 }}>
@@ -263,7 +265,8 @@ function WordingPanel({ wording, testTo }: { wording: ConfirmationWordingView | 
         </Tag>
       </h2>
       <p className="body-2" style={{ marginTop: 0 }}>
-        Change the subject, heading, intro and sign-off. A blank box keeps the built-in text. The
+        Change the subject, heading, intro and sign-off, and add a button under the intro. A blank
+        box keeps the built-in text. The
         order details, the price, the ticket link, the badge instructions and the footer are always
         included.
         {wording.updatedAtMs
@@ -272,7 +275,14 @@ function WordingPanel({ wording, testTo }: { wording: ConfirmationWordingView | 
       </p>
       <WordingForm
         testTo={testTo}
-        values={{ subject: wording.subject, heading: wording.heading, intro: wording.intro, signOff: wording.signOff }}
+        values={{
+          subject: wording.subject,
+          heading: wording.heading,
+          intro: wording.intro,
+          signOff: wording.signOff,
+          buttonText: wording.buttonText,
+          buttonUrl: wording.buttonUrl,
+        }}
       />
     </Panel>
   );
@@ -331,7 +341,8 @@ function PreviewPanel({
   );
   const sender = senderIdentity();
   const custom = Boolean(
-    wording && (wording.subject || wording.heading || wording.intro || wording.signOff),
+    wording &&
+      (wording.subject || wording.heading || wording.intro || wording.signOff || wording.buttonText || wording.buttonUrl),
   ) || Boolean(note && (note.message || note.buttonLabel));
   return (
     <Panel style={{ marginTop: 16 }}>
