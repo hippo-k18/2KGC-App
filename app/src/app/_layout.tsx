@@ -23,6 +23,8 @@ import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
+import { ConferenceGate } from '@/lib/conference/conference-gate';
+import { applyMyProfileOnSignIn } from '@/lib/conference/my-profile';
 import { setSampleLocalUser } from '@/lib/data/sample-local';
 import { rootGate } from '@/lib/auth/password-gate';
 import { useWelcome } from '@/lib/welcome/use-welcome';
@@ -87,6 +89,17 @@ function RootNavigator() {
   // Reactions, replies and messages on sample content live on the phone, per
   // account (T509): point that store at whoever is signed in.
   useEffect(() => setSampleLocalUser(user?.uid), [user?.uid]);
+
+  // My profile (T522): once this conference's profile has loaded, write the
+  // person's own typed profile here if it is waiting or was never set up.
+  const applied = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user || !profile || applied.current === user.uid) return;
+    applied.current = user.uid;
+    void applyMyProfileOnSignIn(user.uid, profile).catch((e: unknown) =>
+      console.warn('[my-profile] apply failed:', (e as Error).message),
+    );
+  }, [user, profile]);
 
   // The one decision (T498): temporary password, then the welcome, then the app.
   const gate = rootGate({
@@ -212,11 +225,18 @@ export default function RootLayout() {
     // pan, pinch and turn mostly did nothing on Android, and every drag flooded
     // logcat with "didn't get starting ACTION_DOWN" (T495 must fix 3).
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <EventSettingsProvider>
-        <AppContentProvider>
-          <Themed />
-        </AppContentProvider>
-      </EventSettingsProvider>
+      {/*
+        The conference picker (T522) sits above everything that reads
+        Firestore: every provider below runs against the chosen conference,
+        and switching remounts them all.
+      */}
+      <ConferenceGate>
+        <EventSettingsProvider>
+          <AppContentProvider>
+            <Themed />
+          </AppContentProvider>
+        </EventSettingsProvider>
+      </ConferenceGate>
     </GestureHandlerRootView>
   );
 }

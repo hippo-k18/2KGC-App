@@ -38,6 +38,7 @@ import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useEventSettings } from '@/lib/data/event-settings';
+import { rememberMyProfile } from '@/lib/conference/my-profile';
 import { saveProfile } from '@/lib/profile/save-profile';
 import { WELCOME_TIMELINE, sheetDelay } from '@/lib/welcome/welcome-core';
 
@@ -144,6 +145,8 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
     setError(null);
     try {
       await saveProfile(user.uid, profile, { name, title, company, interests });
+      // First-time setup is also My profile (T522), so the other conference never asks.
+      void rememberMyProfile({ name, title, company, interests }, profile);
       leave();
     } catch (e) {
       console.warn('[welcome] save failed:', (e as Error).message);

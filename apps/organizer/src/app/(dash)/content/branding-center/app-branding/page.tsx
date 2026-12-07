@@ -5,7 +5,7 @@ import { SETTINGS_KEYS, readSettings } from '@/lib/settings';
 import { isUploadedImageUrl } from '@/lib/uploads';
 import { SettingsReach } from '../../../settings-reach';
 import { GapPanel, PageHeader, Panel } from '../../../ui';
-import { AppContentForm } from '../app-content-form';
+import { AppContentForm, DemoConferenceForm } from '../app-content-form';
 import { AppBrandingForm } from '../branding-forms';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,8 @@ export const dynamic = 'force-dynamic';
  *
  * The App content card below it (T503) writes `settings/appContent`: Sample,
  * Auto or Real for each section of the app. It sits here because this is the
- * page that already holds the app's settings.
+ * page that already holds the app's settings. So does the Demo Conference card
+ * (T522), which writes `settings/branding.hideDemoConference`.
  */
 export default async function AppBrandingPage() {
   await requireOrganizer();
@@ -95,6 +96,17 @@ export default async function AppBrandingPage() {
             {content.updatedAt ? ` on ${content.updatedAt.slice(0, 10)}` : ''}.
           </p>
         )}
+      </Panel>
+
+      <Panel style={{ marginTop: 16 }}>
+        <h2 id="demo-conference" style={{ fontSize: 15, marginTop: 0 }}>
+          Demo Conference
+        </h2>
+        <p className="muted" style={{ fontSize: 13, marginTop: 0 }}>
+          The app opens on a choice between KGC 2027 and the Demo Conference. Tick this to remove the
+          Demo Conference from that choice. It takes effect without a new app build.
+        </p>
+        <DemoConferenceForm hidden={s.hideDemoConference === true} />
       </Panel>
 
       <SettingsReach

@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import {
   APP_CONTENT_SECTIONS,
+  HIDE_DEMO_CONFERENCE_FIELD,
   isAppContentMode,
   type AppContentSources,
 } from '@kgc/shared';
@@ -44,4 +45,28 @@ export async function saveAppContentAction(
   if (!res.ok) return { error: res.error };
   revalidatePath('/content/branding-center/app-branding');
   return { ok: true, message: 'Saved. Open copies of the app switch within a few seconds.' };
+}
+
+/**
+ * Branding Center > App Branding > Demo Conference (T522): the kill switch for
+ * the Demo Conference card on the app's conference picker, written to
+ * `settings/branding` as `hideDemoConference`. `saveSettings` merges, so the
+ * logo and colours are left alone. The app reads it live; no new build needed.
+ */
+export async function saveDemoConferenceAction(
+  _prev: AppContentState,
+  formData: FormData,
+): Promise<AppContentState> {
+  const actor = await requireOrganizer();
+  const hide = formData.get(HIDE_DEMO_CONFERENCE_FIELD) === 'on';
+
+  const res = await saveSettings(SETTINGS_KEYS.branding, { [HIDE_DEMO_CONFERENCE_FIELD]: hide }, actor);
+  if (!res.ok) return { error: res.error };
+  revalidatePath('/content/branding-center/app-branding');
+  return {
+    ok: true,
+    message: hide
+      ? 'Saved. The app hides the Demo Conference card the next time the picker opens.'
+      : 'Saved. The app shows the Demo Conference card.',
+  };
 }

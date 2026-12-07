@@ -118,9 +118,13 @@ export function displayUrl(url: string, emulatorOrigin: string | null): string {
   return `${emulatorOrigin.replace(/\/$/, '')}${url.slice(STORAGE_ORIGIN.length)}`;
 }
 
-/** Buckets a stored avatar URL may name: this project's, or an emulator's `demo-` one. */
+/**
+ * Buckets a stored avatar URL may name: the live project's, the Demo
+ * Conference's (T522), or an emulator's `demo-` one. Each project's rules
+ * accept only their own bucket, and the uid in the path must still match.
+ */
 const BUCKET =
-  '(kgc-conference-app-and-website|demo-[a-z0-9-]+)[.](firebasestorage[.]app|appspot[.]com)';
+  '(kgc-conference-app-and-website|kgc-demo-event|demo-[a-z0-9-]+)[.](firebasestorage[.]app|appspot[.]com)';
 
 /** The same pattern `firestore.rules` applies to `directory/<uid>.photoURL`. */
 export function ownAvatarPattern(uid: string): RegExp {

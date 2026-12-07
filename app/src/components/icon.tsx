@@ -155,6 +155,7 @@ const ANDROID_EQUIVALENT = {
   'eye.slash': 'visibility-off',
   'line.3.horizontal.decrease': 'filter-list',
   'arrow.clockwise': 'refresh',
+  'arrow.left.arrow.right': 'swap-horiz',
   sparkles: 'auto-awesome',
   camera: 'photo-camera',
   'photo.on.rectangle': 'photo-library',

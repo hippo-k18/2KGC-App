@@ -59,3 +59,4 @@ export * from "./merch.js";
 export * from "./feedback.js";
 export * from "./interests.js";
 export * from "./app-content.js";
+export * from "./demo-event.js";

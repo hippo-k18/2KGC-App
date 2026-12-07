@@ -13,6 +13,7 @@ import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { rememberMyProfile } from '@/lib/conference/my-profile';
 import { saveProfile } from '@/lib/profile/save-profile';
 
 /**
@@ -111,6 +112,8 @@ export default function EditProfileScreen() {
         linkedin,
         x,
       });
+      // My profile on this device (T522): the other conference gets it too.
+      void rememberMyProfile({ name: trimmed, title, company, bio, interests, linkedin, x }, profile);
 
       // `router.back()` was wrong, and wrong in a way that depended on where you
       // came from. This screen is pushed from three places — the Me row, and the

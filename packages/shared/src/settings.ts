@@ -49,6 +49,7 @@ import {
 } from "./attendee-categories.js";
 import { DEFAULT_SPONSOR_TIERS, type SponsorTierDef } from "./sponsor-tiers.js";
 import { APP_CONTENT_DEFAULTS, type AppContentSources } from "./app-content.js";
+import { HIDE_DEMO_CONFERENCE_FIELD } from "./demo-event.js";
 
 /** Every settings key in use. A const so a typo is a compile error. */
 export const SETTINGS_KEYS = {
@@ -111,7 +112,17 @@ export interface BrandingSettings {
    * line. Off by default: the team has not confirmed it.
    */
   chargeBuyerFee: boolean;
+  /**
+   * Hides the Demo Conference card on the app's conference picker (T522), so
+   * the demo can be pulled from a store build without a new build. Stored
+   * missing or false means shown. The field name is `HIDE_DEMO_CONFERENCE_FIELD`.
+   */
+  hideDemoConference: boolean;
 }
+
+// The app reads the kill switch by `HIDE_DEMO_CONFERENCE_FIELD`; this fails to
+// compile if that constant and the field above ever name different keys.
+void (HIDE_DEMO_CONFERENCE_FIELD satisfies keyof BrandingSettings);
 
 /** `settings/sponsorTiers` — the ordered tier list. See `sponsor-tiers.ts`. */
 export interface SponsorTierSettings {
@@ -218,6 +229,8 @@ export const SETTINGS_DEFAULTS: SettingsValues = {
     showTickets: true,
     // Off until the team confirms the fee. What buyers pay stays the ticket price.
     chargeBuyerFee: false,
+    // The Demo Conference card shows unless an organizer hides it.
+    hideDemoConference: false,
   },
   access: {
     attendeeListVisible: true,
@@ -401,6 +414,13 @@ export const SETTINGS_REGISTER: Register = {
       why:
         "On, card checkout adds the buyer fee as a separate Stripe line and the checkout " +
         "page shows it in the total. Invoices are unaffected.",
+    },
+    hideDemoConference: {
+      status: "live",
+      readers: ["app"],
+      why:
+        "On, the app's conference picker hides the Demo Conference card. The app reads " +
+        "settings/branding from the live project, which is publicly readable.",
     },
   },
   access: {

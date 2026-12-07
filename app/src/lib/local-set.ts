@@ -1,6 +1,8 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { scopedKey } from '@/lib/conference/conference';
+
 /**
  * A set of strings kept on this device only, shared by every screen that reads
  * the same key.
@@ -45,7 +47,9 @@ function persist(key: string, store: Store) {
   AsyncStorage.setItem(key, JSON.stringify([...store.values])).catch(() => {});
 }
 
-export function toggleLocal(key: string, value: string, on?: boolean) {
+export function toggleLocal(rawKey: string, value: string, on?: boolean) {
+  // Per conference (T522): the demo's saved items never show in KGC 2027.
+  const key = scopedKey(rawKey);
   const store = storeFor(key);
   const next = new Set(store.values);
   const want = on ?? !next.has(value);
@@ -61,7 +65,7 @@ export function useLocalSet(key: string): {
   has: (v: string) => boolean;
   toggle: (v: string, on?: boolean) => void;
 } {
-  const store = storeFor(key);
+  const store = storeFor(scopedKey(key));
   const values = useSyncExternalStore(
     (l) => {
       store.listeners.add(l);

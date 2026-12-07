@@ -1,6 +1,7 @@
 import { signInWithCustomToken } from 'firebase/auth';
 
 import { SITE_ORIGIN } from '@/config/event';
+import { activeConference } from '@/lib/conference/conference';
 import { getFirebaseAuth } from '@/lib/firebase/client';
 
 /**
@@ -160,7 +161,7 @@ export async function requestSignInCode(email: string): Promise<OtpResult> {
     return { ok: false, message: 'Enter a valid email address.' };
   }
 
-  const res = await post<{ ok: boolean }>('/api/auth/request-code', { email: address });
+  const res = await post<{ ok: boolean }>(`${activeConference().authPath}/request-code`, { email: address });
   // The success body is discarded on purpose. It is `{ ok: true }` and cannot
   // be anything else — reading it would suggest there is a second answer to
   // branch on, and the absence of one is the guarantee.
@@ -197,7 +198,7 @@ export async function signInWithCode(email: string, code: string): Promise<OtpRe
     return { ok: false, message: `Enter the ${CODE_LENGTH}-digit code from the email.` };
   }
 
-  const res = await post<{ token?: string }>('/api/auth/verify-code', {
+  const res = await post<{ token?: string }>(`${activeConference().authPath}/verify-code`, {
     email: address,
     code: digits,
   });

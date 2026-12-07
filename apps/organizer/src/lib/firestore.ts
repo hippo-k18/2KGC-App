@@ -37,7 +37,10 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
  * bug report; a dashboard full of fiction is a decision made on fiction.
  */
 export function db(): Firestore {
-  if (!getApps().length) {
+  // The DEFAULT app specifically: App Feedback also makes a named app for the
+  // Demo Conference (`demo-firestore.ts`), and if that came first a plain
+  // `getApps().length` would leave `getFirestore()` with no default app.
+  if (!getApps().some((a) => a.name === '[DEFAULT]')) {
     const emulator = process.env.FIRESTORE_EMULATOR_HOST;
     const projectId = process.env.GCLOUD_PROJECT ?? 'kgc-conference-app-and-website';
 
