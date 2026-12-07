@@ -12,7 +12,7 @@ import Head from 'expo-router/head';
 import { StatusBar } from 'expo-status-bar';
 import * as SplashScreen from 'expo-splash-screen';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+import { Image, Platform, StyleSheet, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 
 import { joinCodeNeeded } from '@kgc/shared';
@@ -29,7 +29,7 @@ import { ConferencePicker } from '@/components/conference-picker';
 import { DemoEntryScreen } from '@/components/demo-entry-screen';
 import { MyProfileScreen } from '@/components/my-profile-screen';
 import { Tutorial } from '@/components/tutorial';
-import { entryStep, pickerCards, tutorialStorageKey } from '@/lib/conference/conference-core';
+import { pickerCards, rootView, tutorialStorageKey } from '@/lib/conference/conference-core';
 import { ConferenceGate, useConference } from '@/lib/conference/conference-gate';
 import { adoptKgcProfile, applyMyProfileOnSignIn, useMyProfile } from '@/lib/conference/my-profile';
 import { setSampleLocalUser } from '@/lib/data/sample-local';
@@ -151,13 +151,40 @@ function RootNavigator() {
     return () => clearTimeout(t);
   }, [loading]);
 
+  // The route is decided before any conference screen renders (T539): the
+  // splash stays up until auth, the password flag, the first-run flags and
+  // the conference choice are all known. Build 8 drew Home under the profile
+  // sheet on a first sign-in, then swapped it for the tutorial.
+  const [waitTimedOut, setWaitTimedOut] = useState(false);
+  const view = rootView({
+    authLoading: loading,
+    authTimedOut: timedOut,
+    entry,
+    signedIn: Boolean(user),
+    mustChange: isDemo ? false : mustChangePassword,
+    welcome: welcomeNeeded,
+    tutorialSeen: tutorial.seen,
+    waitTimedOut,
+  });
+  const holding = view === 'splash' && !loading;
   useEffect(() => {
-    if (!loading || timedOut) SplashScreen.hideAsync();
-  }, [loading, timedOut]);
+    if (!holding) {
+      setWaitTimedOut(false);
+      return;
+    }
+    const t = setTimeout(() => setWaitTimedOut(true), AUTH_TIMEOUT_MS);
+    return () => clearTimeout(t);
+  }, [holding]);
+
+  useEffect(() => {
+    if (view !== 'splash') void SplashScreen.hideAsync();
+  }, [view]);
 
   // Fall through to the router once we give up waiting: the tab guard will send
   // an unauthenticated user to /login, which is a screen they can act on.
-  if (loading && !timedOut) return null;
+  // Under the splash, a view of the same colour and mark, so a splash that
+  // hides early shows nothing different.
+  if (view === 'splash') return <BrandedHold />;
 
   /**
    * The gate in front of the temporary password.
@@ -203,15 +230,17 @@ function RootNavigator() {
   // the picker. Ahead of the access gates, which are about KGC 2027 itself:
   // a closed KGC 2027 must not keep anyone out of the Demo Conference.
   if (entry) {
-    const step = entryStep({
-      signedIn: Boolean(user),
-      mustChange: mustChange === true,
-      welcome: welcomeNeeded,
-      tutorialSeen: tutorial.seen,
-    });
-    if (step === 'wait') return null;
-    if (step === 'tutorial') return <Tutorial onDone={tutorial.finish} />;
-    if (step === 'picker') {
+    // The first-run profile on its own over the brand colour: nothing of a
+    // conference is mounted under it, so nothing shows through its fade.
+    if (view === 'welcome') {
+      return (
+        <View style={{ flex: 1, backgroundColor: SPLASH_BACKGROUND }}>
+          <WelcomeOverlay onDone={welcome.finish} />
+        </View>
+      );
+    }
+    if (view === 'tutorial') return <Tutorial onDone={tutorial.finish} />;
+    if (view === 'picker') {
       if (profileOpen) return <MyProfileScreen my={my} onClose={() => setProfileOpen(false)} />;
       return (
         <ConferencePicker
@@ -365,6 +394,27 @@ function Themed() {
     </AuthProvider>
   );
 }
+
+/** The native splash's colour (app.json, expo-splash-screen). */
+const SPLASH_BACKGROUND = '#222c4f';
+
+/** The splash, drawn by React: same colour, same mark, same place. */
+function BrandedHold() {
+  return (
+    <View testID="branded-hold" style={[StyleSheet.absoluteFill, styles.hold]}>
+      <Image
+        source={require('@/assets/images/splash-icon.png')}
+        style={{ width: 200, height: 200 }}
+        resizeMode="contain"
+        accessible={false}
+      />
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  hold: { backgroundColor: SPLASH_BACKGROUND, alignItems: 'center', justifyContent: 'center' },
+});
 
 /** Covers the screen for the frame or two a password redirect takes. */
 function GateCover() {

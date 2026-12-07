@@ -18,6 +18,7 @@ import {
   pickerCards,
   scopedStorageKey,
   tutorialStorageKey,
+  rootView,
 } from './conference-core';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -223,5 +224,64 @@ describe('the demo is entered with the KGC account, one way', () => {
   });
   it('sends only the address (inside the ID token) and the typed name, title and company', () => {
     expect(src).toMatch(/profile = my \? \{ name: my\.name, title: my\.title \?\? '', company: my\.company \?\? '' \}/);
+  });
+});
+
+describe('rootView: no conference screen before the entry is decided (T539)', () => {
+  const base = {
+    authLoading: false,
+    authTimedOut: false,
+    entry: true,
+    signedIn: true,
+    mustChange: false as boolean | undefined,
+    welcome: false as boolean | undefined,
+    tutorialSeen: true as boolean | undefined,
+    waitTimedOut: false,
+  };
+
+  it('holds the splash while auth loads', () => {
+    expect(rootView({ ...base, authLoading: true })).toBe('splash');
+    expect(rootView({ ...base, authLoading: true, authTimedOut: true })).toBe('picker');
+  });
+
+  it('first sign-in: splash, then the welcome on its own, then the tutorial, never the stack', () => {
+    const seen: string[] = [];
+    // Just signed in: profile, flags still loading.
+    seen.push(rootView({ ...base, mustChange: undefined, welcome: undefined, tutorialSeen: undefined }));
+    // Profile loaded, welcome needed.
+    seen.push(rootView({ ...base, welcome: true, tutorialSeen: undefined }));
+    seen.push(rootView({ ...base, welcome: true, tutorialSeen: false }));
+    // Welcome done, tutorial flag read.
+    seen.push(rootView({ ...base, welcome: false, tutorialSeen: undefined }));
+    seen.push(rootView({ ...base, welcome: false, tutorialSeen: false }));
+    seen.push(rootView({ ...base, welcome: false, tutorialSeen: true }));
+    expect(seen).toEqual(['splash', 'welcome', 'welcome', 'splash', 'tutorial', 'picker']);
+    expect(seen).not.toContain('app');
+  });
+
+  it('signed in with the password flag unknown holds the splash, not Home', () => {
+    expect(rootView({ ...base, mustChange: undefined, welcome: false })).toBe('splash');
+  });
+
+  it('a temporary password goes to the stack (its form), never the welcome', () => {
+    expect(rootView({ ...base, mustChange: true, welcome: true })).toBe('app');
+  });
+
+  it('signed out shows the stack (sign-in)', () => {
+    expect(rootView({ ...base, signedIn: false, mustChange: undefined, welcome: undefined, tutorialSeen: undefined })).toBe('app');
+  });
+
+  it('a returning launch with a remembered conference goes straight to the app', () => {
+    expect(rootView({ ...base, entry: false, welcome: undefined, tutorialSeen: undefined })).toBe('app');
+  });
+
+  it('a returning launch with no remembered conference: splash, then the picker, never the stack', () => {
+    expect(rootView({ ...base, tutorialSeen: undefined })).toBe('splash');
+    expect(rootView({ ...base, tutorialSeen: true })).toBe('picker');
+  });
+
+  it('gives up waiting for a missing profile and skips the welcome (T531 finding 3)', () => {
+    expect(rootView({ ...base, mustChange: undefined, welcome: undefined, tutorialSeen: true })).toBe('splash');
+    expect(rootView({ ...base, mustChange: undefined, welcome: undefined, tutorialSeen: true, waitTimedOut: true })).toBe('picker');
   });
 });

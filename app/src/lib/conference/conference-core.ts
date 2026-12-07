@@ -236,3 +236,57 @@ export function entryStep(input: {
 
 /** Per person on this phone, not per conference: the tutorial is about the app. */
 export const tutorialStorageKey = (uid: string) => `kgc.tutorial.seen.${uid}`;
+
+/**
+ * What the root draws, decided before any conference screen renders (T539).
+ *
+ * Build 8 drew the conference stack as soon as the KGC account was signed in,
+ * so on a first sign-in Home showed behind the profile sheet as it faded in,
+ * and then the tutorial replaced it: "it flashes the conference home page and
+ * then the tutorial". Now nothing of a conference renders until the entry is
+ * decided:
+ *
+ * - 'splash': the native splash stays up (auth, the first-run flags or the
+ *   tutorial flag are still loading);
+ * - 'welcome': the first-run profile sheet over a plain branded screen, no
+ *   stack under it;
+ * - 'tutorial' and 'picker': as before;
+ * - 'app': the stack (sign-in, the temporary password, or the chosen
+ *   conference).
+ *
+ * `waitTimedOut` caps the wait for the first-run flag (T531 finding 3: an
+ * account with no profile document waited forever on a blank screen); after
+ * it the welcome is skipped rather than held.
+ */
+export type RootView = 'splash' | 'welcome' | 'tutorial' | 'picker' | 'app';
+
+export function rootView(input: {
+  authLoading: boolean;
+  authTimedOut: boolean;
+  entry: boolean;
+  signedIn: boolean;
+  /** Confirmed by the server: undefined while the profile loads. */
+  mustChange: boolean | undefined;
+  welcome: boolean | undefined;
+  tutorialSeen: boolean | undefined;
+  waitTimedOut: boolean;
+}): RootView {
+  if (input.authLoading && !input.authTimedOut) return 'splash';
+  if (!input.entry) return 'app';
+  // Signed in with the password state still unknown: hold rather than show
+  // the picker or the stack, either of which a temporary password replaces.
+  if (input.signedIn && input.mustChange === undefined && !input.waitTimedOut) return 'splash';
+  const welcome = input.welcome === undefined && input.waitTimedOut ? false : input.welcome;
+  const step = entryStep({
+    signedIn: input.signedIn,
+    mustChange: input.mustChange === true,
+    welcome,
+    tutorialSeen: input.tutorialSeen,
+  });
+  if (step === 'wait') return 'splash';
+  if (step === 'app') {
+    if (input.signedIn && input.mustChange === false && welcome === true) return 'welcome';
+    return 'app';
+  }
+  return step;
+}
