@@ -27,6 +27,8 @@ export function useAnnouncements() {
       ),
     [],
     (id, d) => ({ id, ...d }) as Announcement,
+    undefined,
+    { snapshot: 'announcements' },
   );
   // `ready`: delivered at least once. The banner plans nothing before that,
   // or the empty first frame reads as "no announcements yet" (T539).

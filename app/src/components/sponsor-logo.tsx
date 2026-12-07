@@ -1,5 +1,6 @@
 import { servableLogoURL } from '@kgc/shared';
-import { Image, View } from 'react-native';
+import { Image } from 'expo-image';
+import { View } from 'react-native';
 
 import { DECORATIVE } from '@/components/a11y';
 import { demoLogo } from '@/data/demo/logos';
@@ -81,7 +82,8 @@ export function SponsorLogo({
         <Image
           source={bundled ?? { uri: servable! }}
           style={{ width: '100%', height: '100%' }}
-          resizeMode="contain"
+          contentFit="contain"
+          cachePolicy="memory-disk"
           accessibilityIgnoresInvertColors
         />
       </View>

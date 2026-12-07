@@ -1,5 +1,6 @@
 import { memo, useMemo, useState } from 'react';
-import { Image, View, type ImageSourcePropType } from 'react-native';
+import { Image, type ImageSource } from 'expo-image';
+import { View } from 'react-native';
 
 import { announced, DECORATIVE } from '@/components/a11y';
 import { Edge, Node } from '@/components/graph/primitives';
@@ -125,13 +126,18 @@ function AvatarImpl({
   const circle = { width: size, height: size, borderRadius: size / 2 };
 
   if (source.kind === 'photo' || source.kind === 'headshot' || source.kind === 'sample') {
-    const image: ImageSourcePropType =
+    const image: ImageSource | number =
       source.kind === 'sample'
-        ? samplePhoto(source.id)!
+        ? (samplePhoto(source.id) as number)
         : { uri: displayUrl(source.uri, storageEmulatorOrigin()) };
     return (
       <Image
         source={image}
+        // Disk-cached by expo-image (T539): a headshot downloads once, not on
+        // every cold start and every list recycle.
+        cachePolicy="memory-disk"
+        recyclingKey={source.kind === 'sample' ? source.id : source.uri}
+        transition={120}
         style={{ ...circle, backgroundColor: colors.surfacePressed }}
         onError={source.kind === 'sample' ? undefined : () => setFailed(source.uri)}
         accessibilityIgnoresInvertColors
@@ -145,8 +151,8 @@ function AvatarImpl({
     // The logo on its white plate, inside a ring in the person's own colour,
     // so two people from one company are still two different circles.
     const ring = Math.max(2, Math.round(size * 0.06));
-    const logo: ImageSourcePropType = source.logo.sample
-      ? DEMO_LOGOS[source.logo.sampleId]
+    const logo: ImageSource | number = source.logo.sample
+      ? (DEMO_LOGOS[source.logo.sampleId] as number)
       : { uri: source.logo.uri };
     return (
       <View
@@ -164,7 +170,8 @@ function AvatarImpl({
         <Image
           source={logo}
           style={{ width: '100%', height: '100%' }}
-          resizeMode="contain"
+          contentFit="contain"
+          cachePolicy="memory-disk"
           accessibilityIgnoresInvertColors
         />
       </View>

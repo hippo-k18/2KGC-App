@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Image, Pressable, useWindowDimensions, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useRouter, type Href } from 'expo-router';
@@ -35,6 +35,7 @@ import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
+import { perfMark } from '@/lib/perf/marks';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useNow } from '@/lib/clock';
 import { useAnnouncements, useNowNext } from '@/lib/data/announcements';
@@ -129,6 +130,10 @@ export default function HomeScreen() {
   const { user, profile } = useAuth();
   const { sessions, error: sessionsError, retry: retrySessions } = useSessions();
   const days = useDays(sessions);
+  // First content on Home, for the startup timing harness (T539).
+  useEffect(() => {
+    if (sessions) perfMark('home-content');
+  }, [sessions]);
   // The clock ticks every 30 s, and `now()` honours EXPO_PUBLIC_FAKE_NOW for
   // screenshots (see `lib/clock.ts`).
   const clock = useNow();

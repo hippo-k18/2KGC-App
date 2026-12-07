@@ -15,7 +15,7 @@
  * - the feedback name (`kgc.feedbackName.v1`), so the next tester on the
  *   shared review account is not sent as the last one.
  */
-const PREFIXES = ['kgc.booth-passport', 'kgc.badge.'];
+const PREFIXES = ['kgc.booth-passport', 'kgc.badge.', 'kgc.snap.'];
 const EXACT = ['kgc.feedbackName.v1'];
 const CONFERENCE_PREFIXES = ['', 'demo:'];
 

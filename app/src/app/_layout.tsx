@@ -41,10 +41,12 @@ import { AppAccessProvider, useAppAccess } from '@/lib/data/app-access';
 import { AppContentProvider } from '@/lib/data/app-content';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
 import { initAppearance } from '@/lib/appearance';
+import { perfMark, perfReset } from '@/lib/perf/marks';
 // Defines the Live Activity's background refresh task at startup (T528).
 import '@/lib/live-activity/background';
 
 SplashScreen.preventAutoHideAsync();
+perfMark('js-start');
 // Light unless this phone chose otherwise on Me (T480).
 initAppearance();
 
@@ -178,6 +180,7 @@ function RootNavigator() {
 
   useEffect(() => {
     if (view !== 'splash') void SplashScreen.hideAsync();
+    perfMark(`view-${view}`);
   }, [view]);
 
   // Fall through to the router once we give up waiting: the tab guard will send
@@ -245,7 +248,11 @@ function RootNavigator() {
       return (
         <ConferencePicker
           cards={pickerCards(hideDemo)}
-          onPick={pick}
+          onPick={(id) => {
+            perfReset('home-content');
+            perfMark('picker-pick');
+            pick(id);
+          }}
           my={my}
           onOpenProfile={() => setProfileOpen(true)}
         />

@@ -24,6 +24,7 @@ export function useTracks() {
     [],
     (id, d) => ({ id, ...d }) as Track,
     (a, b) => a.name.localeCompare(b.name),
+    { snapshot: 'tracks' },
   );
   const chosen = withFallback('tracks', data, status, FIXTURE_TRACKS, modes);
   return { tracks: chosen.data ?? [], isFixture: chosen.isFixture, error, retry };

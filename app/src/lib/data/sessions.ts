@@ -62,6 +62,8 @@ export function useSessions() {
     // without a start time would otherwise throw out of `localeCompare` and
     // cost the whole agenda, not just its own row.
     (a, b) => (a.startsAtLocal ?? '').localeCompare(b.startsAtLocal ?? ''),
+    // Drawn from the phone's last copy on a cold start (T539).
+    { snapshot: 'sessions' },
   );
 
   // `null` is preserved rather than collapsed to `[]`: every screen reading this

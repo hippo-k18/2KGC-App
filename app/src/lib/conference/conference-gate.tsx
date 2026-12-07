@@ -107,23 +107,26 @@ export function ConferenceGate({ children }: { children: ReactNode }) {
       const stored = parseConferenceChoice(
         await AsyncStorage.getItem(CONFERENCE_CHOICE_KEY).catch(() => null),
       );
-      // A remembered KGC 2027 opens straight away; anything else waits for the
-      // kill switch, so a hidden demo is never entered from memory.
-      if (stored === 'kgc-2027') {
-        if (!live) return;
-        setChoice(stored);
-        setLoaded(true);
-        void readHideDemo().then((h) => live && setHideDemo(h));
-        return;
-      }
-      const hidden = await readHideDemo();
+      // Nothing waits on the network (T539): the kill switch is taken from
+      // the last value this phone saw, the remembered conference opens at
+      // once, and the fresh value follows. Build 8 held a remembered Demo
+      // behind a REST read of up to 3.5 s on every cold start. If the fresh
+      // value hides a Demo that is open, it moves to KGC 2027 then, which is
+      // what the switch is for.
+      const cachedHidden = (await AsyncStorage.getItem(HIDE_DEMO_CACHE_KEY).catch(() => null)) === '1';
       if (!live) return;
-      setHideDemo(hidden);
-      const next = effectiveChoice(stored, hidden);
-      // A hidden demo is forgotten, not just skipped (T524 finding 3).
-      if (next !== stored && next) void AsyncStorage.setItem(CONFERENCE_CHOICE_KEY, next).catch(() => {});
-      setChoice(next);
+      const apply = (hidden: boolean) => {
+        setHideDemo(hidden);
+        const next = effectiveChoice(stored, hidden);
+        // A hidden demo is forgotten, not just skipped (T524 finding 3).
+        if (next !== stored && next) void AsyncStorage.setItem(CONFERENCE_CHOICE_KEY, next).catch(() => {});
+        setChoice((current) => (current === stored || current === null ? next : current));
+      };
+      apply(cachedHidden);
       setLoaded(true);
+      void readHideDemo().then((h) => {
+        if (live && h !== cachedHidden) apply(h);
+      });
     })();
     return () => {
       live = false;

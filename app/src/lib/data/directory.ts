@@ -61,6 +61,7 @@ export function useDirectory() {
       return { ...entry, interests: migrateInterests(entry.interests) };
     },
     (a, b) => a.name.localeCompare(b.name),
+    { snapshot: 'directory' },
   );
   const chosen = useMemo(
     () =>
@@ -136,6 +137,7 @@ export function useSpeakers() {
     [],
     (id, d) => ({ id, ...d }) as Speaker,
     (a, b) => a.name.localeCompare(b.name),
+    { snapshot: 'speakers' },
   );
   const chosen = useMemo(
     () =>
@@ -173,6 +175,8 @@ export function useSponsors() {
     () => query(collection(getDb(), COLLECTIONS.sponsors), where('eventId', '==', EVENT_ID)),
     [],
     (id, d) => ({ id, ...d }) as Sponsor,
+    undefined,
+    { snapshot: 'sponsors' },
   );
   const chosen = useMemo(
     () => withFallback('sponsors', real, status, FIXTURE_SPONSORS, modes),
