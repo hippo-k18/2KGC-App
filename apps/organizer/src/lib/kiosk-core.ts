@@ -374,6 +374,46 @@ export function openSession(secret: string, cookieKey: string, stationId: string
   }
 }
 
+/** Where the dashboard is served when nothing says otherwise. */
+export const DASHBOARD_ORIGIN = 'https://dashboard.knowledgegraph.tech';
+
+const LOOPBACK = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/i;
+
+/**
+ * The origin a middleware redirect should name (T542). Not `nextUrl.origin`:
+ * behind the droplet's Apache, Next is bound to 127.0.0.1 and reports itself
+ * as `http://localhost:PORT`, which on an attendee's laptop is nothing. A
+ * relative Location is not an option either: Next's middleware adapter parses
+ * it with no base and throws.
+ *
+ * So: the configured public origin when the browser asked for its host,
+ * either directly (`Host`) or through the proxy (`X-Forwarded-Host`, last
+ * value, which wins). A loopback host is only used when that is the host the
+ * browser itself asked for, which is local development. Anything else,
+ * including a host nobody configured, gets the configured origin: a header
+ * can never send the kiosk somewhere else.
+ */
+export function redirectOrigin(
+  headers: { host?: string | null; forwardedHost?: string | null; forwardedProto?: string | null },
+  configured: string | undefined = DASHBOARD_ORIGIN,
+): string {
+  let origin = DASHBOARD_ORIGIN;
+  try {
+    origin = new URL(configured || DASHBOARD_ORIGIN).origin;
+  } catch {}
+  // The host the browser asked for. Apache's mod_proxy appends it to
+  // X-Forwarded-Host, so the last value is the one our own proxy saw (earlier
+  // ones came from the client); with no proxy, Next copies Host there itself.
+  const asked = (headers.forwardedHost?.split(',').pop() || headers.host || '').trim().toLowerCase();
+  if (asked && LOOPBACK.test(asked)) {
+    const proto = headers.forwardedProto?.split(',').pop()?.trim() === 'https' ? 'https' : 'http';
+    // Next writes 127.0.0.1 as localhost in X-Forwarded-Host; keep the Host the browser used.
+    const host = (headers.host ?? '').trim().toLowerCase();
+    return `${proto}://${LOOPBACK.test(host) ? host : asked}`;
+  }
+  return origin;
+}
+
 /** Is this path the kiosk itself? Everything else is locked while the kiosk cookie is set. */
 export function isKioskPath(path: string): boolean {
   return path === KIOSK_PATH || path.startsWith(`${KIOSK_PATH}/`);

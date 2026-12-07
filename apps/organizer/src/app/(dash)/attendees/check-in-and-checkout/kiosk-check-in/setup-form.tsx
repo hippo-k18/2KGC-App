@@ -1,6 +1,6 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useEffect } from 'react';
 import type { BadgeSize } from '@kgc/shared';
 import { startKioskAction, type StartKioskState } from './actions';
 
@@ -22,6 +22,11 @@ export function KioskSetupForm({
   defaultSize: BadgeSize;
 }) {
   const [state, action, pending] = useActionState<StartKioskState, FormData>(startKioskAction, {});
+  // A full page load, replacing this page in history: the kiosk document then
+  // holds nothing of the dashboard, and Back cannot return to it.
+  useEffect(() => {
+    if (state.started) window.location.replace(state.started);
+  }, [state.started]);
   return (
     <form action={action} className="kiosk-setup">
       <div className="form-row">
@@ -85,8 +90,8 @@ export function KioskSetupForm({
         kiosk, and the rest of the dashboard is locked.
       </p>
       {state.error ? <p className="error">{state.error}</p> : null}
-      <button type="submit" className="whova-btn-main primary" disabled={pending}>
-        {pending ? 'Starting…' : 'Start the kiosk on this device'}
+      <button type="submit" className="whova-btn-main primary" disabled={pending || Boolean(state.started)}>
+        {pending || state.started ? 'Starting…' : 'Start the kiosk on this device'}
       </button>
     </form>
   );

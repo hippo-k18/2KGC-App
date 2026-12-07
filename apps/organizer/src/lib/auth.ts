@@ -519,8 +519,25 @@ export async function currentKiosk(): Promise<KioskAccess | null> {
   const held = await heldKioskSession();
   if (!held) return null;
   const access = await accessFor(held.token);
-  if (!access || !canOpen(access.roles, '/attendees/check-in-and-checkout/kiosk-check-in')) return null;
+  if (!access || !canOpen(access.roles, '/attendees/check-in-and-checkout/kiosk-check-in')) {
+    // The staff session behind it is gone for good (signed out everywhere,
+    // removed, expired): end the station now, so the dashboard stops listing
+    // it as running, rather than waiting for somebody to press Sign in (T542).
+    await endHeldStation(held.stationId).catch(() => undefined);
+    return null;
+  }
   return { stationId: held.stationId, actor: access.email };
+}
+
+/** Mark a station ended, if it is not already, and throw its held session away. */
+async function endHeldStation(stationId: string): Promise<void> {
+  const ref = db().collection(COLLECTIONS.kioskStations).doc(stationId);
+  await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const s = snap.data() as KioskStationDoc;
+    tx.update(ref, { heldSession: FieldValue.delete(), updatedAt: new Date(), ...(s.endedAt ? {} : { endedAt: new Date() }) });
+  });
 }
 
 /**
@@ -547,11 +564,5 @@ export async function forgetKiosk(): Promise<void> {
   const kiosk = decodeKioskCookie(secret(), jar.get(KIOSK_COOKIE)?.value);
   jar.delete(KIOSK_COOKIE);
   if (!kiosk) return;
-  const ref = db().collection(COLLECTIONS.kioskStations).doc(kiosk.stationId);
-  await db().runTransaction(async (tx) => {
-    const snap = await tx.get(ref);
-    if (!snap.exists) return;
-    const s = snap.data() as KioskStationDoc;
-    tx.update(ref, { heldSession: FieldValue.delete(), updatedAt: new Date(), ...(s.endedAt ? {} : { endedAt: new Date() }) });
-  });
+  await endHeldStation(kiosk.stationId);
 }

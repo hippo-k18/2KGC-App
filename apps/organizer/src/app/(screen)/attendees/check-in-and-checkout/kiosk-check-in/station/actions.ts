@@ -41,7 +41,7 @@ export async function kioskExitAction(pin: string): Promise<ExitResult> {
   const kiosk = await currentKiosk();
   if (!kiosk) return { kind: 'signed-out' };
   const verdict = await tryPin(kiosk, String(pin ?? ''));
-  if (!verdict.ok) return verdict;
+  if (!verdict.ok) return verdict.ended ? { kind: 'signed-out' } : { ok: false, locked: verdict.locked, left: verdict.left };
   await exitKiosk(verdict.sealed);
   redirect('/attendees/check-in-and-checkout/kiosk-check-in');
 }

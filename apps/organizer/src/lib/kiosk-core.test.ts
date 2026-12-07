@@ -21,6 +21,7 @@ import {
   openHandle,
   openSession,
   pinMatches,
+  redirectOrigin,
   sealHandle,
   sealSession,
   searchPeople,
@@ -217,6 +218,32 @@ describe('the kiosk cookie', () => {
     expect(isKioskPath('/attendees/check-in-and-checkout/kiosk-check-in')).toBe(false);
     expect(isKioskPath(`${KIOSK_PATH}-evil`)).toBe(false);
     expect(isKioskPath('/login')).toBe(false);
+  });
+});
+
+describe('where a kiosk redirect points (T542)', () => {
+  const DASH = 'https://dashboard.knowledgegraph.tech';
+  it('names the public dashboard behind the proxy, never the localhost Next is bound to', () => {
+    expect(redirectOrigin({ host: 'dashboard.knowledgegraph.tech' }, DASH)).toBe(DASH);
+    expect(redirectOrigin({ host: '127.0.0.1:3100', forwardedHost: 'dashboard.knowledgegraph.tech' }, DASH)).toBe(DASH);
+    expect(redirectOrigin({ host: 'localhost:3100', forwardedHost: 'localhost:9, dashboard.knowledgegraph.tech', forwardedProto: 'https' }, DASH)).toBe(DASH);
+  });
+  it('never follows a header to another host', () => {
+    expect(redirectOrigin({ host: 'evil.example' }, DASH)).toBe(DASH);
+    expect(redirectOrigin({ host: 'dashboard.knowledgegraph.tech', forwardedHost: 'evil.example' }, DASH)).toBe(DASH);
+    expect(redirectOrigin({ host: 'localhost:3100', forwardedHost: 'evil.example' }, DASH)).toBe(DASH);
+    expect(redirectOrigin({ host: 'dashboard.knowledgegraph.tech', forwardedHost: 'localhost:3100' }, DASH)).toBe('http://localhost:3100');
+  });
+  it('stays on loopback only for a request that really came to loopback, as in development', () => {
+    expect(redirectOrigin({ host: 'localhost:3535' }, DASH)).toBe('http://localhost:3535');
+    expect(redirectOrigin({ host: '127.0.0.1:3100' }, undefined)).toBe('http://127.0.0.1:3100');
+    // Next itself copies Host into X-Forwarded-Host when no proxy set it.
+    expect(redirectOrigin({ host: 'localhost:3535', forwardedHost: 'localhost:3535' }, DASH)).toBe('http://localhost:3535');
+  });
+  it('uses the configured origin, or the default when that is missing or broken', () => {
+    expect(redirectOrigin({ host: 'staging.example' }, 'https://staging.example/')).toBe('https://staging.example');
+    expect(redirectOrigin({ host: 'x' }, undefined)).toBe(DASH);
+    expect(redirectOrigin({ host: 'x' }, 'not a url')).toBe(DASH);
   });
 });
 

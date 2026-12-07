@@ -1,6 +1,5 @@
 'use server';
 
-import { redirect } from 'next/navigation';
 import { enterKiosk, requireOrganizer } from '@/lib/auth';
 import { recordError } from '@/lib/errors';
 import { startStation } from '@/lib/kiosk';
@@ -8,6 +7,8 @@ import { KIOSK_PATH, badgeSize } from '@/lib/kiosk-core';
 
 export interface StartKioskState {
   error?: string;
+  /** Started: the form loads the kiosk with a full page load (see `KioskSetupForm`). */
+  started?: string;
 }
 
 /**
@@ -39,6 +40,8 @@ export async function startKioskAction(_prev: StartKioskState, formData: FormDat
     return { error: err instanceof Error ? err.message : 'Could not start the kiosk.' };
   }
   await enterKiosk(id);
-  // Outside the try: `redirect()` works by throwing.
-  redirect(KIOSK_PATH);
+  // Not `redirect()`: a client-side navigation would keep this page's React
+  // data, staff addresses included, in the kiosk's document (T542). The form
+  // does a full page load instead.
+  return { started: KIOSK_PATH };
 }

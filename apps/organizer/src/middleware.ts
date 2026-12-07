@@ -1,5 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { KIOSK_COOKIE, KIOSK_PATH, decodeKioskCookie, isKioskPath } from './lib/kiosk-core';
+import { KIOSK_COOKIE, KIOSK_PATH, decodeKioskCookie, isKioskPath, redirectOrigin } from './lib/kiosk-core';
 import { SESSION_COOKIE, cookieOptions, decodeSession, encodeSession, refreshSession } from './lib/session-core';
 
 /** The same literals are read in `lib/auth.ts`. Change both or neither. */
@@ -53,10 +53,28 @@ function kioskLock(request: NextRequest): NextResponse | null {
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     return new NextResponse('This browser is a check-in kiosk.', { status: 403 });
   }
-  const url = request.nextUrl.clone();
-  url.pathname = KIOSK_PATH;
-  url.search = '';
-  return NextResponse.redirect(url);
+  // Anything but a page load (the router's refresh after Start, a prefetch,
+  // Back inside the app router): refuse it with a non-RSC answer, which makes
+  // Next's router fall back to a full page load of the same address, and that
+  // load gets the redirect below. A redirect here would instead be followed
+  // as a soft navigation, carrying the dashboard page's data, staff addresses
+  // included, into the kiosk's document (T542). Next strips its own RSC
+  // headers before middleware runs, so this goes by the browser's
+  // Sec-Fetch-Mode instead; a client that sends none gets the redirect.
+  const mode = request.headers.get('sec-fetch-mode');
+  if (mode && mode !== 'navigate') {
+    return new NextResponse('This browser is a check-in kiosk.', { status: 409, headers: { 'content-type': 'text/plain' } });
+  }
+  // Not `request.nextUrl`: behind Apache that is http://localhost:PORT (T542).
+  const origin = redirectOrigin(
+    {
+      host: request.headers.get('host'),
+      forwardedHost: request.headers.get('x-forwarded-host'),
+      forwardedProto: request.headers.get('x-forwarded-proto'),
+    },
+    process.env.ORGANIZER_PUBLIC_ORIGIN,
+  );
+  return NextResponse.redirect(`${origin}${KIOSK_PATH}`, 307);
 }
 
 /**

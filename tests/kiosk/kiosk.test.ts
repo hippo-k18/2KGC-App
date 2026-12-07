@@ -347,6 +347,19 @@ describe('the exit PIN', () => {
     expect(await tryPin(ctx, '2468', new Date(t0.getTime() + 16 * 60_000))).toMatchObject({ ok: true });
     expect(await getStation(ctx.stationId)).toBeNull();
   });
+
+  it('an ended station releases nothing, counts nothing and audits one exit, however many PINs race (T542)', async () => {
+    const ctx = await station();
+    const results = await Promise.all([
+      ...Array.from({ length: 6 }, () => tryPin(ctx, '2468')),
+      ...Array.from({ length: 3 }, () => tryPin(ctx, '1111')),
+    ]);
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect((await db.collection(COLLECTIONS.auditLog).where('action', '==', 'kiosk.exit').get()).size).toBe(1);
+    expect(await tryPin(ctx, '2468')).toEqual({ ok: false, locked: false, left: 0, ended: true });
+    expect(await tryPin(ctx, '1111')).toEqual({ ok: false, locked: false, left: 0, ended: true });
+    expect((await db.collection(COLLECTIONS.auditLog).where('action', '==', 'kiosk.exit').get()).size).toBe(1);
+  });
 });
 
 describe('kiosk mode locks the dashboard', () => {
@@ -445,12 +458,17 @@ describe('kiosk mode locks the dashboard', () => {
     expect(await currentKiosk()).toBeNull();
   });
 
-  it('"Sign out on all devices" stops the kiosk too', async () => {
+  it('"Sign out on all devices" stops the kiosk too, and the station is marked ended at once (T542)', async () => {
     await signInOwner();
     const ctx = await station();
     await enterKiosk(ctx.stationId);
     await db.collection(COLLECTIONS.ownerSessions).doc(createHash('sha256').update(ACTOR).digest('hex')).set({ epoch: 'epoch-2' });
     expect(await currentKiosk()).toBeNull();
+    // The next kiosk call noticed: no Sign in press needed for the dashboard to show it ended.
+    const doc = (await db.collection(COLLECTIONS.kioskStations).doc(ctx.stationId).get()).data();
+    expect(doc?.endedAt).toBeTruthy();
+    expect(doc?.heldSession).toBeUndefined();
+    expect(await getStation(ctx.stationId)).toBeNull();
   });
 });
 
@@ -470,6 +488,30 @@ describe('the middleware sends a kiosk browser back to the kiosk', () => {
     expect(middleware(req('/tickets/orders', 'POST')).status).toBe(403);
     expect(middleware(req(KIOSK_PATH)).headers.get('location')).toBeNull();
     expect(middleware(req(KIOSK_PATH, 'POST')).status).toBe(200);
+
+    // Behind Apache, Next sees localhost; the redirect must still name the dashboard (T542).
+    const proxied = (headers: Record<string, string>) =>
+      middleware(new NextRequest(`http://localhost:3100/tickets/orders`, { headers: { cookie, ...headers } }));
+    for (const res of [
+      proxied({ host: 'dashboard.knowledgegraph.tech' }),
+      proxied({ host: '127.0.0.1:3100', 'x-forwarded-host': 'dashboard.knowledgegraph.tech', 'x-forwarded-proto': 'https' }),
+      proxied({ host: 'evil.example' }),
+    ]) {
+      expect(res.status).toBe(307);
+      const to = new URL(res.headers.get('location')!);
+      expect(to.origin).toBe('https://dashboard.knowledgegraph.tech');
+      expect(to.pathname).toBe(KIOSK_PATH);
+      expect(to.hostname).not.toBe('localhost');
+    }
+
+    // A router fetch is refused with plain text, so Next falls back to a full page load
+    // rather than following a redirect softly with the dashboard's data still in the page.
+    const rsc = middleware(new NextRequest('http://localhost:3100/attendees/check-in-and-checkout/kiosk-check-in', { headers: { cookie, 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } }));
+    expect(rsc.status).toBe(409);
+    expect(rsc.headers.get('location')).toBeNull();
+    expect(rsc.headers.get('content-type')).toContain('text/plain');
+    const nav = middleware(new NextRequest('http://localhost:3100/tickets/orders', { headers: { cookie, 'sec-fetch-mode': 'navigate' } }));
+    expect(nav.status).toBe(307);
 
     // A forged kiosk cookie is ignored, so it cannot be used to trap a browser either way.
     const forged = new NextRequest('http://localhost:3100/tickets/orders', { headers: { cookie: `${KIOSK_COOKIE}=forged.value` } });

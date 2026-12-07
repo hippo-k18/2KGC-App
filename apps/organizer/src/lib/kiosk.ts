@@ -204,12 +204,14 @@ export async function tryPin(
   ctx: KioskContext,
   pin: string,
   now = new Date(),
-): Promise<{ ok: true; sealed: string } | { ok: false; locked: boolean; left: number }> {
+): Promise<{ ok: true; sealed: string } | { ok: false; locked: boolean; left: number; ended?: true }> {
   const ref = db().collection(COLLECTIONS.kioskStations).doc(ctx.stationId);
   const verdict = await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     if (!snap.exists) return { ok: false as const, locked: false, left: 0 };
     const s = snap.data() as KioskStationDoc;
+    // Already ended (by another exit, or a forget): nothing to release, count or audit (T542).
+    if (s.endedAt) return { ok: false as const, locked: false, left: 0, ended: true as const };
     const lockedUntil = s.pinLockedUntil ? (s.pinLockedUntil as Timestamp).toMillis?.() ?? new Date(s.pinLockedUntil as Date).getTime() : null;
     const v = judgePin({ pinFailures: s.pinFailures ?? 0, lockedUntil }, pinMatches(pin, s.pinHash, s.pinSalt), now.getTime());
     const next = v.next!;
@@ -232,6 +234,7 @@ export async function tryPin(
   if ('newlyLocked' in verdict && verdict.newlyLocked) {
     await appendAudit({ actor: ctx.actor, action: 'kiosk.pinLocked', targetPath: ref.path, targetId: ctx.stationId, before: {}, after: { minutes: 15 } });
   }
+  if ('ended' in verdict && verdict.ended) return { ok: false, locked: false, left: 0, ended: true };
   return { ok: false, locked: verdict.locked, left: verdict.left };
 }
 
