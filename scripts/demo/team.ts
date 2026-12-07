@@ -31,8 +31,8 @@ export interface TeamMember {
   interests: string[];
   /**
    * Roles on the `roles` claim and on `users/{uid}.roles`. 'attendee' always.
-   * TODO(T523): 'sponsorManager' is a placeholder name for the sponsor
-   * manager role T523 is adding; rename it to T523's role once that merges.
+   * App roles only: the dashboard's Sponsor manager (T523's `sponsorManager`)
+   * is a `teamMembers` document, seeded for Poyao in `sponsors.ts`.
    */
   roles: string[];
 }
@@ -92,8 +92,8 @@ export const TEAM: readonly TeamMember[] = [
     company: 'KGC team',
     bio: 'I look after our sponsors and exhibitors. Come by the Expo Hall and say hello.',
     interests: [KG, RAG],
-    // TODO(T523): align 'sponsorManager' with T523's sponsor manager role name.
-    roles: ['attendee', 'sponsorManager'],
+    // Sponsor manager on the dashboard: `teamMembers`, seeded in sponsors.ts.
+    roles: ['attendee'],
   },
   {
     key: 'chase',

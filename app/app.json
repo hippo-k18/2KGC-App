@@ -11,7 +11,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "tech.knowledgegraph.kgc.preview",
       "appleTeamId": "2CCJX7WC3H",
-      "buildNumber": "7",
+      "buildNumber": "8",
       "icon": {
         "light": "./assets/images/icon.png",
         "dark": "./assets/images/icon-dark.png",
@@ -99,7 +99,7 @@
     },
     "android": {
       "package": "tech.knowledgegraph.kgc.preview",
-      "versionCode": 7,
+      "versionCode": 8,
       "permissions": [],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",

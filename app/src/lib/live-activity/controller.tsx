@@ -1,9 +1,10 @@
 import { useEffect, useMemo, useState } from 'react';
 import { AppState } from 'react-native';
 
-import { EVENT_ID, sessionSponsor, TIME_ZONE } from '@kgc/shared';
+import { sessionSponsor, TIME_ZONE } from '@kgc/shared';
 
 import { now } from '@/lib/clock';
+import { activeConference } from '@/lib/conference/conference';
 import { useSponsors } from '@/lib/data/directory';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import { useSessions } from '@/lib/data/sessions';
@@ -17,16 +18,16 @@ import { buildDayPlan, type SessionLike } from './timeline-core';
 const FOREGROUND_TICK_MS = 60_000;
 
 /**
- * Which conference the data on screen belongs to.
+ * Which conference the data on screen belongs to (T522).
  *
- * MERGE (T522): once the conference picker lands, return
- * `activeConference().id` from '@/lib/conference/conference'. The data needs
- * no change, because `useSessions()` and `useSavedSessions()` read through
- * `getDb()`, which already points at the selected conference's project; this
- * id only makes a switch replace the activity instead of updating it.
+ * The data needs no switch of its own, because `useSessions()` and
+ * `useSavedSessions()` read through `getDb()`, which already points at the
+ * selected conference's project. This id is in the activity's attributes, so a
+ * switch replaces the activity instead of updating it with the other event's
+ * session ids.
  */
 function conferenceId(): string {
-  return EVENT_ID;
+  return activeConference().id;
 }
 
 /**

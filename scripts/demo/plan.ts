@@ -24,7 +24,7 @@ import {
 } from '../../app/src/data/demo/community.js';
 import { TODAY_INDEX, anchorShiftHours, rollSession, rolledDays, weekdayName } from './dates.js';
 import { leftoverFixtureIds, rekey, rekeyAll, toNative, type DemoWrite } from './rekey.js';
-import { sponsorWrites } from './sponsors.js';
+import { sponsoredSessions, sponsorWrites } from './sponsors.js';
 import { TEAM, authorUid, teamByKey, teamUid, type TeamMember } from './team.js';
 import { TEAM_ON_FIXTURE_POSTS, TEAM_POSTS, type TeamReplySpec } from './team-posts.js';
 
@@ -86,6 +86,22 @@ export interface DemoPlan {
 
 const HOUR = 3_600_000;
 
+/**
+ * Each team member's My schedule (T529), by `team.ts` key: four of today's
+ * sessions. The first is the sponsored two-hour workshop in the 10:00 block,
+ * so for two hours after `demo:reset` the Live Activity shows "Now" with its
+ * "Sponsored by" chip and an "Up next".
+ */
+export const TEAM_SCHEDULE: Readonly<Record<string, readonly string[]>> = {
+  hartigan: ['dx-s-205', 'dx-s-206', 'dx-s-209', 'dx-s-213'],
+  francois: ['dx-s-205', 'dx-s-209', 'dx-s-212', 'dx-s-214'],
+  hippolyte: ['dx-s-205', 'dx-s-207', 'dx-s-210', 'dx-s-214'],
+  thomas: ['dx-s-205', 'dx-s-208', 'dx-s-211', 'dx-s-213'],
+  poyao: ['dx-s-205', 'dx-s-208', 'dx-s-211', 'dx-s-212'],
+  chase: ['dx-s-205', 'dx-s-206', 'dx-s-209', 'dx-s-214'],
+  min: ['dx-s-205', 'dx-s-207', 'dx-s-212', 'dx-s-213'],
+};
+
 const TRACK_INTEREST: Record<string, string> = {
   'dx-track-kg': 'Knowledge Graphs',
   'dx-track-rag': 'GenAI & LLMs',
@@ -123,6 +139,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
 
   // --- sessions, rolled to this week --------------------------------------
   const sessionMeta = new Map<string, { title: string; dayIndex: number; room?: string }>();
+  const sponsored = sponsoredSessions();
   for (const s of FIXTURE_SESSIONS) {
     const id = rekey(s.id);
     const dayIndex = FIXTURE_DAYS.indexOf(s.day);
@@ -154,6 +171,8 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
       stableGuid: `${id}@demo-conference.kgc`,
       qaEnabled,
       pollsEnabled: POLL_SESSIONS.includes(id),
+      // The "Sponsored by" chip (T523). Not a merge write, so absent clears it.
+      sponsorId: sponsored.get(id),
     });
   }
 
@@ -282,6 +301,17 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
       },
       true,
     );
+  }
+
+  // My schedule for the team (T529): today's sessions, so the Live Activity
+  // has something to follow (see TEAM_SCHEDULE).
+  for (const { member, uid } of team) {
+    for (const sid of TEAM_SCHEDULE[member.key] ?? []) {
+      if (!sessionMeta.has(sid)) throw new Error(`Team schedule names no session ${sid}`);
+      put(`${COLLECTIONS.users}/${uid}/${SUBCOLLECTIONS.savedSessions}/${sid}`, {
+        sessionId: sid, savedAt: at(20), remind: false,
+      });
+    }
   }
 
   // --- community ------------------------------------------------------------
@@ -514,7 +544,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
   // the `registered` claim (which the demo sign-in gives everyone) gets in.
   settings(APP_ACCESS_KEY, { closesAtMs: 0, readOnlyFromMs: 0, messagingEnabled: true, joinCodeRequired: false });
 
-  writes.push(...sponsorWrites(photoOrigin, now));
+  writes.push(...sponsorWrites(photoOrigin, now, organizer));
 
   const leftovers = leftoverFixtureIds(writes);
   if (leftovers.length) throw new Error(`demo- ids left after re-keying: ${leftovers.slice(0, 5).join(', ')}`);

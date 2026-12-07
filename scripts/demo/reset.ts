@@ -14,7 +14,16 @@
  *                    recreates the team's; testers get a new account at their
  *                    next sign-in.
  *
- * Takes the seed's flags too (--photo-origin, --anchor-now). Same guard as the
+ *   --no-anchor      keep the fixture's local times (08:00 to 20:00 in the
+ *                    event's zone) instead of anchoring to now.
+ *
+ * A reset anchors to now by default (T529): today's 10:00 block, with the
+ * two-hour workshop, starts at the top of the current hour, so sessions are
+ * live straight after a reset and the Live Activity has something to show.
+ * Late in the evening (event time) that pushes the rest of today past
+ * midnight; a scheduled nightly reset should pass --no-anchor.
+ *
+ * Takes the seed's other flags too (--photo-origin). Same guard as the
  * seed: refuses unless the project is exactly kgc-demo-event.
  */
 import { pathToFileURL } from 'node:url';
@@ -33,6 +42,11 @@ export function resetModeFromArgv(argv: readonly string[]): ResetMode {
   if (soft === hard) throw new Error('Say exactly one of --soft or --hard.');
   if (soft && wipe) throw new Error('--wipe-accounts goes with --hard only.');
   return soft ? { kind: 'soft' } : { kind: 'hard', wipeAccounts: wipe };
+}
+
+/** The seed options a reset runs with: anchored to now unless --no-anchor. */
+export function resetSeedOptions(argv: readonly string[]) {
+  return { ...seedOptionsFromArgv(argv), anchorNow: !argv.includes('--no-anchor') };
 }
 
 export async function deleteAllCollections(admin: DemoAdmin): Promise<string[]> {
@@ -67,7 +81,7 @@ export async function runReset(admin: DemoAdmin, mode: ResetMode, argv: readonly
   } else {
     console.log('Soft reset: reseeding, testers\' content stays.');
   }
-  return runSeed(admin, seedOptionsFromArgv(argv));
+  return runSeed(admin, resetSeedOptions(argv));
 }
 
 async function main() {

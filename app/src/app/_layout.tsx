@@ -43,6 +43,7 @@ import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settin
 import { initAppearance } from '@/lib/appearance';
 // Defines the Live Activity's background refresh task at startup (T528).
 import '@/lib/live-activity/background';
+import { usePendingLiveActivityLink } from '@/lib/live-activity/pending-link';
 
 SplashScreen.preventAutoHideAsync();
 // Light unless this phone chose otherwise on Me (T480).
@@ -144,6 +145,20 @@ function RootNavigator() {
     moved.current = key;
     router.replace(redirectTo);
   }, [redirectTo, pathname, navReady, router]);
+
+  // A Live Activity tap from a cold start, or while the entry is showing, is
+  // held until the conference's tabs are on screen, then opened (T529).
+  usePendingLiveActivityLink(
+    !entry &&
+      Boolean(user) &&
+      !loading &&
+      gate.kind === 'app' &&
+      navReady &&
+      accessState !== 'closed' &&
+      !joinCodeNeeded(access, profile) &&
+      pathname !== '/' &&
+      pathname !== '/login',
+  );
 
   useEffect(() => {
     if (!loading) return;
