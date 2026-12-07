@@ -72,13 +72,19 @@ export const SEARCH_CAPS = [
   { max: 600, windowMs: HOUR },
   { max: 3000, windowMs: DAY },
 ];
-/** Wrong email addresses one kiosk may take, across everybody. */
+/**
+ * Wrong email addresses one kiosk may take, across everybody. The day cap
+ * bounds how many people one kiosk can lock out (3 wrong each) in a day: at
+ * most 33. Once any of these is full, name search pauses on that kiosk and
+ * points to the desk; scanning still works (T538).
+ */
 export const CONFIRM_FAILURE_CAPS = [
   { max: 10, windowMs: MINUTE },
   { max: 60, windowMs: HOUR },
+  { max: 100, windowMs: DAY },
 ];
 
-/** The kiosk cookie. Holds the organizer's own session while the dashboard is locked. */
+/** The kiosk cookie: a kiosk id and a random key, never a session (see `KioskCookie`). */
 export const KIOSK_COOKIE = 'kgc_kiosk';
 /** Where the kiosk lives. The middleware sends every other path here while the cookie is set. */
 export const KIOSK_PATH = '/attendees/check-in-and-checkout/kiosk-check-in/station';
@@ -103,8 +109,13 @@ export function fold(s: string): string {
 export function nameParts(name: string): { first: string; initial: string } {
   const words = name.trim().split(/\s+/).filter(Boolean);
   const first = words[0] ?? '';
-  const last = words.length > 1 ? words[words.length - 1] : '';
-  return { first, initial: last ? last[0].toUpperCase() : '' };
+  // The initial is the first letter of the last word that has one, taken by
+  // code point, so "Zoë O'Brien 🎉" is "Zoë O." and never half an emoji.
+  let initial = '';
+  for (let i = words.length - 1; i > 0 && !initial; i--) {
+    initial = Array.from(words[i]).find((c) => /\p{L}/u.test(c)) ?? '';
+  }
+  return { first, initial: initial.toLocaleUpperCase() };
 }
 
 /** "Ada N." — what the kiosk shows for a person. */
@@ -281,17 +292,33 @@ export function judgePin(state: PinState, correct: boolean, now: number): PinVer
 // ---------------------------------------------------------------------------
 
 /**
- * What the kiosk cookie carries: which kiosk this browser is, and the
- * organizer's own signed session, moved out of the session cookie.
+ * What the kiosk cookie carries: which kiosk this browser is, and a random
+ * key. Never the organizer's session (T538 gate): a signed cookie is readable,
+ * so anybody at the kiosk with DevTools could have lifted a session from it
+ * and opened the dashboard without the PIN.
  *
- * Moving it is the lock. With no session cookie, every dashboard page and
- * action finds nobody signed in, so clearing this cookie leaves a signed-out
- * browser rather than an open dashboard. The PIN puts the session back.
+ * The session itself stays on the server. `enterKiosk()` seals it with
+ * `sealSession()` under a key made from the server secret AND this cookie's
+ * key, and stores the sealed bytes on the server-only `kioskStations` doc. So:
+ *
+ *  - the cookie alone is a kiosk id and 32 random bytes: it opens the kiosk's
+ *    four actions and nothing else;
+ *  - the Firestore doc alone cannot be opened without the cookie;
+ *  - the PIN is what gets the session back: `tryPin()` hands the sealed bytes
+ *    out of the same transaction that checks it, and removes them.
+ *
+ * Moving the session out of the session cookie is still the lock: with no
+ * session cookie, every dashboard page and action finds nobody signed in.
  */
 export interface KioskCookie {
   stationId: string;
-  /** The organizer's `kgc_console_session` value, as it was. */
-  session: string;
+  /** 32 random bytes, base64url. Half of the key to the held session. */
+  key: string;
+}
+
+/** A fresh key for one kiosk start. */
+export function newKioskKey(): string {
+  return randomBytes(32).toString('base64url');
 }
 
 function mac(secret: string, payload: string): string {
@@ -299,7 +326,7 @@ function mac(secret: string, payload: string): string {
 }
 
 export function encodeKioskCookie(secret: string, value: KioskCookie): string {
-  const payload = Buffer.from(JSON.stringify(value)).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ stationId: value.stationId, key: value.key })).toString('base64url');
   return `${payload}.${mac(secret, payload)}`;
 }
 
@@ -311,9 +338,37 @@ export function decodeKioskCookie(secret: string, token: string | undefined): Ki
   const b = Buffer.from(mac(secret, payload));
   if (a.length !== b.length || !timingSafeEqual(a, b)) return null;
   try {
-    const v = JSON.parse(Buffer.from(payload, 'base64url').toString()) as KioskCookie;
-    if (typeof v.stationId !== 'string' || !v.stationId || typeof v.session !== 'string' || !v.session) return null;
-    return v;
+    const v = JSON.parse(Buffer.from(payload, 'base64url').toString()) as Partial<KioskCookie>;
+    if (typeof v.stationId !== 'string' || !v.stationId || typeof v.key !== 'string' || v.key.length < 40) return null;
+    return { stationId: v.stationId, key: v.key };
+  } catch {
+    return null;
+  }
+}
+
+function sessionKey(secret: string, cookieKey: string): Buffer {
+  return createHash('sha256').update(`kiosk-session\u0000${secret}\u0000${cookieKey}`).digest();
+}
+
+/** The organizer's session, sealed to one kiosk start. Stored server-side only. */
+export function sealSession(secret: string, cookieKey: string, stationId: string, session: string): string {
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', sessionKey(secret, cookieKey), iv);
+  cipher.setAAD(Buffer.from(stationId));
+  const body = Buffer.concat([cipher.update(session), cipher.final()]);
+  return Buffer.concat([iv, cipher.getAuthTag(), body]).toString('base64url');
+}
+
+/** The held session, or null for the wrong cookie key, kiosk or secret. */
+export function openSession(secret: string, cookieKey: string, stationId: string, sealed: string | null | undefined): string | null {
+  if (!sealed) return null;
+  try {
+    const raw = Buffer.from(sealed, 'base64url');
+    if (raw.length < 29) return null;
+    const decipher = createDecipheriv('aes-256-gcm', sessionKey(secret, cookieKey), raw.subarray(0, 12));
+    decipher.setAAD(Buffer.from(stationId));
+    decipher.setAuthTag(raw.subarray(12, 28));
+    return Buffer.concat([decipher.update(raw.subarray(28)), decipher.final()]).toString() || null;
   } catch {
     return null;
   }

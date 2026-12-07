@@ -9,7 +9,9 @@ import { getStation, kioskConfirm, kioskScan, kioskSearch, tryPin, type KioskOut
  * kiosk's guard, never at `requireOrganizer()`: this browser holds no
  * dashboard session while it is a kiosk, so a dashboard action posted from
  * here finds nobody signed in. These four can do exactly what the kiosk
- * screen does, for the one kiosk named in the signed cookie, and nothing else.
+ * screen does, for the one kiosk named in the signed cookie, and nothing else. The cookie
+ * holds no session (T538): the organizer's is sealed server-side and only the
+ * PIN releases it.
  */
 
 type SignedOut = { kind: 'signed-out' };
@@ -40,7 +42,7 @@ export async function kioskExitAction(pin: string): Promise<ExitResult> {
   if (!kiosk) return { kind: 'signed-out' };
   const verdict = await tryPin(kiosk, String(pin ?? ''));
   if (!verdict.ok) return verdict;
-  await exitKiosk();
+  await exitKiosk(verdict.sealed);
   redirect('/attendees/check-in-and-checkout/kiosk-check-in');
 }
 

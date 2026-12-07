@@ -47,9 +47,10 @@ import {
   startStation,
   tryPin,
 } from '@/lib/kiosk';
-import { KIOSK_COOKIE, MAX_CONFIRM_FAILURES, SEARCH_CAPS, kioskDeviceId } from '@/lib/kiosk-core';
+import { CONFIRM_FAILURE_CAPS, KIOSK_COOKIE, MAX_CONFIRM_FAILURES, SEARCH_CAPS, kioskDeviceId, newKioskKey } from '@/lib/kiosk-core';
 import { SESSION_COOKIE, encodeSession, newSession } from '@/lib/session-core';
-import { currentAccess, currentKiosk, enterKiosk, exitKiosk } from '@/lib/auth';
+import { limitId } from '@kgc/scripts/src/lib/rate-limit';
+import { currentAccess, currentKiosk, enterKiosk, exitKiosk, forgetKiosk } from '@/lib/auth';
 
 let db: Firestore;
 const ACTOR = 'owner@example.com';
@@ -223,13 +224,60 @@ describe('confirming with the email address', () => {
     const ctx = await station();
     for (let i = 0; i < 20; i++) await reg(`reg_sam${i}`, { name: `Sam${i}x Jones`, email: `sam${i}@example.org` });
     resetScanCaches();
+    // Handles taken first: once the cap is full, search pauses and hands out no more.
+    const handles: string[] = [];
+    for (let i = 0; i < 12; i++) handles.push(await handleFor(ctx, `sam${i}x`));
     const results: string[] = [];
-    for (let i = 0; i < 12; i++) {
-      const r = await kioskConfirm(ctx, await handleFor(ctx, `sam${i}x`), 'guess@example.org');
+    for (const h of handles) {
+      const r = await kioskConfirm(ctx, h, 'guess@example.org');
       results.push(r.kind === 'desk' ? r.reason : r.kind);
     }
     expect(results.slice(0, 10).every((k) => k === 'wrong-email')).toBe(true);
     expect(results.slice(10)).toEqual(['busy', 'busy']);
+    expect(await kioskSearch(ctx, 'sam15x')).toEqual({ kind: 'paused' });
+  });
+
+  it('holds the three-try lock when guesses race (T538)', async () => {
+    const ctx = await station();
+    const h = await handleFor(ctx, 'cleo');
+    const wrong = Array.from({ length: 6 }, (_, i) => kioskConfirm(ctx, h, `guess${i}@example.org`));
+    const results = await Promise.all([...wrong, kioskConfirm(ctx, h, 'cleo@example.org')]);
+    const kinds = results.map((r) => (r.kind === 'desk' ? r.reason : r.kind));
+    // Exactly three wrong addresses were counted, whatever the interleaving:
+    // two answered "wrong" and the third locked; every later guess read a full counter.
+    const counter = (await db.collection(COLLECTIONS.rateLimits).doc(limitId('kiosk-person', 'fail', 'reg_cleo')).get()).data();
+    expect((Object.values(counter!.windows)[0] as { count: number }).count).toBe(MAX_CONFIRM_FAILURES);
+    expect(kinds.slice(0, 6).filter((k) => k === 'wrong-email')).toHaveLength(MAX_CONFIRM_FAILURES - 1);
+    expect(kinds.slice(0, 6).every((k) => k === 'wrong-email' || k === 'locked')).toBe(true);
+    // The right address got in only if it was judged before the third wrong one.
+    const checkedIn = (await checkIn('event-door', 'reg_cleo')).exists;
+    expect(kinds[6]).toBe(checkedIn ? 'welcome' : 'locked');
+  });
+
+  it('caps wrong addresses per kiosk per day, then pauses name search there and points to the desk (T538)', async () => {
+    const ctx = await station();
+    const dayCap = CONFIRM_FAILURE_CAPS.find((c) => c.windowMs === 24 * 60 * 60_000)!.max;
+    expect(dayCap).toBeLessThanOrEqual(100);
+    const people = Math.ceil(dayCap / MAX_CONFIRM_FAILURES) + 1;
+    for (let i = 0; i < people; i++) await reg(`reg_day${i}`, { name: `Dee${i}q Jones`, email: `dee${i}@example.org` });
+    resetScanCaches();
+    // One wrong address every 14 minutes: the minute and hour caps never bite, only the day cap.
+    const t0 = Date.now();
+    const at = (n: number) => new Date(t0 + n * 14 * 60_000);
+    for (let n = 0; n < dayCap; n++) {
+      const found = await kioskSearch(ctx, `dee${Math.floor(n / MAX_CONFIRM_FAILURES)}q`, at(n));
+      if (found.kind !== 'found') throw new Error(`search ${n}: ${found.kind}`);
+      const r = await kioskConfirm(ctx, found.matches[0].handle, `nope${n}@example.org`, at(n));
+      expect(['wrong-email', 'desk']).toContain(r.kind);
+    }
+    // Still the same day: name search is paused at this kiosk, so it offers nobody to lock out.
+    expect(await kioskSearch(ctx, 'cleo', at(dayCap))).toEqual({ kind: 'paused' });
+    // Scanning still works while name search is paused.
+    const qr = (await db.collection(COLLECTIONS.registrations).doc('reg_cleo').get()).data()!.qrSecret as string;
+    expect((await kioskScan(ctx, qr)).kind).toBe('welcome');
+    // Another kiosk is not affected.
+    const other = await station();
+    expect((await kioskSearch(other, 'adam')).kind).toBe('found');
   });
 
   it('refuses a handle from another kiosk, or a forged one', async () => {
@@ -296,7 +344,7 @@ describe('the exit PIN', () => {
     expect(await tryPin(ctx, '2468', new Date(t0.getTime() + 60_000))).toEqual({ ok: false, locked: true, left: 0 });
     expect((await db.collection(COLLECTIONS.auditLog).where('action', '==', 'kiosk.pinLocked').get()).size).toBe(1);
     expect(await getStation(ctx.stationId)).not.toBeNull();
-    expect(await tryPin(ctx, '2468', new Date(t0.getTime() + 16 * 60_000))).toEqual({ ok: true });
+    expect(await tryPin(ctx, '2468', new Date(t0.getTime() + 16 * 60_000))).toMatchObject({ ok: true });
     expect(await getStation(ctx.stationId)).toBeNull();
   });
 });
@@ -326,9 +374,65 @@ describe('kiosk mode locks the dashboard', () => {
     jar.delete(KIOSK_COOKIE);
     expect(await currentAccess()).toBeNull();
     jar.set(KIOSK_COOKIE, saved);
-    await exitKiosk();
+    const verdict = await tryPin(ctx, '2468');
+    if (!verdict.ok) throw new Error('PIN refused');
+    await exitKiosk(verdict.sealed);
     expect(jar.has(KIOSK_COOKIE)).toBe(false);
     expect((await currentAccess())?.email).toBe(ACTOR);
+    // The held session left the server with the PIN exit, and the station ended.
+    expect((await db.collection(COLLECTIONS.kioskStations).doc(ctx.stationId).get()).data()?.heldSession).toBeUndefined();
+    expect(await getStation(ctx.stationId)).toBeNull();
+  });
+
+  it('nothing in the kiosk cookie is a usable dashboard session (T538)', async () => {
+    await signInOwner();
+    const original = jar.get(SESSION_COOKIE)!;
+    const ctx = await station();
+    await enterKiosk(ctx.stationId);
+    const cookie = jar.get(KIOSK_COOKIE)!;
+    // The session is nowhere in the cookie, in any encoding.
+    const [payload, mac] = cookie.split('.');
+    const decoded = Buffer.from(payload, 'base64url').toString();
+    for (const part of original.split('.')) {
+      expect(cookie).not.toContain(part);
+      expect(decoded).not.toContain(part);
+    }
+    // Every piece of it, set as the session cookie, signs nobody in.
+    const body = JSON.parse(decoded) as Record<string, string>;
+    expect(Object.keys(body).sort()).toEqual(['key', 'stationId']);
+    const candidates = [cookie, payload, mac, decoded, ...Object.values(body), `${body.key}.${mac}`, `${payload}.${body.key}`];
+    for (const value of candidates) {
+      jar.set(SESSION_COOKIE, value);
+      expect(await currentAccess()).toBeNull();
+    }
+    jar.delete(SESSION_COOKIE);
+    // The server copy is sealed: not the session either, and useless without this cookie's key.
+    const held = (await db.collection(COLLECTIONS.kioskStations).doc(ctx.stationId).get()).data()?.heldSession as string;
+    expect(held).toBeTruthy();
+    expect(held).not.toContain(original);
+    jar.set(SESSION_COOKIE, held);
+    expect(await currentAccess()).toBeNull();
+    jar.delete(SESSION_COOKIE);
+    // A cookie re-signed with a different key cannot open it: currentKiosk() needs both halves.
+    const { encodeKioskCookie } = await import('@/lib/kiosk-core');
+    jar.set(KIOSK_COOKIE, encodeKioskCookie(SECRET, { stationId: ctx.stationId, key: newKioskKey() }));
+    expect(await currentKiosk()).toBeNull();
+    // And a sealed session handed to exitKiosk() from the wrong browser restores nothing.
+    await exitKiosk(held);
+    expect(jar.has(SESSION_COOKIE)).toBe(false);
+  });
+
+  it('forgetting a dead kiosk ends the station and throws its held session away', async () => {
+    await signInOwner();
+    const ctx = await station();
+    await enterKiosk(ctx.stationId);
+    await db.collection(COLLECTIONS.ownerSessions).doc(createHash('sha256').update(ACTOR).digest('hex')).set({ epoch: 'epoch-2' });
+    expect(await currentKiosk()).toBeNull();
+    await forgetKiosk();
+    expect(jar.has(KIOSK_COOKIE)).toBe(false);
+    const doc = (await db.collection(COLLECTIONS.kioskStations).doc(ctx.stationId).get()).data();
+    expect(doc?.heldSession).toBeUndefined();
+    expect(doc?.endedAt).toBeTruthy();
   });
 
   it('a kiosk cookie for another station cannot be forged', async () => {
@@ -355,7 +459,7 @@ describe('the middleware sends a kiosk browser back to the kiosk', () => {
     const { NextRequest } = await import('../../apps/organizer/node_modules/next/server.js');
     const { middleware } = await import('@/middleware');
     const { encodeKioskCookie, KIOSK_PATH } = await import('@/lib/kiosk-core');
-    const cookie = `${KIOSK_COOKIE}=${encodeKioskCookie(SECRET, { stationId: 'st1', session: 'x.y' })}`;
+    const cookie = `${KIOSK_COOKIE}=${encodeKioskCookie(SECRET, { stationId: 'st1', key: newKioskKey() })}`;
     const req = (path: string, method = 'GET') =>
       new NextRequest(`http://localhost:3100${path}`, { method, headers: { cookie } });
 

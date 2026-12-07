@@ -85,7 +85,7 @@ export type KioskOutcome =
   | { kind: 'desk'; reason: 'unknown' | 'cancelled' | 'locked' | 'busy' | 'expired' | 'error' };
 
 export type KioskSearchResult =
-  | { kind: 'short' | 'none' | 'many' | 'busy' | 'error' }
+  | { kind: 'short' | 'none' | 'many' | 'busy' | 'paused' | 'error' }
   | { kind: 'found'; matches: { handle: string; display: string; company?: string }[] };
 
 const store = () => db() as unknown as Firestore;
@@ -204,7 +204,7 @@ export async function tryPin(
   ctx: KioskContext,
   pin: string,
   now = new Date(),
-): Promise<{ ok: true } | { ok: false; locked: boolean; left: number }> {
+): Promise<{ ok: true; sealed: string } | { ok: false; locked: boolean; left: number }> {
   const ref = db().collection(COLLECTIONS.kioskStations).doc(ctx.stationId);
   const verdict = await db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
@@ -218,13 +218,16 @@ export async function tryPin(
       pinFailures: next.pinFailures,
       pinLockedUntil: next.lockedUntil ? Timestamp.fromMillis(next.lockedUntil) : null,
       updatedAt: now,
-      ...(v.ok ? { endedAt: now } : {}),
+      // The right PIN ends the station and releases the held session, once.
+      ...(v.ok ? { endedAt: now, heldSession: FieldValue.delete() } : {}),
     });
-    return v.ok ? { ok: true as const } : { ok: false as const, locked: v.locked, left: v.left, newlyLocked: v.locked && !wasLocked };
+    return v.ok
+      ? { ok: true as const, sealed: s.heldSession ?? '' }
+      : { ok: false as const, locked: v.locked, left: v.left, newlyLocked: v.locked && !wasLocked };
   });
   if (verdict.ok) {
     await appendAudit({ actor: ctx.actor, action: 'kiosk.exit', targetPath: ref.path, targetId: ctx.stationId, before: {}, after: { ended: true } });
-    return { ok: true };
+    return { ok: true, sealed: verdict.sealed };
   }
   if ('newlyLocked' in verdict && verdict.newlyLocked) {
     await appendAudit({ actor: ctx.actor, action: 'kiosk.pinLocked', targetPath: ref.path, targetId: ctx.stationId, before: {}, after: { minutes: 15 } });
@@ -258,6 +261,8 @@ const stationFailLimit = (stationId: string) => limitId('kiosk-confirm', 'fail',
  */
 export async function kioskSearch(ctx: KioskContext, query: string, now = new Date()): Promise<KioskSearchResult> {
   const q = query.slice(0, 120);
+  // Too many wrong addresses at this kiosk: stop offering names to guess at.
+  if (await full(stationFailLimit(ctx.stationId), 'kiosk-confirm', CONFIRM_FAILURE_CAPS, now)) return { kind: 'paused' };
   const allowed = await takeAllowance(store(), [
     { id: limitId('kiosk-search', 'ip', ctx.stationId), kind: 'kiosk-search', caps: SEARCH_CAPS },
   ], now);
@@ -326,50 +331,55 @@ export async function kioskConfirm(
 ): Promise<KioskOutcome> {
   const registrationId = openHandle(secret(), handle, ctx.stationId, now.getTime());
   if (!registrationId) return { kind: 'desk', reason: 'expired' };
+  const typed = typedEmail.slice(0, 200);
+  const limits = db().collection(COLLECTIONS.rateLimits);
+  const personRef = limits.doc(personLimit(registrationId));
+  const stationRef = limits.doc(stationFailLimit(ctx.stationId));
+  const regRef = db().collection(COLLECTIONS.registrations).doc(registrationId);
   try {
-    const [personFull, stationFull] = await Promise.all([
-      full(personLimit(registrationId), 'kiosk-person', PERSON_CAPS, now),
-      full(stationFailLimit(ctx.stationId), 'kiosk-confirm', CONFIRM_FAILURE_CAPS, now),
-    ]);
-    if (personFull) return { kind: 'desk', reason: 'locked' };
-    if (stationFull) return { kind: 'desk', reason: 'busy' };
+    // One transaction reads both counters and the registration, judges the
+    // address, and on a wrong one counts it (T538). Two guesses racing for the
+    // same person therefore serialise on the counter: once three wrong ones
+    // have counted, every later guess, right or wrong, reads a full counter.
+    type Verdict =
+      | { kind: 'locked' | 'busy' | 'unknown' }
+      | { kind: 'wrong'; left: number; nowLocked: boolean }
+      | { kind: 'right'; reg: RegistrationDoc };
+    const verdict = await db().runTransaction<Verdict>(async (tx) => {
+      const [personSnap, stationSnap, regSnap] = await Promise.all([tx.get(personRef), tx.get(stationRef), tx.get(regRef)]);
+      const personNext = tickCaps(personSnap.data() as CapsCounterDoc | undefined, 'kiosk-person', now, PERSON_CAPS);
+      if (!personNext) return { kind: 'locked' };
+      const stationNext = tickCaps(stationSnap.data() as CapsCounterDoc | undefined, 'kiosk-confirm', now, CONFIRM_FAILURE_CAPS);
+      if (!stationNext) return { kind: 'busy' };
+      const reg = regSnap.data() as RegistrationDoc | undefined;
+      if (!reg || reg.eventId !== EVENT_ID) return { kind: 'unknown' };
+      if (emailMatches({ email: reg.email, altEmails: reg.altEmails }, typed)) return { kind: 'right', reg };
+      tx.set(personRef, personNext);
+      tx.set(stationRef, stationNext);
+      const used = personNext.windows[String(PERSON_CAPS[0].windowMs)]?.count ?? MAX_CONFIRM_FAILURES;
+      const left = Math.max(0, MAX_CONFIRM_FAILURES - used);
+      return { kind: 'wrong', left, nowLocked: left === 0 };
+    });
 
-    const snap = await db().collection(COLLECTIONS.registrations).doc(registrationId).get();
-    const reg = snap.data() as RegistrationDoc | undefined;
-    if (!reg || reg.eventId !== EVENT_ID) return { kind: 'desk', reason: 'unknown' };
-
-    if (!emailMatches({ email: reg.email, altEmails: reg.altEmails }, typedEmail.slice(0, 200))) {
-      await takeAllowance(store(), [
-        { id: personLimit(registrationId), kind: 'kiosk-person', caps: PERSON_CAPS },
-        { id: stationFailLimit(ctx.stationId), kind: 'kiosk-confirm', caps: CONFIRM_FAILURE_CAPS },
-      ], now);
-      const nowFull = await full(personLimit(registrationId), 'kiosk-person', PERSON_CAPS, now);
-      if (nowFull) {
-        await appendAudit({
-          actor: ctx.actor,
-          action: 'kiosk.personLocked',
-          targetPath: `${COLLECTIONS.registrations}/${registrationId}`,
-          targetId: registrationId,
-          before: {},
-          after: { stationId: kioskDeviceId(ctx.stationId) },
-        });
-        return { kind: 'desk', reason: 'locked' };
-      }
-      const left = await attemptsLeft(registrationId);
-      return { kind: 'wrong-email', left };
+    if (verdict.kind === 'wrong') {
+      if (!verdict.nowLocked) return { kind: 'wrong-email', left: verdict.left };
+      await appendAudit({
+        actor: ctx.actor,
+        action: 'kiosk.personLocked',
+        targetPath: `${COLLECTIONS.registrations}/${registrationId}`,
+        targetId: registrationId,
+        before: {},
+        after: { stationId: kioskDeviceId(ctx.stationId) },
+      });
+      return { kind: 'desk', reason: 'locked' };
     }
-    if (reg.status !== 'active') return { kind: 'desk', reason: 'cancelled' };
-    return await checkIn(ctx, registrationId, reg, 'search');
+    if (verdict.kind !== 'right') return { kind: 'desk', reason: verdict.kind };
+    if (verdict.reg.status !== 'active') return { kind: 'desk', reason: 'cancelled' };
+    return await checkIn(ctx, registrationId, verdict.reg, 'search');
   } catch (err) {
     recordError('kiosk.confirm', err);
     return { kind: 'desk', reason: 'error' };
   }
-}
-
-async function attemptsLeft(registrationId: string): Promise<number> {
-  const snap = await db().collection(COLLECTIONS.rateLimits).doc(personLimit(registrationId)).get();
-  const used = (snap.data() as CapsCounterDoc | undefined)?.windows?.[String(PERSON_CAPS[0].windowMs)]?.count ?? 0;
-  return Math.max(0, MAX_CONFIRM_FAILURES - used);
 }
 
 // ---------------------------------------------------------------------------

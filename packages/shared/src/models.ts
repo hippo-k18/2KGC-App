@@ -1671,6 +1671,12 @@ export interface KioskStationDoc {
   startedAt: Timestamp | Date;
   /** Set when somebody exits with the PIN. */
   endedAt?: Timestamp | Date | null;
+  /**
+   * The organizer's session while the kiosk runs, AES-GCM sealed under the
+   * server secret and a key held only in the kiosk's cookie (T538). Removed by
+   * the PIN exit. Never sent to any client, the kiosk included.
+   */
+  heldSession?: string | null;
   updatedAt: Timestamp | Date;
 }
 

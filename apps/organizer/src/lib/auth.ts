@@ -6,7 +6,7 @@ import { appendAudit } from './audit';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
-import { COLLECTIONS, type TeamRole } from '@kgc/shared';
+import { COLLECTIONS, type KioskStationDoc, type TeamRole } from '@kgc/shared';
 import { db } from './firestore';
 import { submissionsInScope } from './cfp-scope';
 import { endMemberSessions, findMember, stampSignIn } from './team';
@@ -19,7 +19,8 @@ import {
   homeFor,
   type CfpScope,
 } from './team-core';
-import { KIOSK_COOKIE, decodeKioskCookie, encodeKioskCookie } from './kiosk-core';
+import { KIOSK_COOKIE, decodeKioskCookie, encodeKioskCookie, newKioskKey, openSession, sealSession } from './kiosk-core';
+import { FieldValue } from 'firebase-admin/firestore';
 import {
   SESSION_COOKIE,
   cookieOptions,
@@ -460,18 +461,25 @@ export async function sendConfirmCode(): Promise<{ ok: true; email: string } | {
 // ---------------------------------------------------------------------------
 
 /**
- * Lock this browser into the kiosk: the organizer's session moves from the
- * session cookie into the kiosk cookie, so every dashboard page and action
- * finds nobody signed in, and the middleware sends every path to the kiosk.
- * Clearing the kiosk cookie therefore leaves a signed-out browser, never an
- * open dashboard. `exitKiosk()` with the right PIN moves it back.
+ * Lock this browser into the kiosk. The organizer's session leaves the
+ * browser: it is sealed (`sealSession()`) under the server secret and a fresh
+ * random key, stored on the server-only `kioskStations` doc, and the browser
+ * keeps only a signed cookie holding the kiosk id and that key. So every
+ * dashboard page and action finds nobody signed in, the middleware sends
+ * every path to the kiosk, and nothing in the browser is a usable session
+ * (T538). `tryPin()` + `exitKiosk()` with the right PIN put it back.
  */
 export async function enterKiosk(stationId: string): Promise<void> {
   const jar = await cookies();
   const token = jar.get(COOKIE)?.value;
   const session = decode(token);
   if (!token || !session) redirect('/login');
-  jar.set(KIOSK_COOKIE, encodeKioskCookie(secret(), { stationId, session: token }), {
+  const cookieKey = newKioskKey();
+  await db()
+    .collection(COLLECTIONS.kioskStations)
+    .doc(stationId)
+    .update({ heldSession: sealSession(secret(), cookieKey, stationId, token), updatedAt: new Date() });
+  jar.set(KIOSK_COOKIE, encodeKioskCookie(secret(), { stationId, key: cookieKey }), {
     ...cookieOptions(session, Date.now()),
     sameSite: 'strict',
   });
@@ -484,37 +492,66 @@ export interface KioskAccess {
   actor: string;
 }
 
+/** The kiosk this browser is, and the session it holds server-side, if both are live. */
+async function heldKioskSession(): Promise<{ stationId: string; token: string } | null> {
+  const jar = await cookies();
+  const kiosk = decodeKioskCookie(secret(), jar.get(KIOSK_COOKIE)?.value);
+  if (!kiosk) return null;
+  const snap = await db().collection(COLLECTIONS.kioskStations).doc(kiosk.stationId).get();
+  const station = snap.data() as KioskStationDoc | undefined;
+  if (!station || station.endedAt) return null;
+  const token = openSession(secret(), kiosk.key, kiosk.stationId, station.heldSession);
+  return token ? { stationId: kiosk.stationId, token } : null;
+}
+
 /**
  * The kiosk's own guard, in place of `requireAccess()` for the kiosk screen
- * and its four actions. It asks the same question of the organizer's session
- * that `requireAccess()` asks of the cookie (a live epoch, a member not
- * removed), and also that the session's roles could open Kiosk Check-in. So
- * "Sign out on all devices", or removing the member, stops the kiosk too.
+ * and its four actions. It asks the same question of the held session that
+ * `requireAccess()` asks of the cookie (a live epoch, a member not removed),
+ * and also that the session's roles could open Kiosk Check-in. So "Sign out
+ * on all devices", or removing the member, stops the kiosk too.
  *
  * Null rather than a redirect: the kiosk screen shows its own "signed out"
  * state, because a redirect to /login would be bounced straight back here by
  * the middleware while the kiosk cookie is set.
  */
 export async function currentKiosk(): Promise<KioskAccess | null> {
-  const jar = await cookies();
-  const kiosk = decodeKioskCookie(secret(), jar.get(KIOSK_COOKIE)?.value);
-  if (!kiosk) return null;
-  const access = await accessFor(kiosk.session);
+  const held = await heldKioskSession();
+  if (!held) return null;
+  const access = await accessFor(held.token);
   if (!access || !canOpen(access.roles, '/attendees/check-in-and-checkout/kiosk-check-in')) return null;
-  return { stationId: kiosk.stationId, actor: access.email };
+  return { stationId: held.stationId, actor: access.email };
 }
 
-/** Leave the kiosk: put the organizer's session back. Only after the PIN is checked. */
-export async function exitKiosk(): Promise<void> {
+/**
+ * Leave the kiosk: put the organizer's session back. Only with the sealed
+ * session `tryPin()` released after checking the PIN; opened here with this
+ * browser's cookie key, so it comes back only to the browser that held it.
+ */
+export async function exitKiosk(sealed: string): Promise<void> {
   const jar = await cookies();
   const kiosk = decodeKioskCookie(secret(), jar.get(KIOSK_COOKIE)?.value);
   jar.delete(KIOSK_COOKIE);
-  const session = kiosk ? decode(kiosk.session) : null;
-  if (kiosk && session) jar.set(COOKIE, kiosk.session, cookieOptions(session, Date.now()));
+  const token = kiosk ? openSession(secret(), kiosk.key, kiosk.stationId, sealed) : null;
+  const session = token ? decode(token) : null;
+  if (token && session) jar.set(COOKIE, token, cookieOptions(session, Date.now()));
 }
 
-/** Drop a kiosk whose session has ended. Signs nobody in. */
+/**
+ * Drop a kiosk whose session has ended. Signs nobody in. A station left
+ * running (its organizer signed out everywhere, say) is marked ended and its
+ * held session thrown away, so the dashboard stops listing it as running.
+ */
 export async function forgetKiosk(): Promise<void> {
   const jar = await cookies();
+  const kiosk = decodeKioskCookie(secret(), jar.get(KIOSK_COOKIE)?.value);
   jar.delete(KIOSK_COOKIE);
+  if (!kiosk) return;
+  const ref = db().collection(COLLECTIONS.kioskStations).doc(kiosk.stationId);
+  await db().runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    if (!snap.exists) return;
+    const s = snap.data() as KioskStationDoc;
+    tx.update(ref, { heldSession: FieldValue.delete(), updatedAt: new Date(), ...(s.endedAt ? {} : { endedAt: new Date() }) });
+  });
 }

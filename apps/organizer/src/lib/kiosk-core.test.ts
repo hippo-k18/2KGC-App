@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { badgeFontSizes } from '../components/badge-card';
 import {
   HANDLE_TTL_MS,
   MAX_PIN_FAILURES,
@@ -16,9 +17,12 @@ import {
   judgePin,
   KIOSK_PATH,
   nameMatches,
+  newKioskKey,
   openHandle,
+  openSession,
   pinMatches,
   sealHandle,
+  sealSession,
   searchPeople,
   stationBars,
   validPin,
@@ -40,6 +44,17 @@ describe('what the kiosk shows about a person', () => {
     expect(displayName('  Zoë  van der Berg ')).toBe('Zoë B.');
     expect(displayName('Cher')).toBe('Cher');
     expect(firstName('Ada Nakamura')).toBe('Ada');
+  });
+
+  it('takes the initial from the last word with a letter, whole code points, never half an emoji', () => {
+    expect(displayName("Zoë O'Brien 🎉")).toBe('Zoë O.');
+    expect(displayName('Xavi 🎉')).toBe('Xavi');
+    expect(displayName('Ana 𝒮mith')).toBe('Ana 𝒮.');
+    expect(displayName('Li 李')).toBe('Li 李.');
+    expect(displayName('Ada (Ñandú)')).toBe('Ada Ñ.');
+    for (const n of ["Zoë O'Brien 🎉", 'Xavi 🎉', 'Bo 🎉🎉']) {
+      expect(displayName(n)).not.toMatch(/[\uD800-\uDFFF]/);
+    }
   });
 
   it('a search row carries no email, no ticket type and no registration id', () => {
@@ -173,14 +188,29 @@ describe('the exit PIN', () => {
 
 describe('the kiosk cookie', () => {
   it('round-trips and refuses a forged or edited one', () => {
-    const c = encodeKioskCookie(SECRET, { stationId: 'st1', session: 'payload.mac' });
-    expect(decodeKioskCookie(SECRET, c)).toEqual({ stationId: 'st1', session: 'payload.mac' });
+    const k = newKioskKey();
+    const c = encodeKioskCookie(SECRET, { stationId: 'st1', key: k });
+    expect(decodeKioskCookie(SECRET, c)).toEqual({ stationId: 'st1', key: k });
     const [payload, mac] = c.split('.');
-    const other = Buffer.from(JSON.stringify({ stationId: 'st2', session: 'payload.mac' })).toString('base64url');
+    const other = Buffer.from(JSON.stringify({ stationId: 'st2', key: k })).toString('base64url');
     expect(decodeKioskCookie(SECRET, `${other}.${mac}`)).toBeNull();
     expect(decodeKioskCookie('another-secret-0123456789abcdef', c)).toBeNull();
     expect(decodeKioskCookie(SECRET, payload)).toBeNull();
     expect(decodeKioskCookie(SECRET, undefined)).toBeNull();
+  });
+  it('never carries a session, even when asked to (T538)', () => {
+    const c = encodeKioskCookie(SECRET, { stationId: 'st1', key: newKioskKey(), session: 'sess.mac' } as never);
+    expect(Buffer.from(c.split('.')[0], 'base64url').toString()).not.toContain('sess');
+  });
+  it('the held session opens only with the cookie key, the kiosk and the secret it was sealed under', () => {
+    const k = newKioskKey();
+    const sealed = sealSession(SECRET, k, 'st1', 'payload.mac');
+    expect(sealed).not.toContain('payload');
+    expect(openSession(SECRET, k, 'st1', sealed)).toBe('payload.mac');
+    expect(openSession(SECRET, newKioskKey(), 'st1', sealed)).toBeNull();
+    expect(openSession(SECRET, k, 'st2', sealed)).toBeNull();
+    expect(openSession('another-secret-0123456789abcdef', k, 'st1', sealed)).toBeNull();
+    expect(openSession(SECRET, k, 'st1', undefined)).toBeNull();
   });
   it('locks every path but the kiosk itself', () => {
     expect(isKioskPath(KIOSK_PATH)).toBe(true);
@@ -206,6 +236,26 @@ describe('the badge', () => {
     expect(a?.label).toBe('Main Conference');
     expect(badgeBand('main conference', undefined)?.band).toBe(a?.band);
     expect(badgeBand(undefined, undefined)).toBeNull();
+  });
+});
+
+describe('badge text that fits', () => {
+  it('keeps the usual sizes for usual text', () => {
+    expect(badgeFontSizes({ name: 'Rosa Dahl', title: 'Architect', company: 'Larkspur' }, '4x3')).toEqual({ name: 30, title: 14, company: 16 });
+    expect(badgeFontSizes({ name: 'Rosa Dahl' }, 'a6').name).toBe(40);
+  });
+  it('shrinks long text, down to a floor and no further', () => {
+    const long = {
+      name: 'María Fernanda Rodríguez-Castellanos de la Vega',
+      title: 'Senior Principal Knowledge Graph and Semantic Interoperability Architect',
+      company: 'International Consortium for Linked Open Biomedical Data Standards',
+    };
+    const small = badgeFontSizes(long, '4x3');
+    expect(small.name).toBeLessThan(30);
+    expect(small.name).toBeGreaterThanOrEqual(16);
+    expect(small.title).toBeGreaterThanOrEqual(10);
+    expect(small.company).toBeLessThan(16);
+    expect(badgeFontSizes({ name: 'X'.repeat(500) }, 'a6').name).toBe(20);
   });
 });
 

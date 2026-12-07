@@ -35,8 +35,50 @@ export interface BadgeCardLayout {
 
 const QUIET = 4;
 
+/**
+ * Text sizes that fit (T538). Each field shrinks from its usual size towards
+ * a floor until it would fit in its lines at an average glyph width, and its
+ * longest word fits on one line; past the floor, CSS clamps the lines and
+ * ends them with an ellipsis. The QR has a fixed box that text never takes,
+ * so it is never clipped, at either size.
+ */
+const FIT: Record<BadgeSize, { width: number; name: [number, number]; title: [number, number]; company: [number, number] }> = {
+  // Text column width in CSS px: 4in less padding, QR and gap; 105mm less padding.
+  '4x3': { width: 212, name: [30, 16], title: [14, 10], company: [16, 11] },
+  a6: { width: 330, name: [40, 20], title: [17, 12], company: [20, 13] },
+};
+/** Average glyph width in em for the badge's bold sans, a little generous. */
+const GLYPH_EM = 0.6;
+/** Lines each field may take before it is ellipsised. A6 has room for a third line of name. */
+export const BADGE_LINES: Record<BadgeSize, { name: number; title: number; company: number }> = {
+  '4x3': { name: 2, title: 2, company: 2 },
+  a6: { name: 3, title: 2, company: 2 },
+};
+
+function fitSize(text: string | undefined, [base, floor]: [number, number], width: number, lines: number): number {
+  const chars = Array.from(text ?? '').length;
+  if (chars === 0) return base;
+  const longestWord = Math.max(...(text ?? '').split(/\s+/).map((w) => Array.from(w).length), 1);
+  // Wrapping at word boundaries wastes part of each line; 0.85 allows for it.
+  const byLines = (width * lines * 0.85) / (chars * GLYPH_EM);
+  const byWord = width / (longestWord * GLYPH_EM);
+  return Math.max(floor, Math.min(base, Math.floor(Math.min(byLines, byWord))));
+}
+
+/** Font sizes in px for the three text fields. Pure, so it is unit-tested. */
+export function badgeFontSizes(badge: Pick<BadgeCardData, 'name' | 'title' | 'company'>, size: BadgeSize) {
+  const f = FIT[size];
+  const lines = BADGE_LINES[size];
+  return {
+    name: fitSize(badge.name, f.name, f.width, lines.name),
+    title: fitSize(badge.title, f.title, f.width, lines.title),
+    company: fitSize(badge.company, f.company, f.width, lines.company),
+  };
+}
+
 export function BadgeCard({ badge, layout }: { badge: BadgeCardData; layout: BadgeCardLayout }) {
   const span = badge.qr.size + QUIET * 2;
+  const px = badgeFontSizes(badge, layout.size);
   return (
     <div className={`kbadge kbadge-${layout.size}`}>
       <div className="kbadge-body">
@@ -45,9 +87,19 @@ export function BadgeCard({ badge, layout }: { badge: BadgeCardData; layout: Bad
             // eslint-disable-next-line @next/next/no-img-element
             <img className="kbadge-logo" src="/kgc/logo-colour.png" alt="KGC" />
           ) : null}
-          <div className="kbadge-name">{badge.name}</div>
-          {layout.showTitle && badge.title ? <div className="kbadge-title">{badge.title}</div> : null}
-          {layout.showCompany && badge.company ? <div className="kbadge-company">{badge.company}</div> : null}
+          <div className="kbadge-name" style={{ fontSize: px.name }}>
+            {badge.name}
+          </div>
+          {layout.showTitle && badge.title ? (
+            <div className="kbadge-title" style={{ fontSize: px.title }}>
+              {badge.title}
+            </div>
+          ) : null}
+          {layout.showCompany && badge.company ? (
+            <div className="kbadge-company" style={{ fontSize: px.company }}>
+              {badge.company}
+            </div>
+          ) : null}
         </div>
         <svg
           className="kbadge-qr"
@@ -83,12 +135,20 @@ export const BADGE_CSS = `
 .kbadge-4x3 { width: 4in; height: 3in; }
 .kbadge-a6 { width: 105mm; height: 148mm; }
 .kbadge-body { display: flex; flex: 1 1 auto; min-height: 0; padding: 0.2in 0.22in 0.12in; }
-.kbadge-fields { display: flex; flex: 1 1 auto; flex-direction: column; min-width: 0; }
-.kbadge-logo { height: 0.34in; margin-bottom: 0.14in; object-fit: contain; object-position: left; width: auto; align-self: flex-start; }
-.kbadge-name { font-size: 30px; font-weight: 700; line-height: 1.08; overflow-wrap: anywhere; }
-.kbadge-title { font-size: 14px; margin-top: 6px; overflow-wrap: anywhere; }
-.kbadge-company { font-size: 16px; font-weight: 600; margin-top: 4px; overflow-wrap: anywhere; }
-.kbadge-qr { align-self: flex-end; flex: 0 0 1.15in; height: 1.15in; margin-left: 0.14in; width: 1.15in; }
+/* Text takes what the QR leaves and is clipped inside its own box, never over the QR. */
+.kbadge-fields { display: flex; flex: 1 1 auto; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.kbadge-logo { height: 0.34in; margin-bottom: 0.14in; object-fit: contain; object-position: left; width: auto; align-self: flex-start; flex: 0 0 auto; }
+.kbadge-name, .kbadge-title, .kbadge-company {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  flex: 0 0 auto;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.kbadge-name { font-size: 30px; font-weight: 700; line-height: 1.08; -webkit-line-clamp: 2; line-clamp: 2; }
+.kbadge-title { font-size: 14px; line-height: 1.2; margin-top: 6px; -webkit-line-clamp: 2; line-clamp: 2; }
+.kbadge-company { font-size: 16px; font-weight: 600; line-height: 1.2; margin-top: 4px; -webkit-line-clamp: 2; line-clamp: 2; }
+.kbadge-qr { align-self: flex-end; flex: 0 0 1.15in; height: 1.15in; margin-left: 0.14in; min-height: 1.15in; width: 1.15in; }
 .kbadge-band {
   flex: 0 0 0.42in;
   font-size: 15px;
@@ -105,12 +165,12 @@ export const BADGE_CSS = `
 }
 /* A6 is portrait: everything stacks, the name grows and the QR sits centred. */
 .kbadge-a6 .kbadge-body { align-items: center; flex-direction: column; padding: 8mm 8mm 5mm; text-align: center; }
-.kbadge-a6 .kbadge-fields { align-items: center; flex: 0 0 auto; width: 100%; }
+.kbadge-a6 .kbadge-fields { align-items: center; flex: 0 1 auto; width: 100%; }
 .kbadge-a6 .kbadge-logo { align-self: center; height: 12mm; margin-bottom: 7mm; object-position: center; }
-.kbadge-a6 .kbadge-name { font-size: 40px; }
+.kbadge-a6 .kbadge-name { font-size: 40px; -webkit-line-clamp: 3; line-clamp: 3; }
 .kbadge-a6 .kbadge-title { font-size: 17px; margin-top: 3mm; }
 .kbadge-a6 .kbadge-company { font-size: 20px; margin-top: 2mm; }
-.kbadge-a6 .kbadge-qr { align-self: center; flex: 0 0 38mm; height: 38mm; margin: auto 0 0; width: 38mm; }
+.kbadge-a6 .kbadge-qr { align-self: center; flex: 0 0 38mm; height: 38mm; margin: auto 0 0; min-height: 38mm; width: 38mm; }
 .kbadge-a6 .kbadge-band { flex-basis: 14mm; font-size: 18px; line-height: 14mm; }
 `;
 
