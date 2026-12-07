@@ -10,7 +10,7 @@ import {
   Textarea,
   type FormState,
 } from '../../../form';
-import { revokeLeadLinkAction, sendLeadLinkAction } from './actions';
+import { revokeLeadLinkAction, sendLeadLinkAction, syncExhibitorListingsAction } from './actions';
 
 /**
  * Sending and stopping a stand's lead desk link.
@@ -147,5 +147,22 @@ export function RevokeLeadLinkForm({ exhibitors }: { exhibitors: LeadLinkTarget[
         </p>
       </form>
     </FieldIdScope>
+  );
+}
+
+/**
+ * "Publish to the app" (T523): writes `exhibitorListings` for every exhibitor,
+ * which is what the app's Sponsors list reads. Saves do this one at a time
+ * already; this catches up records saved before they did.
+ */
+export function PublishListingsForm() {
+  const [state, action] = useActionState<FormState, FormData>(syncExhibitorListingsAction, {});
+  return (
+    <form action={action} style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
+      <SubmitButton small variant="secondary" pendingLabel="Publishing…">
+        Publish to the app
+      </SubmitButton>
+      <FormBanner state={state} style={{ margin: 0 }} />
+    </form>
   );
 }

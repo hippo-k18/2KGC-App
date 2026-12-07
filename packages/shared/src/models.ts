@@ -829,6 +829,13 @@ export interface SessionDoc extends BaseDoc {
    * document, which is what the player checks.
    */
   recordingUntil?: Timestamp;
+  /**
+   * The `sponsors/{id}` that sponsors this session (T523). The agenda, the
+   * session screen and Watch draw "Sponsored by <name>" from the sponsor
+   * document itself, so a new logo shows without touching the session. Absent
+   * means not sponsored; cleared with `FieldValue.delete()` (gotcha 9).
+   */
+  sponsorId?: string;
 }
 
 /**
@@ -1376,6 +1383,12 @@ export interface AnnouncementDoc extends BaseDoc {
   authorId: string;
   /** Also delivered over FCM, as a topic broadcast rather than per-device writes. */
   push: boolean;
+  /**
+   * A sponsor message (T523): an announcement posted on a sponsor's behalf
+   * from the sponsor area. The in-app banner shows the sponsor's logo and
+   * opens the sponsor. Absent on an ordinary announcement.
+   */
+  sponsorId?: string;
 }
 
 /** `users/{uid}/notifications/{id}` — per-attendee inbox. Written by functions. */
@@ -1431,6 +1444,126 @@ export interface SponsorDoc extends BaseDoc {
    */
   contactName?: string;
   contactEmail?: string;
+
+  // ── T523: one list for sponsors and exhibitors ───────────────────────────
+  //
+  // Every field below is optional, and absent means exactly what the app and
+  // the website did before T523, so no existing document needs a write to stay
+  // readable. `sponsorListing()` in `sponsors-core.ts` is the one reader that
+  // turns these into "shown or not" and "Exhibitor tag or not"; nothing else
+  // should test the raw fields.
+
+  /**
+   * Has a booth or stand in the hall, so the app puts an "Exhibitor" tag next
+   * to the tier. Absent on documents written before T523: the reader then
+   * falls back to "has a `boothLocation`", which is what those documents
+   * meant. `false` is a real answer (a booth number kept for the record of a
+   * stand that was given up) and wins over the fallback.
+   */
+  exhibitor?: boolean;
+  /**
+   * Taken off the app and the website without being archived, for a sponsor
+   * whose page is not ready. Absent means shown.
+   *
+   * ⚠️ A display filter, not a secret. `sponsors/{id}` is readable by every
+   * registered attendee and rules filter documents, not fields, so a hidden
+   * sponsor's name is still on the wire. Anything that must not be seen lives
+   * in `sponsorContacts/{id}` or `sponsorInvites/{id}`, which no client reads.
+   */
+  hidden?: boolean;
+  /**
+   * Archived on the sponsor area: off every surface, kept for its leads, its
+   * audit trail and its logo files (there is still no delete, see
+   * `sponsor-manager/actions.ts`). Epoch-free `Timestamp`; absent means live.
+   */
+  archivedAt?: Timestamp;
+  /** Extra links beside `website`: LinkedIn, a careers page, a demo. */
+  links?: { label: string; url: string }[];
+}
+
+/**
+ * `sponsorContacts/{sponsorId}` — the people at a sponsor (T523). Server-only.
+ *
+ * No `firestore.rules` match block, and it must not get one: it holds names
+ * and email addresses of a company's staff, and `sponsors/{id}` is readable by
+ * every attendee. Written by the dashboard's sponsor area and by the approval
+ * of an onboarding form; read by the dashboard only.
+ */
+export interface SponsorContactsDoc {
+  eventId: string;
+  sponsorId: string;
+  /** Booth and event staff, in the order the sponsor gave them. */
+  staff: { name: string; email: string; role?: string }[];
+  /** What the sponsor asked for on the onboarding form: power, a table, a screen. */
+  boothNeeds?: string;
+  /** The talk title a sponsor with a session gave on the form. A session is made by hand. */
+  sessionTitle?: string;
+  updatedAt: Timestamp;
+  updatedBy?: string;
+}
+
+/** Where a sponsor is in onboarding. `none` is never stored: it is "no invite yet". */
+export type SponsorOnboardingStatus = "invited" | "submitted" | "approved" | "revoked";
+
+/**
+ * What a sponsor typed on the onboarding form at `/sponsor-onboarding/{token}`
+ * on www. Nothing here is shown anywhere until a sponsor manager approves it.
+ */
+export interface SponsorDraft {
+  name: string;
+  description?: string;
+  website?: string;
+  links?: { label: string; url: string }[];
+  /** A download-token URL under `sponsorInvites/{inviteId}/`, never public before approval. */
+  logoURL?: string;
+  /** Wants a booth or stand. */
+  wantsBooth?: boolean;
+  boothNeeds?: string;
+  staff?: { name: string; email: string; role?: string }[];
+  sessionTitle?: string;
+}
+
+/**
+ * `sponsorInvites/{inviteId}` — one onboarding link and the draft behind it
+ * (T523). Server-only, no rules match block.
+ *
+ * The link is `/sponsor-onboarding/{token}` on www, where the token is
+ * `sponsor-token.ts`: an HMAC over `{ t: 'spn', iid, iat }`, the same scheme as
+ * the exhibitor lead desk. Whose draft a request edits comes out of the
+ * verified token only, never out of the form, so a link can edit its own
+ * invite and nothing else.
+ *
+ * ── The lifecycle ───────────────────────────────────────────────────────────
+ *
+ * `invited` (link made) → `submitted` (the sponsor pressed Submit; still
+ * editable until approved) → `approved` (a sponsor manager copied the draft to
+ * `sponsors/{sponsorId}` and `sponsorContacts/{sponsorId}`; the link becomes
+ * read-only). `revoked` closes the link at any point before approval. Only an
+ * approval writes anything an attendee can see.
+ */
+export interface SponsorInviteDoc {
+  eventId: string;
+  /** The sponsor this onboards: an existing `sponsors/{id}`, or the id an approval will create. */
+  sponsorId: string;
+  /** What the sponsor manager typed when inviting, shown as the form's starting name. */
+  companyName: string;
+  /** Set by the sponsor manager. A sponsor cannot pick their own tier. */
+  tier: SponsorTier;
+  status: SponsorOnboardingStatus;
+  draft: SponsorDraft;
+  /** Epoch ms. The link stops opening after this, whatever the token's own age. */
+  expiresAt: number;
+  /** Epoch ms. A token minted before this is refused (Copy link again revokes older links). */
+  linksValidFrom?: number;
+  invitedAt: Timestamp;
+  invitedBy: string;
+  /** Who the link was emailed to, when somebody pressed "Email it". */
+  emailedTo?: string;
+  emailedAt?: Timestamp;
+  submittedAt?: Timestamp;
+  approvedAt?: Timestamp;
+  approvedBy?: string;
+  updatedAt: Timestamp;
 }
 
 /** `sponsors/{sponsorId}/leads/{uid}` — attendee requested info. */
@@ -2116,6 +2249,8 @@ export interface EmailLogDoc {
      * is the tooling for.
      */
     | "exhibitor-lead-link"
+    /** A sponsor's onboarding form link (T523), only when a sponsor manager presses "Email it". */
+    | "sponsor-onboarding-link"
     /** The blog editor's six-digit sign-in code. Never carries the code itself. */
     | "blog-sign-in-code"
     /** The organizer dashboard's sign-in or confirmation code. Never carries the code. */
@@ -4083,7 +4218,7 @@ export interface CertificateDoc extends BaseDoc {
  * name one area, and a member may hold several. The path rules behind each one
  * live in `apps/organizer/src/lib/team-core.ts`.
  */
-export type TeamRole = "owner" | "finance" | "agenda" | "sponsors" | "checkin" | "reviews" | "learn" | "trackOwner";
+export type TeamRole = "owner" | "finance" | "agenda" | "sponsors" | "sponsorManager" | "checkin" | "reviews" | "learn" | "trackOwner";
 
 /**
  * `teamMembers/{id}` — one person invited to the organizer dashboard.

@@ -137,9 +137,9 @@ describe('the sample data', () => {
     }
   });
 
-  it('gives every sponsor and exhibitor a distinct booth', () => {
+  it('gives every exhibiting sponsor and every exhibitor a distinct booth', () => {
     const booths = [
-      ...FIXTURE_SPONSORS.map((s) => s.boothLocation),
+      ...FIXTURE_SPONSORS.filter((s) => s.exhibitor).map((s) => s.boothLocation),
       ...FIXTURE_EXHIBITORS.map((e) => e.boothNumber),
     ];
     expect(booths.every(Boolean)).toBe(true);

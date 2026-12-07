@@ -2636,6 +2636,63 @@ Knowledge Graph Conference 2027`;
   return { subject: `Scanning badges at the Knowledge Graph Conference: ${input.companyName}`, html, text };
 }
 
+export interface SponsorOnboardingLinkInput {
+  to: string;
+  companyName: string;
+  contactName?: string;
+  /** `/sponsor-onboarding/{token}`, minted for this send. */
+  link: string;
+  /** "30 days", already formatted. */
+  expiresLabel: string;
+  actor: string;
+}
+
+/**
+ * The sponsor onboarding form link (T523). Sent only when a sponsor manager
+ * presses "Email it"; the usual path is "Copy link". Transactional, one named
+ * person, so no unsubscribe link.
+ */
+export async function sendSponsorOnboardingLink(
+  store: Firestore,
+  input: SponsorOnboardingLinkInput,
+): Promise<SendOutcome> {
+  return send(store, {
+    to: input.to,
+    ...sponsorOnboardingLinkMessage(input),
+    template: 'sponsor-onboarding-link',
+    actor: input.actor,
+  });
+}
+
+export function sponsorOnboardingLinkMessage(
+  input: Omit<SponsorOnboardingLinkInput, 'to' | 'actor'>,
+): EmailMessage {
+  const greeting = firstNameOf(input.contactName) ? `Hi ${esc(firstNameOf(input.contactName))},` : 'Hi,';
+  const html = shell(
+    'Your sponsor details for KGC 2027',
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} thank you for sponsoring Knowledge Graph Conference 2027.</p>
+     <p style="margin:0 0 14px;font-size:15px;line-height:1.6;">Please use this form to send us ${esc(input.companyName)}'s logo, description, links, booth needs and the names of the people coming. You can save a draft and come back to it. We review it before it appears in the app.</p>
+     ${button(input.link, 'Open the sponsor form')}
+     <p style="margin:14px 0 0;font-size:14px;line-height:1.6;color:#6b7280;">
+       No account or password is needed. This link is your access, so share it only with your team. It stops working after ${esc(input.expiresLabel)}.
+     </p>`,
+  );
+  const text = `${greeting} thank you for sponsoring Knowledge Graph Conference 2027.
+
+Please use this form to send us ${input.companyName}'s logo, description, links,
+booth needs and the names of the people coming. You can save a draft and come
+back to it. We review it before it appears in the app.
+
+Open the sponsor form:
+${input.link}
+
+No account or password is needed. This link is your access, so share it only
+with your team. It stops working after ${input.expiresLabel}.
+
+Knowledge Graph Conference 2027`;
+  return { subject: `Your sponsor details for KGC 2027: ${input.companyName}`, html, text };
+}
+
 // ---------------------------------------------------------------------------
 // The blog editor at blog.knowledgegraph.tech
 //

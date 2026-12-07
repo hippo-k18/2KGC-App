@@ -31,7 +31,7 @@ export interface PassportProgress {
 }
 
 /** Booth number order, numeric where possible, then by name. */
-export function sortBooths(booths: readonly PassportBooth[]): PassportBooth[] {
+export function sortBooths<T extends PassportBooth>(booths: readonly T[]): T[] {
   return [...booths].sort((a, b) => {
     const na = Number(a.booth);
     const nb = Number(b.booth);

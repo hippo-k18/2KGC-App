@@ -24,6 +24,7 @@ import {
   cfpWeeklyReminderMessage,
   consentRequestMessage,
   exhibitorLeadLinkMessage,
+  sponsorOnboardingLinkMessage,
   extraAddedMessage,
   headerText,
   inviteForCode,
@@ -75,6 +76,7 @@ export type SenderName =
   | 'sendTeamInvitation'
   | 'sendConsentRequest'
   | 'sendExhibitorLeadLink'
+  | 'sendSponsorOnboardingLink'
   | 'sendBlogSignInCode'
   | 'sendBlogInvitation'
   | 'sendBlogReviewRequest'
@@ -588,6 +590,19 @@ export const EMAIL_FORMATS: EmailFormat[] = [
       ),
       v('no-booth', 'No stand number yet', () =>
         exhibitorLeadLinkMessage({ companyName: COMPANY, contactName: 'Sample Exhibitor', link: site('/exhibitor/SAMPLE') }),
+      ),
+    ],
+  },
+  {
+    id: 'sponsor-onboarding-link',
+    name: 'Sponsor onboarding link',
+    template: 'sponsor-onboarding-link',
+    sender: 'sendSponsorOnboardingLink',
+    when: 'Only when a sponsor manager presses Email it in Sponsor Manager. Each press sends a new link and stops the older ones.',
+    to: 'The address the sponsor manager types',
+    variants: [
+      v('named', 'With a contact name', () =>
+        sponsorOnboardingLinkMessage({ companyName: COMPANY, contactName: 'Sample Sponsor', link: site('/sponsor-onboarding/SAMPLE'), expiresLabel: '30 days' }),
       ),
     ],
   },

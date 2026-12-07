@@ -242,7 +242,7 @@ export const EXPORTS: ExportDef[] = [
     'Sponsor list',
     'The sponsorship team, and whoever is producing the signage.',
     'Name, tier, booth, website and main contact.',
-    listSponsors,
+    () => listSponsors(),
     [
       { header: 'Name', value: (s) => s.name },
       { header: 'Tier', value: (s) => s.tier },

@@ -160,6 +160,31 @@ export function canWatchLive(
   return toStart <= WATCH_LEAD_MINUTES && toEnd > 0;
 }
 
+/**
+ * What is on now, in the order Home draws it: sessions streaming live first,
+ * then the rest, each by start time and then room.
+ *
+ * Parallel tracks can stream several sessions at once (T523). The hero takes
+ * the first, so with this order its "Watch live" pill is never lost to a
+ * session that is not streaming, and `alsoLive` lists every other live one
+ * rather than Home picking a single stream.
+ */
+export function orderNow<S extends Timed & { streamState?: string; roomName?: string }>(
+  now: readonly S[],
+  stamp: string,
+): S[] {
+  const byStartThenRoom = (a: S, b: S) =>
+    a.startsAtLocal.localeCompare(b.startsAtLocal) || (a.roomName ?? '').localeCompare(b.roomName ?? '');
+  const live = now.filter((s) => canWatchLive(s, stamp)).sort(byStartThenRoom);
+  const rest = now.filter((s) => !canWatchLive(s, stamp)).sort(byStartThenRoom);
+  return [...live, ...rest];
+}
+
+/** The sessions besides the hero that are streaming now, for "Also live now". */
+export function alsoLive<S extends Timed & { streamState?: string }>(others: readonly S[], stamp: string): S[] {
+  return others.filter((s) => canWatchLive(s, stamp));
+}
+
 export interface ScheduleSummary<S> {
   /** "Next" or "Then" (when the hero already holds the next session). */
   label: string;

@@ -26,8 +26,8 @@ import { FloorPlan, groupOf, rad, usePlaceSwatches, type PlaceGroup } from '@/co
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { placeHeight, VENUE, type Rect, type VenuePlace } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
-import { useSponsors } from '@/lib/data/directory';
-import { useExhibitors } from '@/lib/data/exhibitors';
+import { entryOccupants } from '@/lib/data/sponsor-list-core';
+import { useSponsorList } from '@/lib/data/sponsor-list';
 import { useVenueMapAvailable } from '@/lib/data/app-content';
 import { formatDayTab, formatTime, useSessions } from '@/lib/data/sessions';
 import {
@@ -184,10 +184,14 @@ function MapView({
   const [view, setView] = useState({ w: 0, h: 0 });
   const [panelH, setPanelH] = useState(0);
 
-  const { sponsors } = useSponsors();
-  const { exhibitors } = useExhibitors();
+  // The one Sponsors list (T523): a booth is labelled with whoever has the
+  // stand, sponsor or not, and a sponsor without one is not on the floor.
+  const { entries } = useSponsorList();
   const { sessions } = useSessions();
-  const occupants = useMemo(() => occupantIndex(sponsors, exhibitors), [sponsors, exhibitors]);
+  const occupants = useMemo(() => {
+    const on = entryOccupants(entries ?? []);
+    return occupantIndex(on.sponsors, on.exhibitors);
+  }, [entries]);
   const label = useCallback(
     (p: VenuePlace) => {
       const who = occupants[p.id]?.[0]?.name;

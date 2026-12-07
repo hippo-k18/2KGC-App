@@ -15,6 +15,7 @@ import {
   googleCalendarUrl,
   outlookCalendarUrl,
   sessionCalendarPath,
+  sessionSponsor,
   type SessionDoc,
   type SpeakerDoc,
   type WithId,
@@ -32,6 +33,7 @@ import { PushedHeader } from '@/components/pushed-header';
 import { SessionPoll } from '@/components/session-poll';
 import { SessionQA } from '@/components/session-qa';
 import { SessionWatch } from '@/components/session-watch';
+import { SponsoredChip } from '@/components/sponsors/sponsored-chip';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skeleton';
 import { Text } from '@/components/text';
@@ -41,7 +43,7 @@ import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme
 import { useTheme } from '@/hooks/use-theme';
 import { kindLabel, linkHost, openable, useDocuments } from '@/lib/data/documents';
 import { fixtureSession, formatDayLong, formatTimeRange } from '@/lib/data/sessions';
-import { fixtureSpeaker } from '@/lib/data/directory';
+import { fixtureSpeaker, useSponsors } from '@/lib/data/directory';
 import { sessionShareContent } from '@/lib/data/session-share';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
@@ -298,6 +300,9 @@ export default function SessionDetailScreen() {
   // the section simply does not appear, and the session's own detail, which is
   // what the reader came for, is unaffected.
   const { documents } = useDocuments();
+  // "Sponsored by" (T523), from the sponsor document rather than a copy on the
+  // session, so a hidden sponsor's chip goes and a new logo shows at once.
+  const { byId: sponsorsById } = useSponsors();
   const { branding } = useEventSettings();
   // The count beside the Q&A tab, as the design has it ("Q&A 14"). The same
   // query the Q&A tab itself listens to, so the SDK shares one listener.
@@ -498,6 +503,7 @@ export default function SessionDetailScreen() {
     ...(session.pollsEnabled ? [{ key: 'poll' as const, label: 'Poll' }] : []),
   ];
   const current = tabs.some((t) => t.key === tab) ? tab : 'about';
+  const sponsor = sessionSponsor(session, sponsorsById);
   const speakerList = speakers.length
     ? speakers
     : (session.speakerNames ?? []).map((n) => ({ id: '', name: n }) as Speaker);
@@ -526,6 +532,7 @@ export default function SessionDetailScreen() {
           <Text variant="title" accessibilityRole="header">
             {session.title}
           </Text>
+          {sponsor ? <SponsoredChip sponsor={sponsor} /> : null}
           <View style={{ gap: 8, paddingTop: 2 }}>
             <MetaLine icon="clock">
               {[formatDayLong(session.day), formatTimeRange(session.startsAtLocal, session.endsAtLocal)]

@@ -3,7 +3,7 @@ import { FlatList, Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
-import { groupSponsorsByTier } from '@kgc/shared';
+import type { SponsorEntry } from '@kgc/shared';
 
 import { canMessagePerson, directMessageRoute } from '@/lib/data/dm-core';
 
@@ -14,6 +14,7 @@ import { EmptyState } from '@/components/empty-state';
 import { DropdownFilter } from '@/components/dropdown-filter';
 import { Chevron, Icon } from '@/components/icon';
 import { SponsorLogo } from '@/components/sponsor-logo';
+import { ExhibitorTag } from '@/components/sponsors/exhibitor-tag';
 import { Text } from '@/components/text';
 import { groupEdge } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
@@ -28,28 +29,23 @@ import {
   useSavedContacts,
   useInterests,
   useSpeakers,
-  useSponsors,
   type DirectoryEntry,
   type Speaker,
-  type Sponsor,
 } from '@/lib/data/directory';
 import { useBlocked } from '@/lib/data/safety';
-import { useExhibitors, type ExhibitorListing } from '@/lib/data/exhibitors';
+import { searchSponsorEntries, sponsorBands } from '@/lib/data/sponsor-list-core';
+import { useSponsorList } from '@/lib/data/sponsor-list';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
 import { SuggestedSection } from '@/components/suggested-people';
 import { useSuggestions } from '@/lib/data/suggestions';
 
 /**
- * Four now, where the segmented control's own note says "two or three".
- *
- * They still fit: each segment is `flex: 1` and its label wraps to two lines
- * rather than truncating, which is the case that note was written about. A
- * fifth would not, and the answer then is a separate screen rather than a
- * narrower label — an ellipsised segment is a control that no longer says what
- * it does.
+ * Three. Exhibitors had a segment of their own until T523; they are in the
+ * Sponsors list now, with an "Exhibitor" tag, because to somebody in the hall a
+ * company with a stand is one company whatever it paid for.
  */
-const SEGMENTS = ['Attendees', 'Speakers', 'Sponsors', 'Exhibitors'] as const;
+const SEGMENTS = ['Attendees', 'Speakers', 'Sponsors'] as const;
 
 /** Above the attendee list: everyone, or only the people you bookmarked. */
 const SHOW = ['Everyone', 'Bookmarked'] as const;
@@ -65,36 +61,32 @@ const SHOW = ['Everyone', 'Bookmarked'] as const;
 const PLACEHOLDERS = [
   'Name, company or interest',
   'Search speakers',
-  'Search sponsors',
-  'Search exhibitors',
+  'Search sponsors or booth number',
 ] as const;
 
 const SEGMENT_FOR_PARAM: Record<string, number> = {
   attendees: 0,
   speakers: 1,
   sponsors: 2,
-  exhibitors: 3,
+  // Old links and tiles still open the list exhibitors are now part of.
+  exhibitors: 2,
 };
 
 /**
  * What an empty segment means, per segment.
  *
- * All four share one title — "Not inputted yet", the phrase the organizer
+ * All three share one title — "Not inputted yet", the phrase the organizer
  * dashboard uses for a collection nobody has filled in, so the two surfaces
  * describe the same state in the same words. The *sentence* under it still
  * differs per segment, and that is the part that carries the meaning: one shared
  * line — "Attendees appear here as they join and opt in" — used to be shown
  * under all of them, so an empty exhibitor hall explained itself as an attendee
- * privacy setting. The exhibitor line is the one that has to be exact:
- * `exhibitorListings` is a projection of `exhibitors`, and nothing writes it on
- * the live project yet except the seed, so an empty list here genuinely means
- * "not projected", never "no exhibitors booked".
+ * privacy setting.
  */
 const EMPTY = [
   'No attendees in the directory yet.',
   'No speakers yet.',
   'No sponsors yet.',
-  'No exhibitor listings yet.',
 ] as const;
 
 /**
@@ -130,12 +122,11 @@ type Row =
   | { kind: 'index'; key: string; letter: string }
   | { kind: 'attendee'; key: string; person: DirectoryEntry }
   | { kind: 'speaker'; key: string; speaker: Speaker }
-  | { kind: 'sponsor'; key: string; sponsor: Sponsor }
-  | { kind: 'showcase'; key: string }
-  | { kind: 'exhibitor'; key: string; exhibitor: ExhibitorListing };
+  | { kind: 'sponsor'; key: string; entry: SponsorEntry }
+  | { kind: 'showcase'; key: string };
 
 /**
- * People — attendees, speakers, sponsors and exhibitors as segments of one tab.
+ * People — attendees, speakers and sponsors (exhibitors among them) as segments of one tab.
  *
  * Whova scatters these across four places, three of which are behind a tile grid
  * most attendees never open. They are the same question — "who is here?" — so
@@ -166,7 +157,8 @@ export default function PeopleScreen() {
   // the rules refuse the thread it would open.
   const { messagingEnabled } = useAppAccess();
   /**
-   * Which segment to open on, from `?segment=attendees|speakers|sponsors|exhibitors`.
+   * Which segment to open on, from `?segment=attendees|speakers|sponsors`
+   * (`exhibitors` still works and opens Sponsors).
    *
    * The home grid has separate Speakers, Sponsors and Attendees tiles, and all
    * three used to `router.push('/people')` — so two of the three took you
@@ -225,32 +217,25 @@ export default function PeopleScreen() {
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
   const { speakers, isFixture: sampleSpeakers, error: speakersError, retry: retrySpeakers } = useSpeakers();
   const {
-    sponsors,
+    entries: sponsorEntries,
+    sponsorsById,
     tiers,
     isFixture: sampleSponsors,
     error: sponsorsError,
     retry: retrySponsors,
-  } = useSponsors();
-  const {
-    exhibitors,
-    isFixture: sampleExhibitors,
-    error: exhibitorsError,
-    retry: retryExhibitors,
-  } = useExhibitors();
+  } = useSponsorList();
 
   // One segment is visible at a time, and each reads a different collection, so
   // the error belongs to the segment rather than to the screen. Showing the
   // directory's failure while Sponsors is selected would be reporting on a query
   // nobody is looking at.
   //
-  // Indexed by segment rather than chained, because four segments is where the
-  // nested ternaries stopped being readable and started being the place a fifth
-  // one would be wired up wrong.
+  // Indexed by segment rather than chained, so a new segment is one line here
+  // rather than a ternary that keeps working while pointing at the wrong list.
   const sources = [
     { error: peopleError, retry: retryPeople, subject: 'the attendee list' },
     { error: speakersError, retry: retrySpeakers, subject: 'the speaker list' },
     { error: sponsorsError, retry: retrySponsors, subject: 'the sponsor list' },
-    { error: exhibitorsError, retry: retryExhibitors, subject: 'the exhibitor list' },
   ];
   const { error: segmentError, retry: retrySegment, subject: segmentSubject } = sources[segment];
   const interests = useInterests(people);
@@ -291,30 +276,19 @@ export default function PeopleScreen() {
     );
   }, [speakers, search]);
 
-  const visibleSponsors = useMemo(() => {
-    const n = search.trim().toLowerCase();
-    return (sponsors ?? []).filter((s) => !n || s.name.toLowerCase().includes(n));
-  }, [sponsors, search]);
-
-  // Booth number is searchable as well as the name: somebody holding a printed
-  // floor plan is looking up "E04", not a company they have not heard of.
-  const visibleExhibitors = useMemo(() => {
-    const n = search.trim().toLowerCase();
-    return (exhibitors ?? []).filter(
-      (e) =>
-        !n ||
-        e.name.toLowerCase().includes(n) ||
-        (e.boothNumber ?? '').toLowerCase().includes(n),
-    );
-  }, [exhibitors, search]);
+  // Name or booth number (`searchSponsorEntries`).
+  const visibleSponsors = useMemo(
+    () => searchSponsorEntries(sponsorEntries ?? [], search),
+    [sponsorEntries, search],
+  );
 
   /**
    * The flat list.
    *
    * Attendees are sorted by name (`useDirectory`) under one count line.
-   * Speakers are few enough to scroll, sponsors are ordered by tier, and
-   * exhibitors are ordered by booth number,
-   * which is the order somebody walking the hall is already in.
+   * Speakers are few enough to scroll. Sponsors are ordered by tier, and the
+   * exhibitors that are not sponsors come last, by booth number, which is the
+   * order somebody walking the hall is already in.
    */
   const { rows } = useMemo(() => {
     if (segment === 1) {
@@ -327,16 +301,16 @@ export default function PeopleScreen() {
       // the dashboard. The band is the attendee list's letter band, reused.
       // The showcase banner leads the segment while there is anything to show.
       const out: Row[] = visibleSponsors.length ? [{ kind: 'showcase', key: 'showcase' }] : [];
-      for (const g of groupSponsorsByTier(tiers, visibleSponsors)) {
+      const bands = sponsorBands(tiers, visibleSponsors);
+      for (const g of bands.tiers) {
         out.push({ kind: 'index', key: `tier-${g.tier.id}`, letter: g.tier.name });
-        for (const s of g.sponsors) out.push({ kind: 'sponsor', key: s.id, sponsor: s });
+        for (const e of g.sponsors) out.push({ kind: 'sponsor', key: e.id, entry: e });
+      }
+      if (bands.exhibitors.length) {
+        out.push({ kind: 'index', key: 'exhibitors', letter: 'Exhibitors' });
+        for (const e of bands.exhibitors) out.push({ kind: 'sponsor', key: e.id, entry: e });
       }
       return { rows: out };
-    }
-    if (segment === 3) {
-      return {
-        rows: visibleExhibitors.map<Row>((e) => ({ kind: 'exhibitor', key: e.id, exhibitor: e })),
-      };
     }
 
     // Sorted by name, under one count line, as one card.
@@ -351,7 +325,7 @@ export default function PeopleScreen() {
         ...visiblePeople.map<Row>((person) => ({ kind: 'attendee', key: person.id, person })),
       ],
     };
-  }, [segment, visiblePeople, visibleSpeakers, visibleSponsors, visibleExhibitors, tiers, picked]);
+  }, [segment, visiblePeople, visibleSpeakers, visibleSponsors, tiers, picked]);
 
   /**
    * Changing what the list *is* has to return it to the top. Without this,
@@ -366,7 +340,7 @@ export default function PeopleScreen() {
         collapse={collapse}
         title="People"
         note={
-          [samplePeople, sampleSpeakers, sampleSponsors, sampleExhibitors][segment] ? SAMPLE_NOTE : undefined
+          [samplePeople, sampleSpeakers, sampleSponsors][segment] ? SAMPLE_NOTE : undefined
         }
         trailing={messagingEnabled ? <MessagesButton from="people" /> : null}
         segments={{
@@ -482,45 +456,29 @@ export default function PeopleScreen() {
               );
             }
 
-            if (item.kind === 'exhibitor') {
-              const e = item.exhibitor;
+            if (item.kind === 'sponsor') {
+              const e = item.entry;
               return (
                 <DirectoryRow
                   name={e.name}
                   logoURL={e.logoURL}
                   logoId={e.id}
-                  // The booth number is the line somebody in the hall is
-                  // reading; the description is what tells them whether to walk
-                  // over. Neither is a tag, because tags on this row are a set
-                  // and these are one value each.
-                  lines={[
-                    e.boothNumber ? `Booth ${e.boothNumber}` : undefined,
-                    e.description,
-                  ]}
-                  tags={[]}
-                  onPress={() =>
-                    router.push({ pathname: '/people/exhibitor/[id]', params: { id: e.id } })
-                  }
-                  first={first}
-                  last={last}
-                />
-              );
-            }
-
-            if (item.kind === 'sponsor') {
-              const s = item.sponsor;
-              return (
-                <DirectoryRow
-                  name={s.name}
-                  logoURL={s.logoURL}
-                  logoId={s.id}
                   // No tier here: the band above the row is the tier, under the
                   // organizer's own name for it, and printing it again put
-                  // "Platinum" three times in the first six centimetres.
-                  lines={[s.boothLocation ? `Booth ${s.boothLocation}` : undefined]}
-                  tags={s.offers?.slice(0, 2) ?? []}
+                  // "Platinum" three times in the first six centimetres. The
+                  // Exhibitor tag is what the band cannot say.
+                  lines={[
+                    e.booth ? `Booth ${e.booth}` : undefined,
+                    // An exhibitor that is not a sponsor has no offers; its
+                    // description is what tells somebody whether to walk over.
+                    e.kind === 'exhibitor' ? e.description : undefined,
+                  ]}
+                  tags={sponsorsById.get(e.id)?.offers?.slice(0, 2) ?? []}
+                  exhibitor={e.exhibitor}
                   onPress={() =>
-                    router.push({ pathname: '/people/sponsor/[id]', params: { id: s.id } })
+                    e.kind === 'sponsor'
+                      ? router.push({ pathname: '/people/sponsor/[id]', params: { id: e.id } })
+                      : router.push({ pathname: '/people/exhibitor/[id]', params: { id: e.id } })
                   }
                   first={first}
                   last={last}
@@ -588,7 +546,7 @@ export default function PeopleScreen() {
               />
             ) : loading ? null : (
               <EmptyState
-                icon={segment === 3 ? 'storefront' : 'person.2'}
+                icon={segment === 2 ? 'storefront' : 'person.2'}
                 // A query the attendee typed is not an empty collection, so it
                 // keeps its own answer — see `data-error.tsx` for the third
                 // state these three must never be folded into.
@@ -638,6 +596,7 @@ function DirectoryRow({
   logoId,
   lines,
   tags,
+  exhibitor,
   onPress,
   onSayHi,
   sayHiName,
@@ -655,6 +614,8 @@ function DirectoryRow({
   logoId?: string;
   lines: (string | undefined)[];
   tags: string[];
+  /** Draws the "Exhibitor" pill ahead of the tags (T523). */
+  exhibitor?: boolean;
   onPress?: () => void;
   onSayHi?: () => void;
   sayHiName?: string;
@@ -691,8 +652,9 @@ function DirectoryRow({
             {line}
           </Text>
         ))}
-        {shown.length ? (
+        {shown.length || exhibitor ? (
           <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 }}>
+            {exhibitor ? <ExhibitorTag /> : null}
             {shown.map((tag) => (
               <View
                 key={tag}
@@ -744,7 +706,7 @@ function DirectoryRow({
             onPressIn={() => setPressed(true)}
             onPressOut={() => setPressed(false)}
             accessibilityRole="button"
-            accessibilityLabel={[name, ...detail, ...tags].join(', ')}
+            accessibilityLabel={[name, ...detail, ...(exhibitor ? ['Exhibitor'] : []), ...tags].join(', ')}
             style={[mainStyle, onSayHi ? null : { paddingRight: 14 }]}>
             {main}
             {/* The chevron is inside the row's own target, so the whole width

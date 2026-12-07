@@ -19,6 +19,7 @@ import { joinCodeNeeded } from '@kgc/shared';
 import { EventClosedScreen, JoinCodeScreen } from '@/components/access-gate';
 import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { FeedbackLayer } from '@/components/feedback-layer';
+import { InAppBanner } from '@/components/in-app-banner';
 import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
@@ -194,6 +195,11 @@ function RootNavigator() {
         */}
         <Stack.Screen name="change-password" options={{ headerShown: false }} />
       </Stack>
+      {/*
+        Announcements and sponsor messages slide in over every screen (T523),
+        once the attendee is past the password and welcome gates.
+      */}
+      {user && !redirectTo && gate.kind !== 'welcome' ? <InAppBanner uid={user.uid} /> : null}
       {redirectTo ? <GateCover /> : null}
       {gate.kind === 'welcome' ? <WelcomeOverlay onDone={welcome.finish} /> : null}
     </>

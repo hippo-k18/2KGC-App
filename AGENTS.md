@@ -538,6 +538,20 @@ must not get one:
   webhook that confirms payment. Holds dietary and accessibility data.
 - `gatherings` — round tables and bookable meeting slots. An organizer's plan;
   nothing in the app reads it, and the screens say so.
+- `sponsorContacts` and `sponsorInvites` (T523) — a sponsor's staff names and
+  emails, and the onboarding links with the drafts behind them. The www form at
+  `/sponsor-onboarding/{token}` writes a draft; only a sponsor manager's
+  approval on the dashboard copies it to `sponsors/{id}`.
+
+**Sponsors and exhibitors are one list in the app (T523).** `SponsorDoc` gained
+optional `exhibitor`, `hidden`, `archivedAt` and `links`; `SessionDoc` and
+`AnnouncementDoc` gained optional `sponsorId`. Absent means the old behaviour,
+so no document needs rewriting: read them only through
+`packages/shared/src/sponsors-core.ts` (`isSponsorListed`, `isSponsorExhibitor`,
+`mergeSponsorList`, `sessionSponsor`). `exhibitorListings` is now written by the
+dashboard itself on every exhibitor and booth change (`lib/exhibitor-listing.ts`),
+not only by the undeployed trigger. The dashboard role `sponsorManager` opens the
+Sponsor Center and nothing else (`team-core.ts`).
 
 `ticketTypes`, `orders` and `emailLog` are **live, not modelled** as of August
 2026 — see "The money path" under Current state. They have no `match` block in

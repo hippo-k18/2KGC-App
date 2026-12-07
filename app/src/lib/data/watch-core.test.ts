@@ -403,3 +403,26 @@ describe('groupWatchable', () => {
     expect(groups.recordings).toEqual([]);
   });
 });
+
+describe('three sessions live at once (parallel tracks, T523)', () => {
+  type Talk = WatchCandidate & { id: string };
+  const NOW = Date.UTC(2027, 4, 4, 14, 30);
+  // Delivered in no useful order, as a snapshot can be.
+  const talks: Talk[] = [
+    { id: 'library', streamState: 'live', startsAtLocal: '2027-05-04T10:00', roomName: 'Library' },
+    { id: 'keynote', streamState: 'live', startsAtLocal: '2027-05-04T09:30', roomName: 'Main Hall' },
+    { id: 'bryant', streamState: 'live', startsAtLocal: '2027-05-04T10:00', roomName: 'Bryant Room' },
+    { id: 'later', streamState: 'scheduled', startsAtLocal: '2027-05-04T11:00', roomName: 'Library' },
+  ];
+
+  it('lists every live session, by start time and then room', () => {
+    const { live, upcoming } = groupWatchable(talks, null, false, NOW);
+    expect(live.map((r) => r.item.id)).toEqual(['keynote', 'bryant', 'library']);
+    expect(upcoming.map((r) => r.item.id)).toEqual(['later']);
+  });
+
+  it('keeps each row its own session, so each opens its own stream', () => {
+    const { live } = groupWatchable(talks, null, false, NOW);
+    expect(new Set(live.map((r) => r.item)).size).toBe(3);
+  });
+});

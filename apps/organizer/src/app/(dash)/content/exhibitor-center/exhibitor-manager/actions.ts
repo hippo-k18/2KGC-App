@@ -4,8 +4,10 @@ import { revalidatePath } from 'next/cache';
 import { FieldValue } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
 import { appendAudit } from '@/lib/audit';
+import { syncAllExhibitorListings, syncExhibitorListingQuietly } from '@/lib/exhibitor-listing';
 import { requireOrganizer } from '@/lib/auth';
 import { getExhibitor } from '@/lib/exhibitors';
+import type { FormState } from '../../../form';
 import { revokeLeadLinks, sendLeadLink } from '@/lib/exhibitor-leads';
 import { db } from '@/lib/firestore';
 import { recordError } from '@/lib/errors';
@@ -172,6 +174,10 @@ export async function saveExhibitorAction(
       },
     });
 
+    // The app's Sponsors list reads the projection (T523): written here rather
+    // than left to the undeployed trigger.
+    await syncExhibitorListingQuietly(docId);
+
     revalidatePath(ROUTE);
     return {
       ok: true,
@@ -227,7 +233,28 @@ export async function setExhibitorStatusAction(formData: FormData): Promise<void
   } catch (err) {
     recordError('exhibitor.setStatus', err);
   }
+  await syncExhibitorListingQuietly(id);
   revalidatePath(ROUTE);
+}
+
+/**
+ * "Publish to the app": brings every `exhibitorListings` document in line with
+ * the exhibitor records and the floor plan (T523). The one-off catch-up for
+ * exhibitors saved before the dashboard wrote the projection itself.
+ */
+export async function syncExhibitorListingsAction(_prev: FormState, _fd: FormData): Promise<FormState> {
+  await requireOrganizer();
+  try {
+    const r = await syncAllExhibitorListings();
+    revalidatePath(ROUTE);
+    return {
+      ok: true,
+      message: `Done. ${r.published} updated in the app, ${r.removed} taken off (not confirmed), ${r.unchanged} already right.`,
+    };
+  } catch (err) {
+    recordError('exhibitorListing.syncAll', err);
+    return { error: err instanceof Error ? err.message : 'Could not publish the exhibitors.' };
+  }
 }
 
 // ---------------------------------------------------------------------------

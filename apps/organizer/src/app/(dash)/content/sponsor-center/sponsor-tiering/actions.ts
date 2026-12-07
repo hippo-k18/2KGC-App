@@ -36,7 +36,7 @@ export async function editSponsorTiersAction(
   else if (op === 'rename') edit = { op, id, name, size };
   else if (op === 'up' || op === 'down') edit = { op: 'move', id, dir: op };
   else if (op === 'remove') {
-    const inUse = (await listSponsors()).filter((s) => s.tier === id).length;
+    const inUse = (await listSponsors({ includeArchived: true })).filter((s) => s.tier === id).length;
     edit = { op, id, inUse };
   } else return { error: 'Unknown action.' };
 

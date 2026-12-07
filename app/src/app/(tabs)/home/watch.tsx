@@ -1,14 +1,21 @@
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 
+import { sessionSponsor, type SponsorDoc, type WithId } from '@kgc/shared';
+
+import { DECORATIVE } from '@/components/a11y';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { ListRow, SectionHeader } from '@/components/list-row';
+import { Icon } from '@/components/icon';
+import { groupEdge, SectionHeader } from '@/components/list-row';
+import { SponsoredChip } from '@/components/sponsors/sponsored-chip';
 import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Layout, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
+import { useSponsors } from '@/lib/data/directory';
 import { useSessions } from '@/lib/data/sessions';
 import { useWatchLists, type WatchCandidateSession } from '@/lib/data/watch';
 import type { WatchEntry } from '@/lib/data/watch-core';
@@ -40,11 +47,19 @@ import type { WatchEntry } from '@/lib/data/watch-core';
  * A session that streamed this morning and has its recording up belongs under
  * both Live and Recordings at different hours of the day, and somebody looking
  * for the recording should not have to know it was ever live.
+ *
+ * ── Several live at once ────────────────────────────────────────────────────
+ *
+ * Parallel tracks stream in parallel. Live now lists every session whose
+ * `streamState` is `live`, by start time and then room, and each row opens
+ * that session's own stream; nothing picks one (T523).
  */
 export default function WatchScreen() {
   const router = useRouter();
   const { sessions, error, loading, retry } = useSessions();
   const { live, upcoming, recordings, anything } = useWatchLists(sessions);
+  // One sponsors listener for every row's "Sponsored by" (T523).
+  const { byId: sponsorsById } = useSponsors();
 
   const header = <PushedHeader backTitle="Home" backHref="/home" />;
 
@@ -100,18 +115,21 @@ export default function WatchScreen() {
           rows={live}
           empty={anything ? 'Nothing streaming now.' : ''}
           onOpen={open}
+          sponsorsById={sponsorsById}
         />
         <WatchSection
           heading="Coming up"
           rows={upcoming}
           empty={anything ? 'Nothing scheduled.' : ''}
           onOpen={open}
+          sponsorsById={sponsorsById}
         />
         <WatchSection
           heading="Recordings"
           rows={recordings}
           empty={anything ? 'No recordings yet.' : ''}
           onOpen={open}
+          sponsorsById={sponsorsById}
         />
       </Screen>
     </>
@@ -131,12 +149,14 @@ function WatchSection({
   rows,
   empty,
   onOpen,
+  sponsorsById,
 }: {
   heading: string;
   rows: WatchEntry<WatchCandidateSession>[];
   /** '' hides the group entirely when it is empty. */
   empty: string;
   onOpen: (id: string) => void;
+  sponsorsById: ReadonlyMap<string, WithId<SponsorDoc>>;
 }) {
   if (rows.length === 0 && !empty) return null;
 
@@ -154,14 +174,14 @@ function WatchSection({
       ) : (
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
           {rows.map((row, i, arr) => (
-            <ListRow
+            <WatchRow
               key={row.item.session.id}
               title={row.item.session.title}
               subtitle={[row.item.when, row.item.session.roomName].filter(Boolean).join(', ')}
               // Everything the reader has to know before tapping, on one line:
               // whether their ticket covers it, and when it closes.
               meta={[row.tag, row.note].filter(Boolean).join(', ')}
-              chevron
+              sponsor={sessionSponsor(row.item.session, sponsorsById)}
               first={i === 0}
               last={i === arr.length - 1}
               onPress={() => onOpen(row.item.session.id)}
@@ -169,6 +189,74 @@ function WatchSection({
           ))}
         </View>
       )}
+    </View>
+  );
+}
+
+/**
+ * `ListRow`'s look, with room under the text for the "Sponsored by" chip.
+ * The chip is a sibling of the row's press target, not inside it, so each is
+ * one clear button to a screen reader.
+ */
+function WatchRow({
+  title,
+  subtitle,
+  meta,
+  sponsor,
+  first,
+  last,
+  onPress,
+}: {
+  title: string;
+  subtitle: string;
+  meta: string;
+  sponsor: WithId<SponsorDoc> | null;
+  first: boolean;
+  last: boolean;
+  onPress: () => void;
+}) {
+  const colors = useTheme();
+  return (
+    <View style={[{ backgroundColor: colors.surface }, groupEdge(colors.hairline, first, last)]}>
+      <Pressable
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={[title, subtitle, meta].filter(Boolean).join(', ')}
+        style={({ pressed }) => ({
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: 12,
+          paddingHorizontal: 14,
+          paddingTop: 10,
+          paddingBottom: sponsor ? 6 : 10,
+          minHeight: 48,
+          backgroundColor: pressed ? colors.surfacePressed : 'transparent',
+        })}>
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text variant="body" numberOfLines={2} style={{ fontWeight: '600', fontSize: 15 }}>
+            {title}
+          </Text>
+          {subtitle ? (
+            <Text variant="subhead" tone="secondary" numberOfLines={2}>
+              {subtitle}
+            </Text>
+          ) : null}
+          {meta ? (
+            <Text variant="subhead" tone="tertiary" numberOfLines={2}>
+              {meta}
+            </Text>
+          ) : null}
+        </View>
+        <Icon name="chevron.right" size={14} color={colors.chevron} />
+      </Pressable>
+      {sponsor ? (
+        <View style={{ paddingHorizontal: 14, paddingBottom: 10 }}>
+          <SponsoredChip sponsor={sponsor} />
+        </View>
+      ) : null}
+      {!last ? (
+        <View style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: 14 }} {...DECORATIVE} />
+      ) : null}
     </View>
   );
 }

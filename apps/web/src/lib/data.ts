@@ -44,6 +44,7 @@ import {
   tierRank,
   tierSize,
   usable,
+  isSponsorListed,
 } from '@kgc/shared';
 import { pickShownCall } from '@kgc/scripts/src/lib/call-window';
 import { cfpWithClose } from '@kgc/scripts/src/lib/cfp-core';
@@ -1161,6 +1162,8 @@ export async function listSponsors(): Promise<SponsorCard[]> {
   const snap = await db().collection(COLLECTIONS.sponsors).where('eventId', '==', EVENT_ID).get();
 
   return snap.docs
+    // Hidden and archived sponsors (T523) are off the website as well as the app.
+    .filter((d) => isSponsorListed(d.data() as SponsorDoc))
     .map((d) => {
       const s = d.data() as SponsorDoc;
       return {
@@ -1356,12 +1359,13 @@ export async function programmeCounts(): Promise<{ speakers: number; sessions: n
     // a field most documents lack, nor join speakers to published sessions.
     listConfirmedSpeakers(),
     db().collection(COLLECTIONS.sessions).where('eventId', '==', EVENT_ID).count().get(),
-    db().collection(COLLECTIONS.sponsors).where('eventId', '==', EVENT_ID).count().get(),
+    // The listed sponsors (T523), not a count query: hidden and archived ones are not on the page.
+    listSponsors(),
   ]);
   return {
     speakers: speakers.length,
     sessions: sessions.data().count,
-    sponsors: sponsors.data().count,
+    sponsors: sponsors.length,
   };
   }, { speakers: 0, sessions: 0, sponsors: 0 });
 }

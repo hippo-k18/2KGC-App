@@ -391,3 +391,44 @@ export async function removeFolder(folder: string): Promise<void> {
     // An orphan costs a few kilobytes; see `uploadImage`.
   }
 }
+
+/**
+ * Copy an already-stored image to a new place, re-checking its bytes, and
+ * return a fresh download URL (T523: approving a sponsor's onboarding form
+ * copies `sponsorInvites/{id}/logo.*` to `sponsors/{sponsorId}/logo.*`).
+ *
+ * A copy, not a move: the draft keeps its own file, so the record of what the
+ * sponsor sent survives the approval. Re-sniffed rather than trusted, because
+ * the draft was written by the website from a stranger's upload. Null when the
+ * draft has no logo.
+ */
+export async function copyStoredImage(from: UploadTarget, to: UploadTarget): Promise<UploadedImage | null> {
+  assertSafeTarget(from);
+  assertSafeTarget(to);
+  assertStorageReachable();
+  const b = bucket();
+  const [found] = await b.getFiles({ prefix: `${from.folder}/${from.name}.` });
+  const source = found[0];
+  if (!source) return null;
+  const [buf] = await source.download();
+  const bytes = new Uint8Array(buf);
+  if (bytes.length === 0 || bytes.length > MAX_UPLOAD_BYTES * 4) return null;
+  const contentType = sniffImageType(bytes);
+  if (!contentType) return null;
+  const path = `${to.folder}/${to.name}.${IMAGE_EXTENSIONS[contentType]}`;
+  const token = randomUUID();
+  await b.file(path).save(Buffer.from(bytes), {
+    contentType,
+    metadata: {
+      cacheControl: 'public, max-age=31536000, immutable',
+      metadata: { firebaseStorageDownloadTokens: token },
+    },
+  });
+  try {
+    const [siblings] = await b.getFiles({ prefix: `${to.folder}/${to.name}.` });
+    await Promise.all(siblings.filter((f) => f.name !== path).map((f) => f.delete()));
+  } catch {
+    // An orphan is cheaper than a failed approval; see `uploadImage`.
+  }
+  return { url: downloadUrl(path, token), path, bytes: bytes.length, contentType };
+}

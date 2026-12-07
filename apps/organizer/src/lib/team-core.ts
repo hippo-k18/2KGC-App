@@ -30,6 +30,7 @@ export const TEAM_ROLES: readonly TeamRole[] = [
   'finance',
   'agenda',
   'sponsors',
+  'sponsorManager',
   'checkin',
   'reviews',
   'trackOwner',
@@ -42,6 +43,13 @@ export const ROLE_LABELS: Record<TeamRole, { label: string; covers: string }> = 
   finance: { label: 'Finance', covers: 'Tickets and Pay, except HubSpot' },
   agenda: { label: 'Agenda', covers: 'Content, except sponsors, exhibitors, the call for speakers and the Learn page' },
   sponsors: { label: 'Sponsors', covers: 'Sponsor and exhibitor screens' },
+  // T523: the sponsor backend for whoever runs sponsorships (Poyao). Narrower
+  // than `sponsors`: the Sponsor Center and nothing else, so no ticket setup,
+  // no webpages and no exhibitor lead desks.
+  sponsorManager: {
+    label: 'Sponsor manager',
+    covers: 'The Sponsor Center: sponsors, onboarding links, tiers and sponsor messages, and nothing else',
+  },
   checkin: { label: 'Check-in only', covers: 'Check-in & Checkout and nothing else' },
   // Was "Reviewer manager". The same role, renamed for the request of 2026-11-20 (T444):
   // the program chair sees and manages every track, and is the one who moves a
@@ -66,7 +74,8 @@ interface RoleRule {
   home: string;
 }
 
-const SPONSOR_BRANCHES = ['content/sponsor-center', 'content/exhibitor-center'];
+const SPONSOR_CENTER = 'content/sponsor-center';
+const SPONSOR_BRANCHES = [SPONSOR_CENTER, 'content/exhibitor-center'];
 const REVIEW_BRANCH = 'content/call-for-speakers-abstracts';
 /**
  * The three call-for-papers screens a track owner opens (T444). Not the call
@@ -105,6 +114,10 @@ const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
     ],
     home: 'content/sponsor-center/sponsor-manager',
   },
+  sponsorManager: {
+    allow: [SPONSOR_CENTER],
+    home: `${SPONSOR_CENTER}/sponsor-manager`,
+  },
   checkin: {
     allow: ['attendees/check-in-and-checkout'],
     home: 'attendees/check-in-and-checkout/check-in',
@@ -136,6 +149,7 @@ const HOME_ORDER: Exclude<TeamRole, 'owner'>[] = [
   'finance',
   'agenda',
   'sponsors',
+  'sponsorManager',
   'reviews',
   'trackOwner',
   'learn',
@@ -233,10 +247,17 @@ const EXPORT_ROLE: Record<string, Exclude<TeamRole, 'owner'>> = {
   'cfp-submissions': 'reviews',
 };
 
+/** Exports a second role may also download, because the screen they come from is in its area too. */
+const EXPORT_ALSO: Record<string, Exclude<TeamRole, 'owner'>> = {
+  sponsors: 'sponsorManager',
+  'sponsor-report': 'sponsorManager',
+};
+
 export function canExport(roles: readonly TeamRole[], kind: string): boolean {
   if (roles.includes('owner')) return true;
   const role = EXPORT_ROLE[kind];
-  return Boolean(role) && roles.includes(role);
+  const also = EXPORT_ALSO[kind];
+  return (Boolean(role) && roles.includes(role)) || (Boolean(also) && roles.includes(also));
 }
 
 // ---------------------------------------------------------------------------
@@ -324,7 +345,8 @@ export function canMoveTrack(roles: readonly TeamRole[]): boolean {
  * role sees none of it, not even the totals.
  */
 export function seesEventStats(roles: readonly TeamRole[]): boolean {
-  return roles.some((r) => r !== 'trackOwner');
+  // The sponsor manager (T523) is in the same position: the sponsor area only.
+  return roles.some((r) => r !== 'trackOwner' && r !== 'sponsorManager');
 }
 
 /**

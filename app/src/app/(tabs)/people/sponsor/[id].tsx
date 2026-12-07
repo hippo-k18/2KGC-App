@@ -2,10 +2,12 @@ import { Linking, Pressable, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { doc } from 'firebase/firestore';
 
-import { COLLECTIONS, tierName, type SponsorDoc, type WithId } from '@kgc/shared';
+import { COLLECTIONS, mergeSponsorList, tierName, type SponsorDoc, type WithId } from '@kgc/shared';
 
 import { SponsorLogo } from '@/components/sponsor-logo';
 import { BoothSection, boothLine } from '@/components/sponsors/booth-section';
+import { ExhibitorTag } from '@/components/sponsors/exhibitor-tag';
+import { ListRow } from '@/components/list-row';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { PushedHeader } from '@/components/pushed-header';
@@ -17,10 +19,20 @@ import { useTheme } from '@/hooks/use-theme';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { isFixtureId } from '@/data/demo/ids';
 import { fixtureSponsor } from '@/lib/data/directory';
+import { useExhibitor } from '@/lib/data/exhibitors';
 import { useDocument } from '@/lib/data/use-document';
 import { getDb } from '@/lib/firebase/client';
 
 type Entry = WithId<SponsorDoc>;
+
+/** "linkedin.com", for the grey line under a link's label. */
+function linkHost(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
 
 const LOGO = 88;
 
@@ -62,8 +74,16 @@ export default function SponsorScreen() {
   const status = fixture ? 'ready' : live.status;
   const error = fixture ? null : live.error;
   const retry = live.retry;
+  // A listing under the same id is this sponsor's booth (T523): it can carry
+  // the booth number and makes the sponsor an exhibitor. One document read,
+  // not the whole hall; a missing listing is the usual answer.
+  const { exhibitor: listing } = useExhibitor(id);
+  // The shared reader decides "listed" and "Exhibitor", the same as the list
+  // this was opened from. A hidden or archived sponsor reached by an old link
+  // reads as no longer listed.
+  const entry = sponsor ? (mergeSponsorList([sponsor], listing ? [listing] : [])[0] ?? null) : null;
 
-  const missing = status === 'ready' && !sponsor;
+  const missing = status === 'ready' && (!sponsor || !entry);
   const header = <PushedHeader backTitle="Back" backHref="/people" />;
 
   if (error) {
@@ -90,7 +110,7 @@ export default function SponsorScreen() {
       </>
     );
   }
-  if (!sponsor) {
+  if (!sponsor || !entry) {
     return (
       <>
         {header}
@@ -136,9 +156,10 @@ export default function SponsorScreen() {
               {tier} sponsor
             </Text>
           </View>
-          {sponsor.boothLocation ? (
+          {entry.exhibitor ? <ExhibitorTag /> : null}
+          {entry.booth ? (
             <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
-              {boothLine(sponsor.boothLocation)}
+              {boothLine(entry.booth)}
             </Text>
           ) : null}
         </View>
@@ -177,7 +198,33 @@ export default function SponsorScreen() {
           </View>
         ) : null}
 
-        <BoothSection id={sponsor.id} name={sponsor.name} booth={sponsor.boothLocation} />
+        {sponsor.links?.length ? (
+          <View style={{ gap: 8, paddingHorizontal: Layout.cardGutter, paddingTop: 24 }}>
+            <Text
+              variant="title3"
+              accessibilityRole="header"
+              style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+              Links
+            </Text>
+            <View>
+              {sponsor.links.map((l, i, arr) => (
+                <ListRow
+                  key={`${l.url}-${i}`}
+                  title={l.label}
+                  meta={linkHost(l.url)}
+                  chevron
+                  first={i === 0}
+                  last={i === arr.length - 1}
+                  accessibilityLabel={`Open ${l.label}`}
+                  onPress={() => void Linking.openURL(l.url).catch(() => undefined)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {/* Only a sponsor with a stand has a booth to find and stamp. */}
+        {entry.exhibitor ? <BoothSection id={sponsor.id} name={sponsor.name} booth={entry.booth} /> : null}
 
         {sponsor.offers?.length ? (
           <View style={{ gap: 8, paddingHorizontal: Layout.titleGutter, paddingTop: 24 }}>

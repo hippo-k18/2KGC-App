@@ -7,11 +7,14 @@ import { EVENT_ID, type ExhibitorListingDoc, type SponsorDoc, type WithId } from
  * empty. Every company is invented, and every logo is an abstract mark drawn by
  * `app/scripts/make-demo-logos.py` (see `logos.ts`). Booth numbers match booths
  * on the sample floor plan in `venue.ts`.
+ *
+ * Two sponsors have no booth (T523), so the sample list shows the Exhibitor
+ * tag on some sponsors and not others, the way a real one will.
  */
 
 const STAMP = Timestamp.fromMillis(Date.UTC(2026, 11, 1));
 
-/** [id, name, tier, booth, description, offers] */
+/** [id, name, tier, booth ('' for none), description, offers] */
 const SPONSOR_ROWS: [string, string, string, string, string, string[]][] = [
   ['demo-spn-quillmesh', 'Quillmesh', 'platinum', '1', 'Retrieval infrastructure that keeps a knowledge graph behind every answer your assistant gives.', ['Live GraphRAG demo every hour', 'Free trial codes at the booth']],
   ['demo-spn-lattice', 'Lattice & Lark', 'platinum', '2', 'A graph database built for mixed property graph and RDF workloads.', ['Query tuning clinic, Wednesday 2 PM', 'Stickers and t-shirts']],
@@ -19,12 +22,20 @@ const SPONSOR_ROWS: [string, string, string, string, string, string[]][] = [
   ['demo-spn-tessellate', 'Tessellate Labs', 'gold', '6', 'Graph machine learning for fraud, risk and entity resolution.', ['Fraud ring puzzle with a prize each day']],
   ['demo-spn-kestrel', 'Kestrelworks', 'gold', '7', 'Pipelines that load and keep large graphs current from hundreds of sources.', []],
   ['demo-spn-vellum', 'Vellumcraft AI', 'silver', '10', 'Turns contracts and policies into a queryable graph of clauses and parties.', ['Upload a sample contract and see its graph']],
-  ['demo-spn-meridian', 'Meridian Loop', 'silver', '11', 'Search and discovery over connected product data.', []],
+  ['demo-spn-meridian', 'Meridian Loop', 'silver', '', 'Search and discovery over connected product data.', []],
   ['demo-spn-graphwell', 'Graphwell Systems', 'silver', '12', 'Data lineage and risk models for financial services.', ['Lineage health check for your data platform']],
   ['demo-spn-halcyon', 'Halcyon Bio', 'bronze', '15', 'Knowledge graphs for drug discovery and clinical research.', []],
   ['demo-spn-saltmarsh', 'Saltmarsh Logistics', 'bronze', '16', 'Live supply chain graphs for ports and carriers.', []],
-  ['demo-spn-brightquarry', 'Brightquarry Institute', 'bronze', '17', 'An independent research lab studying structured context for language models.', []],
+  ['demo-spn-brightquarry', 'Brightquarry Institute', 'bronze', '', 'An independent research lab studying structured context for language models.', []],
 ];
+
+/** Extra links on a sponsor's card. Invented addresses on a reserved domain. */
+const LINKS: Record<string, { label: string; url: string }[]> = {
+  'demo-spn-quillmesh': [
+    { label: 'Documentation', url: 'https://docs.example.com/quillmesh' },
+    { label: 'Careers', url: 'https://example.com/quillmesh/careers' },
+  ],
+};
 
 export const FIXTURE_SPONSORS: WithId<SponsorDoc>[] = SPONSOR_ROWS.map(
   ([id, name, tier, booth, description, offers]) => ({
@@ -34,9 +45,11 @@ export const FIXTURE_SPONSORS: WithId<SponsorDoc>[] = SPONSOR_ROWS.map(
     updatedAt: STAMP,
     name,
     tier,
-    boothLocation: booth,
+    ...(booth ? { boothLocation: booth } : {}),
+    exhibitor: Boolean(booth),
     description,
     offers,
+    ...(LINKS[id] ? { links: LINKS[id] } : {}),
   }),
 );
 

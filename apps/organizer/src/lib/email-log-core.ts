@@ -56,6 +56,7 @@ export const TEMPLATE_INFO: Record<EmailTemplate, { label: string; group: EmailG
   'consent-request': { label: 'Consent form request', group: 'messages' },
   'speaker-profile-request': { label: 'Speaker profile request', group: 'speakers' },
   'exhibitor-lead-link': { label: 'Exhibitor lead link', group: 'speakers' },
+  'sponsor-onboarding-link': { label: 'Sponsor onboarding link', group: 'speakers' },
   'blog-invitation': { label: 'Blog invitation', group: 'blog' },
   'blog-review-request': { label: 'Blog review request', group: 'blog' },
   'blog-review-decision': { label: 'Blog review decision', group: 'blog' },

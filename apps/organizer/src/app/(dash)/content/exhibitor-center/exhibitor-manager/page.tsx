@@ -15,7 +15,7 @@ import { Banner, Email, GapPanel, NotInputted, PER_PAGE, PageHeader, Pagination,
 import { setExhibitorStatusAction } from './actions';
 import { ExhibitorForm } from './exhibitor-form';
 import { ConfirmButton } from '../../../form';
-import { RevokeLeadLinkForm, SendLeadLinkForm, type LeadLinkTarget } from './lead-forms';
+import { PublishListingsForm, RevokeLeadLinkForm, SendLeadLinkForm, type LeadLinkTarget } from './lead-forms';
 
 export const dynamic = 'force-dynamic';
 
@@ -178,7 +178,13 @@ export default async function ExhibitorManagerPage({
         <Panel>
           <div style={{ alignItems: 'center', display: 'flex', gap: 12, marginBottom: 12 }}>
             <SearchInput placeholder="Company, booth, contact…" />
+            <span style={{ flex: 1 }} />
+            <PublishListingsForm />
           </div>
+          <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+            Confirmed exhibitors appear in the app&rsquo;s Sponsors list with an Exhibitor tag. Saving one updates the
+            app straight away.
+          </p>
 
           {all.length === 0 ? (
             <NotInputted

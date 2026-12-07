@@ -12,6 +12,7 @@ import { tierSize, type SponsorTierDef } from '@kgc/shared';
 import { DECORATIVE } from '@/components/a11y';
 import { Icon } from '@/components/icon';
 import { SponsorLogo } from '@/components/sponsor-logo';
+import { ExhibitorTag } from '@/components/sponsors/exhibitor-tag';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -25,6 +26,8 @@ export interface ShowcaseItem {
   logoURL?: string;
   booth?: string;
   description?: string;
+  /** Has a stand: draws the Exhibitor tag (T523). */
+  exhibitor?: boolean;
 }
 
 export type BandLayout = 'feature' | 'pair' | 'grid';
@@ -150,7 +153,7 @@ export function ShowcaseCard({
       <Pressable
         onPress={onPress}
         accessibilityRole="button"
-        accessibilityLabel={[item.name, booth, stamped ? 'stamped' : null]
+        accessibilityLabel={[item.name, item.exhibitor ? 'Exhibitor' : null, booth, stamped ? 'stamped' : null]
           .filter(Boolean)
           .join(', ')}
         style={({ pressed }) => ({
@@ -185,6 +188,11 @@ export function ShowcaseCard({
             <Text variant="caption" tone="secondary">
               {booth}
             </Text>
+          ) : null}
+          {item.exhibitor ? (
+            <View style={{ marginTop: 4, alignSelf: layout === 'feature' ? 'flex-start' : 'center' }}>
+              <ExhibitorTag />
+            </View>
           ) : null}
           {layout === 'feature' && item.description ? (
             <Text variant="subhead" tone="secondary" numberOfLines={2} style={{ marginTop: 4 }}>

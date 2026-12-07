@@ -18,9 +18,9 @@ import {
 import { ShowcaseHero } from '@/components/sponsors/showcase-hero';
 import { Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useSponsors } from '@/lib/data/directory';
-import { useExhibitors } from '@/lib/data/exhibitors';
-import { passportBooths, type PassportBooth } from '@/lib/data/passport-core';
+import type { SponsorEntry } from '@kgc/shared';
+
+import { useSponsorList } from '@/lib/data/sponsor-list';
 import { usePassport, usePassportProgress } from '@/lib/data/passport';
 
 const GAP = 10;
@@ -28,8 +28,10 @@ const GAP = 10;
 const MAX_WIDTH = 640;
 
 /**
- * The sponsor showcase: every sponsor by tier, then the exhibitors, with the
- * booth passport's progress at the top.
+ * The sponsor showcase: every sponsor by tier, then the exhibitors that are not
+ * sponsors, with the booth passport's progress at the top. One list since T523:
+ * a sponsor with a stand carries the Exhibitor tag in its tier rather than
+ * appearing twice.
  *
  * The People tab's Sponsors segment is a directory, alphabetical inside each
  * tier and the same row shape as an attendee. This is the page a sponsor's
@@ -45,8 +47,7 @@ export default function SponsorShowcaseScreen() {
   const colors = useTheme();
   const router = useRouter();
   const { width: screen } = useWindowDimensions();
-  const { sponsors, groups, error, loading, retry } = useSponsors();
-  const { exhibitors } = useExhibitors();
+  const { entries, bands, booths, error, loading, retry } = useSponsorList();
   const { isStamped } = usePassport();
 
   const scrollY = useSharedValue(0);
@@ -60,35 +61,16 @@ export default function SponsorShowcaseScreen() {
   const widthFor = (layout: BandLayout) =>
     layout === 'feature' ? inner : layout === 'pair' ? (inner - GAP) / 2 : (inner - GAP * 2) / 3;
 
-  // Exhibitors already listed as a sponsor (same id) are shown once, in their tier.
-  const sponsorIds = useMemo(() => new Set((sponsors ?? []).map((s) => s.id)), [sponsors]);
-  const exhibitorItems = useMemo<ShowcaseItem[]>(
-    () =>
-      (exhibitors ?? [])
-        .filter((e) => !sponsorIds.has(e.id))
-        .map((e) => ({
-          id: e.id,
-          name: e.name,
-          logoURL: e.logoURL,
-          booth: e.boothNumber,
-          description: e.description,
-        })),
-    [exhibitors, sponsorIds],
-  );
-
-  const booths = useMemo<PassportBooth[]>(
-    () =>
-      passportBooths(
-        (sponsors ?? []).map((s) => ({ id: s.id, name: s.name, booth: s.boothLocation })),
-        exhibitorItems.map((e) => ({ id: e.id, name: e.name, booth: e.booth })),
-      ),
-    [sponsors, exhibitorItems],
-  );
+  // The passport counts every stand in the one list, so a sponsor flagged as
+  // an exhibitor is stampable here exactly as on its own card.
   const progress = usePassportProgress(booths);
+  const groups = bands.tiers;
+  const exhibitorItems = bands.exhibitors;
+  const sponsorCount = useMemo(() => groups.reduce((n, g) => n + g.sponsors.length, 0), [groups]);
 
   const featured = groups[0]?.sponsors ?? [];
   const subtitle = [
-    sponsors?.length ? `${sponsors.length} ${sponsors.length === 1 ? 'sponsor' : 'sponsors'}` : null,
+    sponsorCount ? `${sponsorCount} ${sponsorCount === 1 ? 'sponsor' : 'sponsors'}` : null,
     exhibitorItems.length
       ? `${exhibitorItems.length} ${exhibitorItems.length === 1 ? 'exhibitor' : 'exhibitors'}`
       : null,
@@ -103,7 +85,7 @@ export default function SponsorShowcaseScreen() {
 
   const header = <PushedHeader backTitle="Back" backHref="/people?segment=sponsors" />;
 
-  if (error && !sponsors) {
+  if (error && !entries) {
     return (
       <>
         {header}
@@ -139,14 +121,14 @@ export default function SponsorShowcaseScreen() {
             {booths.length ? <PassportCard progress={progress} /> : null}
           </View>
 
-          {loading && !sponsors ? (
+          {loading && !entries ? (
             <View style={{ padding: Layout.cardGutter, gap: GAP }}>
               <SkeletonBlock height={110} radius={Radius.lg} />
               <SkeletonBlock height={110} radius={Radius.lg} />
             </View>
           ) : null}
 
-          {sponsors && !sponsors.length && !exhibitorItems.length ? (
+          {entries && !entries.length ? (
             <EmptyState icon="storefront" title="Not inputted yet" message="No sponsors yet." />
           ) : null}
 
@@ -178,13 +160,7 @@ export default function SponsorShowcaseScreen() {
                   {g.sponsors.map((s) => (
                     <ShowcaseCard
                       key={s.id}
-                      item={{
-                        id: s.id,
-                        name: s.name,
-                        logoURL: s.logoURL,
-                        booth: s.boothLocation,
-                        description: s.description,
-                      }}
+                      item={toItem(s)}
                       layout={look.layout}
                       width={widthFor(look.layout)}
                       stamped={isStamped(s.id)}
@@ -215,7 +191,7 @@ export default function SponsorShowcaseScreen() {
                 {exhibitorItems.map((e) => (
                   <ShowcaseCard
                     key={e.id}
-                    item={e}
+                    item={toItem(e)}
                     layout="grid"
                     width={widthFor('grid')}
                     stamped={isStamped(e.id)}
@@ -230,4 +206,15 @@ export default function SponsorShowcaseScreen() {
       </Animated.ScrollView>
     </>
   );
+}
+
+function toItem(e: SponsorEntry): ShowcaseItem {
+  return {
+    id: e.id,
+    name: e.name,
+    logoURL: e.logoURL,
+    booth: e.booth,
+    description: e.description,
+    exhibitor: e.exhibitor,
+  };
 }

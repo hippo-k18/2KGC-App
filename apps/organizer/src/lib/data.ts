@@ -15,6 +15,7 @@ import {
   type WithId,
   publicSiteOrigin,
   tierRank,
+  isSponsorExhibitor,
 } from '@kgc/shared';
 import { auditPlace, auditSubject, namesARecord } from './audit-subject';
 import {
@@ -532,6 +533,12 @@ export interface SponsorRow {
    */
   contactName?: string;
   contactEmail?: string;
+  /** T523. Resolved with `isSponsorExhibitor`, so a pre-T523 document reads as before. */
+  exhibitor: boolean;
+  /** T523. Kept off the app and the website by a sponsor manager. */
+  hidden: boolean;
+  /** T523. Archived; only listed when asked for. */
+  archived: boolean;
 }
 
 /**
@@ -539,10 +546,13 @@ export interface SponsorRow {
  * The order is the saved tier list from Sponsor Tiering: `sponsorTiers()` in
  * `lib/event.ts`.
  */
-export async function listSponsors(): Promise<SponsorRow[]> {
+export async function listSponsors(opts: { includeArchived?: boolean } = {}): Promise<SponsorRow[]> {
   const tiers = await sponsorTiers();
   const snap = await db().collection(COLLECTIONS.sponsors).where('eventId', '==', EVENT_ID).get();
   return snap.docs
+    // Archived sponsors (T523) are off every surface; only the Sponsor Manager
+    // and the tier-in-use count ask for them.
+    .filter((d) => opts.includeArchived || !(d.data() as SponsorDoc).archivedAt)
     .map((d) => {
       const s = d.data() as SponsorDoc;
       return {
@@ -558,6 +568,9 @@ export async function listSponsors(): Promise<SponsorRow[]> {
         contactEmail: s.contactEmail,
         offerCount: s.offers?.length ?? 0,
         downloadCount: s.downloads?.length ?? 0,
+        exhibitor: isSponsorExhibitor(s),
+        hidden: s.hidden === true,
+        archived: Boolean(s.archivedAt),
       };
     })
     .sort(

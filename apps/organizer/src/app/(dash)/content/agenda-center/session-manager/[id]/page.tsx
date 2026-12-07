@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { requireOrganizer } from '@/lib/auth';
-import { getSession, listRooms, listSpeakerOptions, listTrackOptions } from '@/lib/data';
+import { getSession, listRooms, listSpeakerOptions, listSponsors, listTrackOptions } from '@/lib/data';
 import { findConflicts } from '@/lib/conflicts';
 import { ROUTES } from '@/lib/nav';
 import { stampOfInstant } from '@/lib/time';
@@ -11,6 +11,7 @@ import { Banner, PageHeader, Panel, StatusTag } from '../../../../ui';
 import { SessionForm } from '../session-form';
 import { RecordingForm, StreamForm } from '../watch-form';
 import { conflictsForSession } from '../session-core';
+import { SessionSponsorPicker } from '../sponsor-picker';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,7 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
   await requireOrganizer();
 
   const { id } = await params;
-  const [session, rooms, tracks, speakers, watch, ticketTypes, promised, report] = await Promise.all([
+  const [session, rooms, tracks, speakers, watch, ticketTypes, promised, report, sponsors] = await Promise.all([
     getSession(id),
     listRooms(),
     listTrackOptions(),
@@ -38,6 +39,7 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
      * up here too, and `revalidatePath` refreshes it the moment a save lands.
      */
     findConflicts(),
+    listSponsors(),
   ]);
   if (!session) notFound();
 
@@ -126,6 +128,15 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
             timeZone: session.timeZone,
             version: session.updatedAt ? session.updatedAt.toMillis() : 0,
           }}
+        />
+      </Panel>
+
+      <Panel>
+        <h2 className="section-header">Sponsor</h2>
+        <SessionSponsorPicker
+          sessionId={session.id}
+          current={session.sponsorId}
+          sponsors={sponsors.filter((s) => !s.hidden).map((s) => ({ id: s.id, name: s.name }))}
         />
       </Panel>
 

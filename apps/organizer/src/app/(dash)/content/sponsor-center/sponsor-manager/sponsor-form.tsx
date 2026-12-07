@@ -1,9 +1,10 @@
 'use client';
 
 import { useActionState } from 'react';
-import type { SponsorDoc, SponsorTierDef, WithId } from '@kgc/shared';
+import { isSponsorExhibitor, linksToLines, staffToLines, type SponsorDoc, type SponsorTierDef, type WithId } from '@kgc/shared';
 import { ImageField } from '@/components/image-field';
 import {
+  CheckboxField,
   Field,
   FieldSet,
   FormActions,
@@ -40,9 +41,12 @@ import { saveSponsorAction } from './actions';
 export function SponsorForm({
   existing,
   tiers,
+  staff,
 }: {
+  /** From `sponsorContacts/{id}` (T523), server-only, so passed in rather than read from the sponsor. */
+  staff?: { name: string; email: string; role?: string }[];
   /** Without its timestamps: a Firestore `Timestamp` cannot cross into a client component. */
-  existing?: Omit<WithId<SponsorDoc>, 'createdAt' | 'updatedAt'>;
+  existing?: Omit<WithId<SponsorDoc>, 'createdAt' | 'updatedAt' | 'archivedAt'>;
   /** The saved tier list from the server, so the select cannot drift from the sort. */
   tiers: SponsorTierDef[];
 }) {
@@ -114,13 +118,26 @@ export function SponsorForm({
 
         <Field
           name="boothLocation"
-          label="Booth"
+          label="Booth number"
           defaultValue={existing?.boothLocation}
           placeholder="A12"
           width="sm"
-          hint="Printed under their name in the app directory."
+          hint="Printed under their name in the app and used by the booth map."
         />
       </FormGrid>
+
+      <CheckboxField
+        name="exhibitor"
+        label="Has a booth or stand"
+        description="Shows an Exhibitor tag next to their tier in the app."
+        defaultChecked={existing ? isSponsorExhibitor(existing) : false}
+      />
+      <CheckboxField
+        name="shown"
+        label="Show in the app and on the website"
+        description="Untick to keep a sponsor off both while their page is not ready."
+        defaultChecked={existing ? existing.hidden !== true : true}
+      />
 
       <Textarea
         name="description"
@@ -141,6 +158,16 @@ export function SponsorForm({
         hint="One per line, as phrases rather than paragraphs. The directory row shows the first two."
       />
 
+      <Textarea
+        name="links"
+        label="Other links"
+        rows={3}
+        defaultValue={linksToLines(existing?.links)}
+        placeholder={'LinkedIn, https://www.linkedin.com/company/example\nCareers, https://example.com/jobs'}
+        error={state.fieldErrors?.links}
+        hint="One per line: a label, a comma, then the address. Shown on their screen in the app."
+      />
+
       <FieldSet
         legend="Main contact"
         hint="Where sponsorship logistics go. Message Sponsors mails exactly this address."
@@ -158,6 +185,16 @@ export function SponsorForm({
           />
         </FormGrid>
       </FieldSet>
+
+      <Textarea
+        name="staff"
+        label="Staff"
+        rows={4}
+        defaultValue={staffToLines(staff)}
+        placeholder={'Ana Diaz, ana@example.com, Booth lead\nSam Lee, sam@example.com'}
+        error={state.fieldErrors?.staff}
+        hint="One person per line: name, email, and a role if you like. Kept on the dashboard only, never shown in the app."
+      />
 
       <FormActions>
         <SubmitButton pendingLabel={existing ? 'Saving…' : 'Adding…'}>

@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import { fakeClock } from '@/lib/clock';
 import {
+  alsoLive,
   buildMyDay,
   canWatchLive,
+  orderNow,
   scheduleSummary,
   summaryLine,
   formatSpan,
@@ -160,5 +162,31 @@ describe('scheduleSummary', () => {
     expect(scheduleSummary({ upcoming: [], heroIsNext: false, saved: new Set(), changes: 0, stamp: 'x', dayLabel: label })).toBeNull();
     const only = scheduleSummary({ upcoming: [], heroIsNext: false, saved: new Set(), changes: 2, stamp: 'x', dayLabel: label })!;
     expect(summaryLine(only)).toBe('2 changes');
+  });
+});
+
+describe('three sessions live at once (parallel tracks, T523)', () => {
+  const stamp = '2027-05-04T10:20';
+  const at = (id: string, start: string, room: string, streamState?: string) => ({
+    id,
+    startsAtLocal: `2027-05-04T${start}`,
+    endsAtLocal: '2027-05-04T10:45',
+    roomName: room,
+    streamState,
+  });
+  const now = [
+    at('workshop', '09:30', 'Studio'),
+    at('library', '10:00', 'Library', 'live'),
+    at('bryant', '10:00', 'Bryant Room', 'live'),
+    at('main', '10:00', 'Main Hall', 'live'),
+  ];
+
+  it('puts streaming sessions first, by start then room, so the hero has a stream', () => {
+    expect(orderNow(now, stamp).map((s) => s.id)).toEqual(['bryant', 'library', 'main', 'workshop']);
+  });
+
+  it('lists every other live session rather than picking one', () => {
+    const [, ...others] = orderNow(now, stamp);
+    expect(alsoLive(others, stamp).map((s) => s.id)).toEqual(['library', 'main']);
   });
 });

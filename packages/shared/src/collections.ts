@@ -98,6 +98,10 @@ export const COLLECTIONS = {
    * relationship `directory` has to `users`. See `ExhibitorListingDoc`.
    */
   exhibitorListings: "exhibitorListings",
+  /** Server-only (T523). A sponsor's staff names and emails. See `SponsorContactsDoc`. */
+  sponsorContacts: "sponsorContacts",
+  /** Server-only (T523). Onboarding links and the drafts behind them. See `SponsorInviteDoc`. */
+  sponsorInvites: "sponsorInvites",
   /** The exhibition floor plan, one document per sellable space. Server-only. */
   booths: "booths",
   /**

@@ -114,7 +114,9 @@ describe('the floor plan', () => {
   });
 
   it('has every sample sponsor and exhibitor booth on it', () => {
-    for (const s of FIXTURE_SPONSORS) expect(placeIdForBooth(s.boothLocation), s.id).not.toBeNull();
+    for (const s of FIXTURE_SPONSORS.filter((x) => x.exhibitor)) {
+      expect(placeIdForBooth(s.boothLocation), s.id).not.toBeNull();
+    }
     for (const e of FIXTURE_EXHIBITORS) expect(placeIdForBooth(e.boothNumber), e.id).not.toBeNull();
     const booths = VENUE.places.filter((p) => p.kind === 'booth').map((p) => p.id);
     expect(booths).toEqual(Array.from({ length: 18 }, (_, i) => `booth-${i + 1}`));
@@ -285,7 +287,8 @@ describe('booths and rooms', () => {
     const occ = occupantIndex(FIXTURE_SPONSORS, FIXTURE_EXHIBITORS);
     expect(occ['booth-12']).toEqual([{ kind: 'sponsor', id: 'demo-spn-graphwell', name: 'Graphwell Systems' }]);
     expect(occ['booth-3'][0].kind).toBe('exhibitor');
-    expect(Object.keys(occ)).toHaveLength(18);
+    // Two sample sponsors have no stand (T523), so two booths stand empty.
+    expect(Object.keys(occ)).toHaveLength(16);
   });
 });
 

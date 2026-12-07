@@ -444,6 +444,21 @@ export interface WatchCandidate {
   streamTicketTypes?: string[];
   recordingTicketTypes?: string[];
   recordingUntilMs?: number | null;
+  /**
+   * Wall-clock start and room, for the order of the Live and Coming up
+   * lists. Parallel tracks put several sessions live at once (T523), and the
+   * list has to read the same way every time it renders.
+   */
+  startsAtLocal?: string | null;
+  roomName?: string | null;
+}
+
+/** By start time, then room, so parallel sessions keep a stable order. */
+function byStartThenRoom<T extends WatchCandidate>(a: WatchEntry<T>, b: WatchEntry<T>): number {
+  return (
+    (a.item.startsAtLocal ?? '').localeCompare(b.item.startsAtLocal ?? '') ||
+    (a.item.roomName ?? '').localeCompare(b.item.roomName ?? '')
+  );
 }
 
 export interface WatchEntry<T> {
@@ -507,5 +522,9 @@ export function groupWatchable<T extends WatchCandidate>(
     }
   }
 
+  // Every live session is listed, each opening its own stream: nothing here or
+  // on the session document assumes one stream at a time.
+  live.sort(byStartThenRoom);
+  upcoming.sort(byStartThenRoom);
   return { live, upcoming, recordings };
 }

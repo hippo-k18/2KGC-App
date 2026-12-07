@@ -9,8 +9,10 @@ import { DECORATIVE, webSlop } from '@/components/a11y';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
 import { Icon, type IconName } from '@/components/icon';
 import {
+  alsoLive,
   canWatchLive,
   heroCountdown,
+  orderNow,
   pickDay,
   preEventLine,
   scheduleSummary,
@@ -195,7 +197,12 @@ export default function HomeScreen() {
   // on, so it carries the next session instead and the list below continues
   // from there.
   const heroIsNext = now.length === 0;
-  const [hero, ...alsoNow] = heroIsNext ? next.slice(0, 1) : now;
+  // Streaming sessions first, so with parallel tracks live at once the hero
+  // carries a stream and every other live one is listed under it (T523).
+  const nowOrdered = useMemo(() => orderNow(now, stamp), [now, stamp]);
+  const [hero, ...alsoOn] = heroIsNext ? next.slice(0, 1) : nowOrdered;
+  const liveToo = heroIsNext || usingFallback ? [] : alsoLive(alsoOn, stamp);
+  const alsoNow = alsoOn.filter((s) => !liveToo.includes(s));
   const upNext = heroIsNext ? next.slice(1) : next;
   const countdown = hero && !usingFallback ? heroCountdown(hero, stamp) : null;
   const schedule = scheduleSummary({
@@ -279,6 +286,28 @@ export default function HomeScreen() {
                   : undefined
               }
             />
+          </Enter>
+        ) : null}
+
+        {liveToo.length ? (
+          <Enter index={order++}>
+            {/*
+              Every other session streaming now, in view rather than folded
+              into the schedule strip: Home does not pick one stream when
+              parallel tracks are live.
+            */}
+            <SectionCard title="Also live now" inset={false} style={{ paddingTop: 8 }}>
+              {liveToo.map((s, i, arr) => (
+                <SessionCard
+                  key={s.id}
+                  session={s}
+                  saved={isSaved(s.id)}
+                  first={i === 0}
+                  last={i === arr.length - 1}
+                  onPress={() => openSession(s.id)}
+                />
+              ))}
+            </SectionCard>
           </Enter>
         ) : null}
 
@@ -639,7 +668,9 @@ function ExploreGrid({
     { label: 'Speakers', icon: 'mic', onPress: people('speakers') },
     { label: 'Attendees', icon: 'person.2', onPress: people('attendees') },
     { label: 'Sponsors', icon: 'star', onPress: () => router.push('/people/sponsors' as Href) },
-    { label: 'Exhibitors', icon: 'storefront', onPress: people('exhibitors') },
+    // Exhibitors are in the Sponsors list since T523, tagged; My schedule
+    // takes the tile so the first rows stay full.
+    { label: 'My schedule', icon: 'calendar', onPress: () => router.push('/me/schedule') },
     ...(venueMap
       ? [{ label: 'Venue map', icon: 'mappin', onPress: () => router.push('/map' as Href) } as Resource]
       : []),
@@ -652,7 +683,6 @@ function ExploreGrid({
       icon: 'bubble.left.and.bubble.right',
       onPress: () => router.push('/community'),
     },
-    { label: 'My schedule', icon: 'calendar', onPress: () => router.push('/me/schedule') },
     ...(messagingEnabled
       ? [
           {

@@ -176,6 +176,16 @@ const SESSION_ROWS: Row[] = [
   ['demo-s-313', 4, '16:00', '17:00', 'demo-room-expo', 'social', [], [], 'Farewell drinks', ['networking']],
 ];
 
+/**
+ * Sponsored sessions (T523): the agenda, the session screen and Watch show
+ * "Sponsored by" with the sample sponsor's logo. Each talk is given by one of
+ * the sponsor's own sample speakers.
+ */
+const SPONSORED: Record<string, string> = {
+  'demo-s-103': 'demo-spn-quillmesh',
+  'demo-s-203': 'demo-spn-vellum',
+};
+
 const SPEAKER_NAME = Object.fromEntries(SPEAKER_ROWS.map(([id, name]) => [id, name]));
 
 const DESCRIPTIONS: Partial<Record<SessionFormat, string>> = {
@@ -219,6 +229,7 @@ export const FIXTURE_SESSIONS: WithId<SessionDoc>[] = SESSION_ROWS.map(
       stableGuid: `${id}@sample.kgc`,
       qaEnabled: false,
       pollsEnabled: false,
+      ...(SPONSORED[id] ? { sponsorId: SPONSORED[id] } : {}),
     } as WithId<SessionDoc>;
   },
 );

@@ -74,6 +74,7 @@ export const RESERVED_PAGE_SLUGS: readonly string[] = [
   "documents",
   "exhibitor",
   "exhibitors",
+  "sponsor-onboarding",
   "favicon.ico",
   "hcls",
   "kgc-lifetime-achievement-awards",

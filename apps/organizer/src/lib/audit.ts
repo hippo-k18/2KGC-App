@@ -192,6 +192,24 @@ export interface AuditEntry {
     /** A sponsor list imported from the sales spreadsheet, one entry per run. */
     | 'sponsor.import'
     /**
+     * The sponsor area (T523). Archive and restore take a sponsor off every
+     * surface and back; `contacts` is the staff list in `sponsorContacts`;
+     * `sessions` links sessions to a sponsor; `message` posts a sponsor message.
+     * The invite actions are the onboarding link's life: made, emailed,
+     * replaced, stopped, and approved (the one that publishes).
+     */
+    | 'sponsor.archive'
+    | 'sponsor.restore'
+    | 'sponsor.contacts'
+    | 'sponsor.sessions'
+    | 'sponsor.message'
+    | 'sponsorInvite.create'
+    | 'sponsorInvite.send'
+    | 'sponsorInvite.newLink'
+    | 'sponsorInvite.revoke'
+    | 'sponsorInvite.approve'
+    | 'session.sponsor'
+    /**
      * The three programme imports, each one entry per run rather than per row.
      *
      * Four hundred audit rows for one button press is a log nobody reads, and

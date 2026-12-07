@@ -12,13 +12,14 @@ import { TIME_ZONE } from '@kgc/shared';
 import { wallClock } from '@/components/home/home-core';
 import { now } from '@/lib/clock';
 
-import { isGated } from '@kgc/shared';
+import { isGated, sessionSponsor, type SponsorDoc, type WithId } from '@kgc/shared';
 
 import { DECORATIVE } from '@/components/a11y';
 import { DataError, DataErrorBanner } from '@/components/data-error';
 import { DropdownFilter } from '@/components/dropdown-filter';
 import { EmptyState } from '@/components/empty-state';
 import { Icon } from '@/components/icon';
+import { SponsoredChip } from '@/components/sponsors/sponsored-chip';
 import { groupEdge } from '@/components/list-row';
 import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
 import { TrackFilter } from '@/components/track-filter';
@@ -28,6 +29,7 @@ import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme
 import { useTheme } from '@/hooks/use-theme';
 import { foldFrame, planHideUnadded, hiddenSummary, type RowPlan } from '@/lib/data/agenda-view-core';
 import { useCommunityPosts } from '@/lib/data/community';
+import { useSponsors } from '@/lib/data/directory';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import {
   countSessionsByTrack,
@@ -126,6 +128,8 @@ export default function AgendaScreen() {
   const days = useDays(sessions);
   const { saved, toggle, error: savedError, retry: retrySaved } = useSavedSessions();
   const { posts: meetups } = useCommunityPosts('meetup');
+  // One sponsors listener for the whole list; each row looks its sponsor up.
+  const { byId: sponsorsById } = useSponsors();
 
   const [day, setDay] = useState<string | null>(null);
   const [pickedTrackIds, setTrackIds] = useState<string[]>([]);
@@ -285,6 +289,7 @@ export default function AgendaScreen() {
           <Fold hidden={row.hidden}>
           <AgendaRow
             session={item}
+            sponsor={sessionSponsor(item, sponsorsById)}
             saved={saved.has(item.id)}
             onToggleSaved={() => {
               // A session behind a ticket type or a seat cap is not a
@@ -778,6 +783,7 @@ function SlotLabel({ title }: { title: string }) {
  */
 function AgendaRow({
   session,
+  sponsor,
   saved,
   onToggleSaved,
   onPress,
@@ -785,6 +791,8 @@ function AgendaRow({
   last,
 }: {
   session: Session;
+  /** The listed sponsor behind the session, resolved by the screen (T523). */
+  sponsor: WithId<SponsorDoc> | null;
   saved: boolean;
   onToggleSaved: () => void;
   onPress: () => void;
@@ -814,55 +822,59 @@ function AgendaRow({
           paddingHorizontal: 16,
           paddingVertical: 14,
         }}>
-        <Pressable
-          onPress={onPress}
-          onPressIn={() => setPressed(true)}
-          onPressOut={() => setPressed(false)}
-          accessibilityRole="button"
-          accessibilityLabel={
-            `${session.title}, ${formatTime(session.startsAtLocal)} to ` +
-            `${formatTime(session.endsAtLocal)}` +
-            (session.roomName ? `, ${session.roomName}` : '') +
-            (session.speakerNames?.length ? `, ${session.speakerNames.join(', ')}` : '') +
-            (session.primaryTrackName ? `, ${session.primaryTrackName}` : '') +
-            (live ? ', live now' : '') +
-            (saved ? ', in your agenda' : '')
-          }
-          style={{ flex: 1, gap: 5 }}>
-          {live ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View
-                style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.liveDot }}
-                {...DECORATIVE}
-              />
-              <Text variant="label" style={{ color: colors.liveText }}>
-                Live, ends {formatClock(session.endsAtLocal)}
+        <View style={{ flex: 1, gap: 8 }}>
+          <Pressable
+            onPress={onPress}
+            onPressIn={() => setPressed(true)}
+            onPressOut={() => setPressed(false)}
+            accessibilityRole="button"
+            accessibilityLabel={
+              `${session.title}, ${formatTime(session.startsAtLocal)} to ` +
+              `${formatTime(session.endsAtLocal)}` +
+              (session.roomName ? `, ${session.roomName}` : '') +
+              (session.speakerNames?.length ? `, ${session.speakerNames.join(', ')}` : '') +
+              (session.primaryTrackName ? `, ${session.primaryTrackName}` : '') +
+              (live ? ', live now' : '') +
+              (saved ? ', in your agenda' : '')
+            }
+            style={{ gap: 5 }}>
+            {live ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.liveDot }}
+                  {...DECORATIVE}
+                />
+                <Text variant="label" style={{ color: colors.liveText }}>
+                  Live, ends {formatClock(session.endsAtLocal)}
+                </Text>
+              </View>
+            ) : null}
+            <Text variant="heading">{session.title}</Text>
+            {meta ? (
+              <Text variant="subhead" tone="secondary">
+                {meta}
               </Text>
-            </View>
-          ) : null}
-          <Text variant="heading">{session.title}</Text>
-          {meta ? (
-            <Text variant="subhead" tone="secondary">
-              {meta}
-            </Text>
-          ) : null}
-          {session.primaryTrackName ? (
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-              <View
-                style={{
-                  width: DOT,
-                  height: DOT,
-                  borderRadius: DOT / 2,
-                  backgroundColor: session.primaryTrackColor ?? colors.teal,
-                }}
-                {...DECORATIVE}
-              />
-              <Text variant="caption" tone="secondary">
-                {session.primaryTrackName}
-              </Text>
-            </View>
-          ) : null}
-        </Pressable>
+            ) : null}
+            {session.primaryTrackName ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={{
+                    width: DOT,
+                    height: DOT,
+                    borderRadius: DOT / 2,
+                    backgroundColor: session.primaryTrackColor ?? colors.teal,
+                  }}
+                  {...DECORATIVE}
+                />
+                <Text variant="caption" tone="secondary">
+                  {session.primaryTrackName}
+                </Text>
+              </View>
+            ) : null}
+          </Pressable>
+          {/* Beside the row's target rather than inside it, like the add button. */}
+          {sponsor ? <SponsoredChip sponsor={sponsor} /> : null}
+        </View>
         <Pressable
           onPress={onToggleSaved}
           accessibilityRole="button"

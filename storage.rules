@@ -72,6 +72,16 @@ service firebase.storage {
       allow write: if false;
     }
 
+    // Sponsor onboarding drafts (T523) — `sponsorInvites/{inviteId}/logo.{ext}`,
+    // the logo a sponsor uploads on the www form before anybody has approved it.
+    // Written by the website's Admin SDK through the onboarding link, read by
+    // the dashboard's Admin SDK, and copied into `sponsors/{id}/` on approval.
+    // No client reads or writes a draft by path: until approval it is not
+    // public, and the form's own download-token URL is the only way to see it.
+    match /sponsorInvites/{inviteId}/{fileName} {
+      allow read, write: if false;
+    }
+
     // Exhibitor logos — `exhibitors/{id}/logo.{ext}`, written by the dashboard's
     // Admin SDK. Same posture as sponsors, because a logo is exactly as public
     // as the company that paid for the booth.

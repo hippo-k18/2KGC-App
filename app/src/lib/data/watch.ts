@@ -223,6 +223,8 @@ export interface WatchCandidateSession {
   streamTicketTypes?: string[];
   recordingTicketTypes?: string[];
   recordingUntilMs?: number | null;
+  startsAtLocal?: string | null;
+  roomName?: string | null;
 }
 
 /**
@@ -254,6 +256,8 @@ export function useWatchLists(sessions: Session[] | null) {
       streamTicketTypes: session.streamTicketTypes ?? [],
       recordingTicketTypes: session.recordingTicketTypes ?? [],
       recordingUntilMs: msOf(session.recordingUntil),
+      startsAtLocal: session.startsAtLocal ?? null,
+      roomName: session.roomName ?? null,
     }));
 
     const grouped = groupWatchable(rows, ticket.ticketType, ticket.known, Date.now());

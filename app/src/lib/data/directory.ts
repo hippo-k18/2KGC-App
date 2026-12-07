@@ -10,6 +10,7 @@ import {
   type SponsorDoc,
   type WithId,
   groupSponsorsByTier,
+  isSponsorListed,
   migrateInterests,
 } from '@kgc/shared';
 
@@ -177,12 +178,15 @@ export function useSponsors() {
     () => withFallback('sponsors', real, status, FIXTURE_SPONSORS, modes),
     [real, status, modes],
   );
-  const data = chosen.data;
+  const data = useMemo(() => chosen.data?.filter(isSponsorListed) ?? null, [chosen.data]);
   const groups = useMemo(() => groupSponsorsByTier(tiers, data ?? []), [tiers, data]);
   const sponsors = useMemo(() => (data ? groups.flatMap((g) => g.sponsors) : data), [data, groups]);
+  // For the "Sponsored by" chips: one map per screen, looked up per row.
+  const byId = useMemo(() => new Map((data ?? []).map((s) => [s.id, s])), [data]);
   return {
     sponsors,
     groups,
+    byId,
     tiers,
     isFixture: chosen.isFixture,
     error,
