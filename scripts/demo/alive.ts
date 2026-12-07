@@ -14,20 +14,26 @@
  *     (nobody moderates the demo; `--no-approve` turns that off) and two to
  *     four sample upvotes;
  *   - a poll whose vote count differs from its tally: re-tallied (the
- *     `tallyPoll` function's job on live).
+ *     `tallyPoll` function's job on live);
+ *   - today's streamed talks: `streamState` (session and stream document)
+ *     and `hasRecording` moved along with the clock, scheduled → live →
+ *     ended with its recording up (T539, `planWatchClock` in watch.ts). Only
+ *     a change is written, so an idle minute costs nothing extra.
  * Every canned text ends "(auto-reply)". Idempotent: what it handled is kept
  * in `demoAlive/state` (server-only, no rules match), so a retry or an
  * overlapping lookback never answers twice. `--dry-run` writes nothing.
  *
  * Reads per idle run: the state, the two lookback queries, one per Q&A
  * session (7) and one count per poll (3), about 13, so about 19k a day at one
- * run a minute against Spark's 50k. Today's session list is re-read hourly.
+ * run a minute against Spark's 50k. Today's session list is re-read hourly,
+ * and the watch clock works from that cached list: no extra reads, and a
+ * write only at the start and end of each talk (two documents each).
  * A hard reset deletes `demoAlive/state`, which resets every counter.
  */
 import { pathToFileURL } from 'node:url';
 
-import { COLLECTIONS, SUBCOLLECTIONS, threadPreview } from '@kgc/shared';
-import type { Firestore } from 'firebase-admin/firestore';
+import { COLLECTIONS, SUBCOLLECTIONS, WATCH_STREAM_DOC, threadPreview } from '@kgc/shared';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 
 import {
   ALIVE_STATE_PATH,
@@ -42,6 +48,7 @@ import {
 import { localToday } from './dates.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
 import { DEFAULT_PHOTO_ORIGIN, buildDemoPlan, type FakePerson } from './plan.js';
+import { planWatchClock, watchPath, type WatchClockEntry } from './watch.js';
 
 const LEASE_MS = 50_000;
 
@@ -50,6 +57,12 @@ interface LiveSessions {
   at: number;
   qa: string[];
   polls: string[];
+  /**
+   * Today's sessions with a stream (the session carries `streamState`): their
+   * times and the watch flags last written, keyed by session id. Server-only,
+   * in `demoAlive/state` with the rest.
+   */
+  watch?: Record<string, WatchClockEntry>;
 }
 
 interface AliveState {
@@ -75,6 +88,7 @@ export interface AliveSummary {
   approved: number;
   upvotes: number;
   pollsTallied: number;
+  watchChanges: number;
   skipped?: string;
 }
 
@@ -99,7 +113,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   const log = opts.log ?? console.log;
   const dry = Boolean(opts.dryRun);
   const since = new Date(nowMs - (opts.lookbackMinutes ?? 15) * 60_000);
-  const sum: AliveSummary = { dmReplies: 0, postReactions: 0, postReplies: 0, approved: 0, upvotes: 0, pollsTallied: 0 };
+  const sum: AliveSummary = { dmReplies: 0, postReactions: 0, postReplies: 0, approved: 0, upvotes: 0, pollsTallied: 0, watchChanges: 0 };
 
   const state = await claimLease(db, nowMs, dry);
   if (!state) return { ...sum, skipped: 'another run holds the lease' };
@@ -189,15 +203,52 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   // hour so an idle minute does not re-read the whole day's agenda.
   const today = localToday(now);
   let live = state.liveSessions;
-  if (!live || live.day !== today || nowMs - live.at > 3_600_000) {
+  if (!live || live.day !== today || nowMs - live.at > 3_600_000 || !live.watch) {
     const snap = await db.collection(COLLECTIONS.sessions).where('day', '==', today).get();
+    const watch: Record<string, WatchClockEntry> = {};
+    for (const d of snap.docs) {
+      const state = d.get('streamState');
+      const startsAtMs = millis(d.get('startsAt'));
+      const endsAtMs = millis(d.get('endsAt'));
+      if (!state || startsAtMs === undefined || endsAtMs === undefined) continue;
+      watch[d.id] = { startsAtMs, endsAtMs, streamState: state, hasRecording: d.get('hasRecording') === true };
+    }
     live = {
       day: today,
       at: nowMs,
       qa: snap.docs.filter((d) => d.get('qaEnabled') === true).map((d) => d.id),
       polls: snap.docs.filter((d) => d.get('pollsEnabled') === true).map((d) => d.id),
+      watch,
     };
   }
+
+  // --- the watch clock ------------------------------------------------------
+  // Both places the state lives move together: the session's flags (agenda,
+  // Watch list) and the stream document's `state` (the player panel). Written
+  // as `stampSession()` writes them: `hasRecording` true or deleted.
+  const watchClock = { ...(live.watch ?? {}) };
+  for (const c of planWatchClock(watchClock, nowMs)) {
+    sum.watchChanges += 1;
+    log(`watch ${c.sessionId}: ${c.from.streamState} -> ${c.to.streamState}${c.to.hasRecording ? ', recording up' : ''}`);
+    if (dry) continue;
+    const batch = db.batch();
+    batch.update(db.collection(COLLECTIONS.sessions).doc(c.sessionId), {
+      streamState: c.to.streamState,
+      hasRecording: c.to.hasRecording ? true : FieldValue.delete(),
+      updatedAt: now,
+    });
+    batch.update(db.doc(watchPath(c.sessionId, WATCH_STREAM_DOC)), { state: c.to.streamState, updatedAt: now });
+    try {
+      await batch.commit();
+      watchClock[c.sessionId] = { ...watchClock[c.sessionId], ...c.to };
+    } catch (err) {
+      // A session or stream deleted under us (a reset mid-run): re-read the
+      // day next time rather than retrying a write that cannot land.
+      log(`watch ${c.sessionId}: not written (${(err as Error).message})`);
+      live = { ...live, at: 0 };
+    }
+  }
+  live = { ...live, watch: watchClock };
   for (const sid of [...new Set([...live.qa, ...live.polls])]) {
     const s = { id: sid, ref: db.collection(COLLECTIONS.sessions).doc(sid) };
     if (live.qa.includes(sid)) {

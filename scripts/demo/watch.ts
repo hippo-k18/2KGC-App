@@ -1,0 +1,251 @@
+import {
+  COLLECTIONS,
+  EVENT_ID,
+  SUBCOLLECTIONS,
+  WATCH_RECORDING_DOC,
+  WATCH_STREAM_DOC,
+  parseStreamSource,
+  type StreamProvider,
+  type StreamState,
+} from '@kgc/shared';
+
+import type { DemoWrite } from './rekey.js';
+
+/**
+ * Watch links for the Demo Conference (T539 item 11), so Watch has something
+ * to play.
+ *
+ * Written in exactly the dashboard's shape: the two documents
+ * `sessions/{id}/watch/{stream|recording}` that `saveStreamAction` and
+ * `saveRecordingAction` write (apps/organizer/.../session-manager/watch-actions.ts),
+ * and the public flags its `stampSession()` puts on the session document
+ * (`streamState`, `hasRecording`). The links go through the same
+ * `parseStreamSource()` the dashboard uses, so what is stored is its
+ * normalised output, with the pasted string kept as `source`.
+ *
+ * Who gets what. Every talk today (not the social slots: breakfast, lunch,
+ * the meetup) gets BOTH documents, whatever the time, so a nightly
+ * `--no-anchor` reset still leaves the whole day watchable. What moves with
+ * the clock is only the state, decided by one pure function, `watchFlagsAt()`:
+ *   · before the talk: `streamState: 'scheduled'` ("Streaming later");
+ *   · while it is on:  `streamState: 'live'`;
+ *   · after it:        `streamState: 'ended'` and `hasRecording: true`.
+ * The seed stamps that state at seed time, and `alive.ts` moves it along once
+ * a minute (`planWatchClock()`), writing only what changed.
+ *
+ * The state is in two places and both move together: the session's
+ * `streamState` (what the agenda and the Watch list read) and the stream
+ * document's own `state` (what the player panel branches on).
+ *
+ * One deliberate difference from `stampSession()`: the dashboard sets
+ * `hasRecording` as soon as a recording document exists. Here it is set only
+ * once the talk has ended, so a talk that has not happened yet does not list
+ * a recording of itself. The document is there all along; the flag is what
+ * the app reads first.
+ *
+ * `allowedTicketTypes` is `[]` (every ticket, which is what the demo pass
+ * holds) and the recording has no `availableFrom` / `availableUntil`, so
+ * `firestore.rules`' window check passes and nothing is closed. The session
+ * therefore carries no `watchRestricted`, `streamTicketTypes`,
+ * `recordingTicketTypes` or `recordingUntil`, exactly as `stampSession()`
+ * leaves them for an unrestricted, open-ended setup.
+ *
+ * ── The links ───────────────────────────────────────────────────────────────
+ *
+ * Public, official sample videos only, chosen because the providers
+ * themselves use them in their documentation and keep them up:
+ *
+ *   · YouTube `M7lc1UVf-VE`: the Google Developers video the YouTube IFrame
+ *     Player API reference embeds in its own examples.
+ *   · Vimeo `76979871`: the Vimeo staff video used in the Vimeo Player API
+ *     (player.js) examples.
+ *   · Zoom `https://zoom.us/test`: Zoom's own "join a test meeting" page. Any
+ *     https link on zoom.us parses as Zoom (no meeting id needed), Zoom cannot
+ *     be framed, so the app shows the "Join in Zoom" handoff button instead of
+ *     a player. A made-up `zoom.us/j/<id>` could be somebody's real meeting;
+ *     the test page cannot.
+ */
+
+export const DEMO_WATCH_LINKS: Readonly<Record<StreamProvider, string>> = {
+  youtube: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
+  vimeo: 'https://vimeo.com/76979871',
+  zoom: 'https://zoom.us/test',
+  embed: '',
+};
+
+/**
+ * Who streams on which provider. The 10:00 block is the one an anchored reset
+ * puts on now: the two-hour workshop plays in the app (YouTube), the talk in
+ * the Sixth Avenue room plays in the app on Vimeo, and the Bryant room talk is
+ * the Zoom handoff. Any other session alternates YouTube and Vimeo.
+ */
+export const STREAM_PROVIDER_BY_SESSION: Readonly<Record<string, StreamProvider>> = {
+  'dx-s-203': 'zoom',
+  'dx-s-204': 'vimeo',
+  'dx-s-205': 'youtube',
+};
+
+/** Recordings are never Zoom: the test page is not a recording. */
+export const RECORDING_PROVIDER_BY_SESSION: Readonly<Record<string, StreamProvider>> = {
+  'dx-s-202': 'youtube',
+  'dx-s-203': 'vimeo',
+  'dx-s-204': 'vimeo',
+  'dx-s-205': 'youtube',
+};
+
+export interface WatchCandidateSession {
+  id: string;
+  title: string;
+  format: string;
+  startsAt: Date;
+  endsAt: Date;
+  /** Only today's sessions are considered. */
+  today: boolean;
+}
+
+/** The public watch flags a session carries at one moment. */
+export interface WatchFlags {
+  streamState: StreamState;
+  hasRecording: boolean;
+}
+
+/**
+ * The one clock rule, shared by the seed and `alive.ts`: scheduled before the
+ * start, live from the start until the end, ended (with its recording up)
+ * from the end on.
+ */
+export function watchFlagsAt(startsAtMs: number, endsAtMs: number, nowMs: number): WatchFlags {
+  if (nowMs < startsAtMs) return { streamState: 'scheduled', hasRecording: false };
+  if (nowMs < endsAtMs) return { streamState: 'live', hasRecording: false };
+  return { streamState: 'ended', hasRecording: true };
+}
+
+/** Today's talks, in start order. Social slots get no links. */
+export function watchableSessions<T extends WatchCandidateSession>(sessions: readonly T[]): T[] {
+  return sessions
+    .filter((s) => s.today && s.format !== 'social')
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.id.localeCompare(b.id));
+}
+
+/**
+ * The session-document fields for some flags, as `stampSession()` writes them:
+ * `hasRecording` is `true` or absent, never `false`.
+ */
+export function sessionWatchFields(f: WatchFlags): { streamState: StreamState; hasRecording?: true } {
+  return f.hasRecording ? { streamState: f.streamState, hasRecording: true } : { streamState: f.streamState };
+}
+
+export interface DemoWatchPlan {
+  /** Session id → the flags to put on the session document. */
+  sessionFlags: Map<string, { streamState: StreamState; hasRecording?: true }>;
+  /** The watch documents, ready for the seed's batch writer. */
+  writes: DemoWrite[];
+  /** Every session given links, in start order. */
+  sessions: string[];
+  /** Of those, by state at `now`. */
+  live: string[];
+  scheduled: string[];
+  ended: string[];
+}
+
+export const watchPath = (sessionId: string, doc: string) =>
+  `${COLLECTIONS.sessions}/${sessionId}/${SUBCOLLECTIONS.watch}/${doc}`;
+
+function parsed(provider: StreamProvider) {
+  const source = DEMO_WATCH_LINKS[provider];
+  const r = parseStreamSource(provider, source);
+  if (!r.ok) throw new Error(`Demo ${provider} link does not parse: ${r.error}`);
+  return { source, ...r.value };
+}
+
+/** The common fields, as `saveStreamAction` / `saveRecordingAction` write them. */
+function linkFields(sessionId: string, provider: StreamProvider, now: Date) {
+  const p = parsed(provider);
+  return {
+    eventId: EVENT_ID,
+    sessionId,
+    provider: p.provider,
+    source: p.source,
+    watchUrl: p.watchUrl,
+    embedUrl: p.embedUrl,
+    // The dashboard deletes `videoId` when there is none (Zoom); absent here.
+    ...(p.videoId ? { videoId: p.videoId } : {}),
+    embeddable: p.embeddable,
+    allowedTicketTypes: [] as string[],
+    updatedAt: now,
+  };
+}
+
+export function buildDemoWatch(sessions: readonly WatchCandidateSession[], now: Date): DemoWatchPlan {
+  const plan: DemoWatchPlan = { sessionFlags: new Map(), writes: [], sessions: [], live: [], scheduled: [], ended: [] };
+  const t = now.getTime();
+
+  watchableSessions(sessions).forEach((s, i) => {
+    const fallback: StreamProvider = i % 2 === 0 ? 'youtube' : 'vimeo';
+    const flags = watchFlagsAt(s.startsAt.getTime(), s.endsAt.getTime(), t);
+    const streamProvider = STREAM_PROVIDER_BY_SESSION[s.id] ?? fallback;
+    let recordingProvider = RECORDING_PROVIDER_BY_SESSION[s.id] ?? fallback;
+    if (recordingProvider === 'zoom') recordingProvider = 'vimeo';
+
+    plan.writes.push({
+      path: watchPath(s.id, WATCH_STREAM_DOC),
+      data: { ...linkFields(s.id, streamProvider, now), state: flags.streamState },
+    });
+    plan.writes.push({
+      path: watchPath(s.id, WATCH_RECORDING_DOC),
+      // Title defaults to the session's, as the dashboard does when left
+      // blank. No duration, no window: both are optional and absent.
+      data: { ...linkFields(s.id, recordingProvider, now), title: s.title },
+    });
+    plan.sessionFlags.set(s.id, sessionWatchFields(flags));
+    plan.sessions.push(s.id);
+    plan[flags.streamState === 'live' ? 'live' : flags.streamState === 'scheduled' ? 'scheduled' : 'ended'].push(s.id);
+  });
+
+  return plan;
+}
+
+/**
+ * What `alive.ts` remembers about each of today's streamed sessions, in its
+ * server-only state: the times, and the flags last written.
+ */
+export interface WatchClockEntry {
+  startsAtMs: number;
+  endsAtMs: number;
+  streamState: StreamState;
+  hasRecording: boolean;
+}
+
+export interface WatchClockChange {
+  sessionId: string;
+  from: WatchFlags;
+  to: WatchFlags;
+}
+
+/**
+ * The flag changes due at `nowMs`. Only sessions whose flags differ from what
+ * was last written; an idle minute returns nothing and writes nothing.
+ */
+export function planWatchClock(entries: Readonly<Record<string, WatchClockEntry>>, nowMs: number): WatchClockChange[] {
+  const out: WatchClockChange[] = [];
+  for (const id of Object.keys(entries).sort()) {
+    const e = entries[id];
+    const to = watchFlagsAt(e.startsAtMs, e.endsAtMs, nowMs);
+    if (to.streamState !== e.streamState || to.hasRecording !== e.hasRecording) {
+      out.push({ sessionId: id, from: { streamState: e.streamState, hasRecording: e.hasRecording }, to });
+    }
+  }
+  return out;
+}
+
+/**
+ * The watch documents of the given sessions that this plan does NOT write.
+ * The seed deletes them, so a soft reset at another time of day leaves no
+ * orphan link behind a session whose flags it just cleared.
+ */
+export function staleWatchPaths(sessionIds: readonly string[], writes: readonly DemoWrite[]): string[] {
+  const written = new Set(writes.map((w) => w.path));
+  return sessionIds
+    .flatMap((id) => [watchPath(id, WATCH_STREAM_DOC), watchPath(id, WATCH_RECORDING_DOC)])
+    .filter((p) => !written.has(p));
+}

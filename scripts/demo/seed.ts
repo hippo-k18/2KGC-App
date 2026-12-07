@@ -11,13 +11,14 @@
  */
 import { pathToFileURL } from 'node:url';
 
-import { DEMO_PROJECT_ID, EVENT_ID, assertDemoProjectId } from '@kgc/shared';
+import { COLLECTIONS, DEMO_PROJECT_ID, EVENT_ID, assertDemoProjectId } from '@kgc/shared';
 import type { Auth } from 'firebase-admin/auth';
 
 import { ALIVE_STATE_PATH } from './alive-core.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
 import { DEFAULT_PHOTO_ORIGIN, buildDemoPlan, countByCollection, type DemoPlan } from './plan.js';
 import type { TeamMember } from './team.js';
+import { staleWatchPaths } from './watch.js';
 
 export interface SeedOptions {
   now?: Date;
@@ -87,12 +88,27 @@ export async function runSeed(admin: DemoAdmin, opts: SeedOptions = {}): Promise
     }
     await batch.commit();
   }
+  // Watch links are on today's talks only (T539): drop the ones this run did
+  // not write, so yesterday's talks and sessions whose flags were just cleared
+  // keep no orphan link.
+  const sessionIds = plan.writes
+    .map((w) => w.path.split('/'))
+    .filter((segs) => segs.length === 2 && segs[0] === COLLECTIONS.sessions)
+    .map((segs) => segs[1]);
+  const stale = staleWatchPaths(sessionIds, plan.writes);
+  for (let i = 0; i < stale.length; i += 400) {
+    const batch = db.batch();
+    for (const path of stale.slice(i, i + 400)) batch.delete(db.doc(path));
+    await batch.commit();
+  }
   // Dates may have moved: make the alive runner re-read today's sessions.
   await db.doc(ALIVE_STATE_PATH).set({ liveSessions: null }, { merge: true });
 
   if (!opts.quiet) {
     console.log(`Seeded ${plan.writes.length} documents. Days ${plan.days.join(', ')} (today ${plan.days[2]}).`);
     if (plan.shiftHours) console.log(`--anchor-now: today's sessions shifted by ${plan.shiftHours} h.`);
+    const ids = (l: string[]) => l.join(', ') || 'none';
+    console.log(`Watch: ${plan.watch.sessions.length} talks with links. Live ${ids(plan.watch.live)}; ended (recording up) ${ids(plan.watch.ended)}; scheduled ${ids(plan.watch.scheduled)}.`);
     console.table(countByCollection(plan.writes));
   }
   return plan;

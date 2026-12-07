@@ -27,6 +27,7 @@ import { leftoverFixtureIds, rekey, rekeyAll, toNative, type DemoWrite } from '.
 import { sponsoredSessions, sponsorWrites } from './sponsors.js';
 import { TEAM, authorUid, teamByKey, teamUid, type TeamMember } from './team.js';
 import { TEAM_ON_FIXTURE_POSTS, TEAM_POSTS, type TeamReplySpec } from './team-posts.js';
+import { buildDemoWatch } from './watch.js';
 
 /**
  * Everything the Demo Conference seed writes, as a pure list of writes (T522).
@@ -82,6 +83,8 @@ export interface DemoPlan {
   shiftHours: number;
   team: { member: TeamMember; uid: string }[];
   people: FakePerson[];
+  /** Today's talks given watch links (T539), and their state at `now`. */
+  watch: { sessions: string[]; live: string[]; scheduled: string[]; ended: string[] };
 }
 
 const HOUR = 3_600_000;
@@ -140,8 +143,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
   // --- sessions, rolled to this week --------------------------------------
   const sessionMeta = new Map<string, { title: string; dayIndex: number; room?: string }>();
   const sponsored = sponsoredSessions();
-  for (const s of FIXTURE_SESSIONS) {
-    const id = rekey(s.id);
+  const rolled = FIXTURE_SESSIONS.map((s) => {
     const dayIndex = FIXTURE_DAYS.indexOf(s.day);
     const times = rollSession(
       dayIndex,
@@ -150,6 +152,23 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
       days,
       dayIndex === TODAY_INDEX ? shiftHours : 0,
     );
+    return { s, id: rekey(s.id), dayIndex, times };
+  });
+  // Watch links (T539): a stream and a recording on every talk today, with
+  // the state at `now` (see watch.ts). The session flags go on the session
+  // document below; `alive.ts` moves them along with the clock.
+  const watch = buildDemoWatch(
+    rolled.map(({ s, id, dayIndex, times }) => ({
+      id,
+      title: s.title,
+      format: s.format,
+      startsAt: times.startsAt,
+      endsAt: times.endsAt,
+      today: dayIndex === TODAY_INDEX,
+    })),
+    now,
+  );
+  for (const { s, id, dayIndex, times } of rolled) {
     const qaEnabled = QA_SESSIONS.includes(id);
     sessionMeta.set(id, { title: s.title, dayIndex, room: s.roomName });
     put(`${COLLECTIONS.sessions}/${id}`, {
@@ -173,8 +192,12 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
       pollsEnabled: POLL_SESSIONS.includes(id),
       // The "Sponsored by" chip (T523). Not a merge write, so absent clears it.
       sponsorId: sponsored.get(id),
+      // Not a merge write either, so a session without a link carries none of
+      // the watch flags, which is what `stampSession()` leaves after a removal.
+      ...watch.sessionFlags.get(id),
     });
   }
+  writes.push(...watch.writes);
 
   // --- fake people: speakers and attendees, users + directory --------------
   const people: FakePerson[] = [];
@@ -554,7 +577,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
     if (paths.has(w.path)) throw new Error(`Written twice: ${w.path}`);
     paths.add(w.path);
   }
-  return { writes, days, shiftHours, team, people };
+  return { writes, days, shiftHours, team, people, watch: { sessions: watch.sessions, live: watch.live, scheduled: watch.scheduled, ended: watch.ended } };
 }
 
 /** Count per top-level collection, and per subcollection name, for logs. */
