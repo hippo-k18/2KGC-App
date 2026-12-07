@@ -399,7 +399,6 @@ export default function MeScreen() {
           />
           <ListRow
             title="Send feedback"
-            subtitle="Or tap the screen with three fingers"
             testID="me-send-feedback"
             onPress={openFeedback}
             chevron

@@ -347,9 +347,9 @@ function Themed() {
           ) : null}
           <StatusBar style="auto" />
           {/*
-            Three fingers held on any screen opens feedback (T481), and a tap
-            outside a text field closes the keyboard (T480 round 4). The
-            feedback layer is outermost so its capture sees every touch first.
+            The feedback editor (Me > Send feedback, T481; no gesture since
+            T539), and a tap outside a text field closes the keyboard (T480
+            round 4).
           */}
           <FeedbackLayer>
             <DismissKeyboard>
