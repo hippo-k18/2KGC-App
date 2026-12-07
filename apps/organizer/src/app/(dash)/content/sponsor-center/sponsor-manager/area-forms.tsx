@@ -123,7 +123,41 @@ function DraftReview({ draft }: { draft: SponsorDraft }) {
   );
 }
 
-function InviteRowView({ invite, contactEmail, contactName }: { invite: InviteView; contactEmail?: string; contactName?: string }) {
+type Contact = { name: string; email: string };
+
+/**
+ * Who "Email it" suggests: the address it last went to, then the sponsor's
+ * contact, then their staff (T525), then the staff the sponsor typed into the
+ * form. Every known address is offered in the field's list too.
+ */
+function emailChoices(invite: InviteView, contactEmail?: string, contactName?: string, staff: Contact[] = []) {
+  const all: Contact[] = [];
+  const add = (c: { name?: string; email?: string } | undefined) => {
+    const email = c?.email?.trim();
+    if (email && !all.some((x) => x.email.toLowerCase() === email.toLowerCase())) all.push({ name: c?.name?.trim() ?? '', email });
+  };
+  add(invite.emailedTo ? { email: invite.emailedTo } : undefined);
+  add(contactEmail ? { email: contactEmail, name: contactName } : undefined);
+  staff.forEach(add);
+  (invite.draft?.staff ?? []).forEach(add);
+  const first = all[0];
+  const named = first ? (all.find((c) => c.email === first.email && c.name) ?? first) : undefined;
+  return { all, email: first?.email ?? '', name: named?.name || contactName || '' };
+}
+
+function InviteRowView({
+  invite,
+  contactEmail,
+  contactName,
+  staff,
+}: {
+  invite: InviteView;
+  contactEmail?: string;
+  contactName?: string;
+  staff?: Contact[];
+}) {
+  const choice = emailChoices(invite, contactEmail, contactName, staff);
+  const listId = `invite-emails-${invite.id}`;
   const [linkState, linkAction] = useActionState<LinkState, FormData>(newInviteLinkAction, {});
   const [mailState, mailAction] = useActionState<FormState, FormData>(emailInviteAction, {});
   const [stopState, stopAction] = useActionState<FormState, FormData>(revokeInviteAction, {});
@@ -169,17 +203,27 @@ function InviteRowView({ invite, contactEmail, contactName }: { invite: InviteVi
           </form>
           <form action={mailAction} style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
             <input type="hidden" name="inviteId" value={invite.id} />
-            <input type="hidden" name="contactName" value={contactName ?? ''} />
+            <input type="hidden" name="contactName" value={choice.name} />
             <input
               name="to"
               type="email"
               required
-              defaultValue={invite.emailedTo ?? contactEmail ?? ''}
+              list={choice.all.length > 1 ? listId : undefined}
+              defaultValue={choice.email}
               placeholder="partnerships@company.com"
               className="whova-input"
               style={{ width: 220 }}
               aria-label="Email the link to"
             />
+            {choice.all.length > 1 ? (
+              <datalist id={listId}>
+                {choice.all.map((c) => (
+                  <option key={c.email} value={c.email}>
+                    {c.name || c.email}
+                  </option>
+                ))}
+              </datalist>
+            ) : null}
             <SubmitButton small variant="secondary" pendingLabel="Sending…">
               Email it
             </SubmitButton>
@@ -202,11 +246,14 @@ export function SponsorOnboardingPanel({
   invites,
   contactEmail,
   contactName,
+  staff,
 }: {
   sponsorId: string;
   invites: InviteView[];
   contactEmail?: string;
   contactName?: string;
+  /** From `sponsorContacts`, so a sponsor with no contact email still prefills. */
+  staff?: Contact[];
 }) {
   const [state, action] = useActionState<LinkState, FormData>(inviteSponsorAction, {});
   return (
@@ -220,7 +267,7 @@ export function SponsorOnboardingPanel({
         </p>
       ) : (
         invites.map((inv) => (
-          <InviteRowView key={inv.id} invite={inv} contactEmail={contactEmail} contactName={contactName} />
+          <InviteRowView key={inv.id} invite={inv} contactEmail={contactEmail} contactName={contactName} staff={staff} />
         ))
       )}
       <form action={action} style={{ marginTop: 8 }}>

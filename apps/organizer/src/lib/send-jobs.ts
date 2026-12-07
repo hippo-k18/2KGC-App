@@ -286,6 +286,8 @@ async function run<T extends BulkRecipient>(
 export interface SendJobView {
   campaignId: string;
   kind: SendJobDoc['kind'];
+  /** The list name, or the Message audience id: what decides who may watch it. */
+  audience: string;
   label: string;
   subject: string;
   view: JobView;
@@ -303,6 +305,7 @@ function toView(d: SendJobDoc, now: number): SendJobView {
   return {
     campaignId: d.campaignId,
     kind: d.kind,
+    audience: d.audience,
     label: d.label,
     subject: d.subject,
     view,

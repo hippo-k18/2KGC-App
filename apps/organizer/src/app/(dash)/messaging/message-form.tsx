@@ -7,7 +7,7 @@ import type { SendJobView } from '@/lib/send-jobs';
 import { useActionState, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 import type { Audience, Recipient } from '@/lib/messaging';
-import { sendBulkMessageAction, type MessageState } from './actions';
+import type { MessageState } from '@/lib/bulk-message';
 
 /**
  * The compose form, shared by Message Speakers and Message Sponsors.
@@ -23,6 +23,7 @@ import { sendBulkMessageAction, type MessageState } from './actions';
  * the organizer would otherwise never read.
  */
 export function MessageForm({
+  send,
   audience,
   segment,
   recipients,
@@ -31,6 +32,11 @@ export function MessageForm({
   emailReady,
   lastJob,
 }: {
+  /**
+   * The server action, from the page. Passed in rather than imported so the
+   * Message Sponsors page bundle holds only the sponsors-only action (T525).
+   */
+  send: (prev: MessageState, formData: FormData) => Promise<MessageState>;
   audience: Audience;
   segment: string;
   recipients: Recipient[];
@@ -40,7 +46,7 @@ export function MessageForm({
   /** The newest send to this audience, so its progress survives a reload. */
   lastJob?: SendJobView | null;
 }) {
-  const [state, action] = useActionState<MessageState, FormData>(sendBulkMessageAction, {});
+  const [state, action] = useActionState<MessageState, FormData>(send, {});
   const [subject, setSubject] = useState(state.keep?.subject ?? '');
   const [body, setBody] = useState(state.keep?.body ?? '');
   const [testOnly, setTestOnly] = useState(false);

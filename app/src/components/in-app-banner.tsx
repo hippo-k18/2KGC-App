@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AppState, Pressable, View } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, Pressable, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -205,6 +205,16 @@ function BannerCard({
   const drag = useSharedValue(0);
   const leaving = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /**
+   * With VoiceOver or TalkBack on, the banner stays until it is opened or
+   * dismissed: five seconds is less than it takes to hear it read and reach it.
+   */
+  const screenReader = useRef(false);
+
+  const more = moreLabel(item.more);
+  const eyebrow = sponsor ? sponsor.name : 'Announcement';
+  const label = [eyebrow, item.title, item.body, more].filter(Boolean).join('. ');
+  const opensSponsor = Boolean(sponsor) && !item.more;
 
   const finish = useCallback(() => onDone(), [onDone]);
 
@@ -227,13 +237,27 @@ function BannerCard({
   }, []);
   const startTimer = useCallback(() => {
     stopTimer();
-    if (!sticky && !leaving.current) timer.current = setTimeout(leave, BANNER_SHOW_MS);
+    if (!sticky && !leaving.current && !screenReader.current) timer.current = setTimeout(leave, BANNER_SHOW_MS);
   }, [sticky, leave, stopTimer]);
 
   useEffect(() => {
     enter.value = reduce ? withTiming(1, { duration: 180 }) : withSpring(1, ENTER_SPRING);
     startTimer();
-    return stopTimer;
+    let live = true;
+    AccessibilityInfo.isScreenReaderEnabled()
+      .then((on) => {
+        if (!live || !on) return;
+        screenReader.current = true;
+        stopTimer();
+        // Android reads it through `accessibilityLiveRegion`; iOS has no live
+        // regions, so VoiceOver is told once here.
+        if (Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(label);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+      stopTimer();
+    };
     // Once per banner (the component is keyed by item).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -265,9 +289,6 @@ function BannerCard({
       : { opacity: 1, transform: [{ translateY: off * (1 - enter.value) + drag.value }] };
   });
 
-  const more = moreLabel(item.more);
-  const eyebrow = sponsor ? sponsor.name : 'Announcement';
-  const label = [eyebrow, item.title, item.body, more].filter(Boolean).join('. ');
 
   return (
     <View
@@ -301,10 +322,21 @@ function BannerCard({
               onOpen();
               leave();
             }}
+            testID="in-app-banner"
             accessibilityRole="button"
             accessibilityLabel={label}
+            accessibilityHint={opensSponsor ? `Opens ${sponsor!.name}.` : 'Opens Announcements.'}
             accessibilityLiveRegion="polite"
-            // VoiceOver's two-finger scrub stands in for the swipe up.
+            // The swipe up, for VoiceOver and TalkBack: a named action, and
+            // VoiceOver's two-finger scrub.
+            accessibilityActions={[{ name: 'activate' }, { name: 'dismiss', label: 'Dismiss' }]}
+            onAccessibilityAction={(e) => {
+              if (e.nativeEvent.actionName === 'dismiss') leave();
+              else {
+                onOpen();
+                leave();
+              }
+            }}
             onAccessibilityEscape={leave}
             style={({ pressed }) => ({
               flexDirection: 'row',

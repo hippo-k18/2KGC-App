@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import { COLLECTIONS } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { getSponsor } from '@/lib/data';
@@ -168,13 +169,15 @@ export async function revokeInviteAction(_prev: FormState, fd: FormData): Promis
 
 export async function approveInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const actor = await requireOrganizer();
+  let approved: { sponsorId: string; created: boolean };
   try {
-    const { sponsorId, created } = await approveInvite(actor, str(fd, 'inviteId'));
-    const s = await getSponsor(sponsorId);
-    revalidatePath(ROUTE);
-    const where = s?.hidden || s?.archivedAt ? 'It stays hidden until you show it.' : 'It is in the app now.';
-    return { ok: true, message: `${created ? 'Approved and added' : 'Approved'}: ${s?.name ?? sponsorId}. ${where}` };
+    approved = await approveInvite(actor, str(fd, 'inviteId'));
   } catch (err) {
     return failure('sponsorInvite.approve', err);
   }
+  revalidatePath(ROUTE);
+  // To the sponsor's own page, where a confirmation stays on screen. Approving
+  // a new company from `?invite=1` takes its row off that list, and a message
+  // in the row would vanish with it (T525). Outside the try: redirect throws.
+  redirect(`${ROUTE}?edit=${encodeURIComponent(approved.sponsorId)}&approved=${approved.created ? 'new' : '1'}`);
 }

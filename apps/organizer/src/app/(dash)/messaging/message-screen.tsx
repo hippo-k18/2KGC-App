@@ -5,6 +5,7 @@ import { db } from '@/lib/firestore';
 import { AUDIENCES, listCampaigns, resolveAudience, type AudienceId } from '@/lib/messaging';
 import { recentSendJobs } from '@/lib/send-jobs';
 import { Banner, Email, NotInputted, PageHeader, Panel, Table, Tabs, Tag } from '../ui';
+import type { MessageState } from '@/lib/bulk-message';
 import { MessageForm } from './message-form';
 
 /**
@@ -23,9 +24,12 @@ import { MessageForm } from './message-form';
  */
 export async function MessageScreen({
   audienceId,
+  send,
   searchParams,
 }: {
   audienceId: AudienceId;
+  /** The page's own server action; see `MessageForm`'s `send`. */
+  send: (prev: MessageState, formData: FormData) => Promise<MessageState>;
   searchParams: Promise<{ segment?: string }>;
 }) {
   await requireOrganizer();
@@ -107,6 +111,7 @@ export async function MessageScreen({
           {withoutEmail > 0 && `, plus ${withoutEmail} with no email address on file`}.
         </p>
         <MessageForm
+          send={send}
           audience={audience}
           segment={segment}
           recipients={recipients}

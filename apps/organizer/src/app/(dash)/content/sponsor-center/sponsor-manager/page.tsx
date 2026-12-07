@@ -290,7 +290,7 @@ function isSelfHosted(url: string): boolean {
 export default async function SponsorManagerPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tab?: string; edit?: string; new?: string; report?: string; archived?: string; invite?: string }>;
+  searchParams: Promise<{ tab?: string; edit?: string; new?: string; report?: string; archived?: string; invite?: string; approved?: string }>;
 }) {
   await requireOrganizer();
   const now = Date.now();
@@ -301,6 +301,7 @@ export default async function SponsorManagerPage({
   const importing = sp.tab === 'import';
   const inviting = typeof sp.invite === 'string';
   const showArchived = sp.archived === '1';
+  const justApproved = sp.approved === 'new' || sp.approved === '1' ? sp.approved : null;
 
   const report = reportId ? await sponsorReport(reportId) : null;
   const strayLinks = report ? await linksWithoutASponsor() : [];
@@ -434,6 +435,16 @@ export default async function SponsorManagerPage({
           </>
         ) : showForm ? (
           <>
+            {editing && justApproved ? (
+              <Banner kind="success">
+                <span role="status">
+                  {justApproved === 'new' ? 'Approved and added' : 'Approved'}: {editing.name}.{' '}
+                  {editing.hidden || editing.archivedAt
+                    ? 'It stays hidden until you tick "Show in the app and on the website".'
+                    : 'It is in the app and on the website now.'}
+                </span>
+              </Banner>
+            ) : null}
             <h2 style={{ fontSize: 15, marginTop: 0 }}>
               {editing ? `Edit ${editing.name}` : 'New sponsor'}
             </h2>
@@ -446,6 +457,7 @@ export default async function SponsorManagerPage({
                   invites={invites.filter((i) => i.sponsorId === editing.id).map((r) => inviteView(r, now))}
                   contactEmail={editing.contactEmail}
                   contactName={editing.contactName}
+                  staff={staff.map((p) => ({ name: p.name, email: p.email }))}
                 />
 
                 <h2 className="section-header" style={{ marginTop: 28 }}>Sponsored sessions</h2>

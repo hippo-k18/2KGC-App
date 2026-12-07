@@ -1,3 +1,4 @@
+import { sendBulkMessageAction } from '../../../messaging/actions';
 import { MessageScreen } from '../../../messaging/message-screen';
 
 export const dynamic = 'force-dynamic';
@@ -25,5 +26,5 @@ export default async function MessageExhibitorsPage({
 }: {
   searchParams: Promise<{ segment?: string }>;
 }) {
-  return <MessageScreen audienceId="exhibitors" searchParams={searchParams} />;
+  return <MessageScreen audienceId="exhibitors" send={sendBulkMessageAction} searchParams={searchParams} />;
 }
