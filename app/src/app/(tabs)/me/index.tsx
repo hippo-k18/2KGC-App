@@ -33,6 +33,7 @@ import { appVersionLabel } from '@/lib/app-version';
 import { allConferences } from '@/lib/conference/conference';
 import { useConference } from '@/lib/conference/conference-gate';
 import { useFeedback } from '@/components/feedback-layer';
+import { LiveActivitySetting } from '@/components/live-activity-setting';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -371,6 +372,8 @@ export default function MeScreen() {
             label="Appearance"
           />
         </View>
+
+        <LiveActivitySetting />
 
         <SectionHeader>Account</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>

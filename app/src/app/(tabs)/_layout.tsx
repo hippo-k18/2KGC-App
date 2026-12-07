@@ -5,6 +5,7 @@ import { NativeTabs } from 'expo-router/unstable-native-tabs';
 import type { ThemeColors } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { LiveActivityController } from '@/lib/live-activity/controller';
 
 /**
  * Make the browser preview's tab bar fit a phone.
@@ -247,49 +248,53 @@ export default function TabLayout() {
   if (!user) return <Redirect href="/login" />;
 
   return (
-    <NativeTabs {...tabBarAppearance(colors)}>
-      <NativeTabs.Trigger name="home">
-        <NativeTabs.Trigger.Icon
-          sf={{ default: 'house', selected: 'house.fill' }}
-          md="home"
-        />
-        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+    <>
+      {/* The Lock Screen "Today at KGC" activity (T528); renders nothing. */}
+      <LiveActivityController />
+      <NativeTabs {...tabBarAppearance(colors)}>
+        <NativeTabs.Trigger name="home">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'house', selected: 'house.fill' }}
+            md="home"
+          />
+          <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="agenda">
-        <NativeTabs.Trigger.Icon
-          sf="calendar"
-          md="event"
-        />
-        <NativeTabs.Trigger.Label>Agenda</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="agenda">
+          <NativeTabs.Trigger.Icon
+            sf="calendar"
+            md="event"
+          />
+          <NativeTabs.Trigger.Label>Agenda</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="people">
-        <NativeTabs.Trigger.Icon
-          sf={{ default: 'person.2', selected: 'person.2.fill' }}
-          md="group"
-        />
-        <NativeTabs.Trigger.Label>People</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="people">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'person.2', selected: 'person.2.fill' }}
+            md="group"
+          />
+          <NativeTabs.Trigger.Label>People</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="community">
-        <NativeTabs.Trigger.Icon
-          sf={{
-            default: 'bubble.left.and.bubble.right',
-            selected: 'bubble.left.and.bubble.right.fill',
-          }}
-          md="forum"
-        />
-        <NativeTabs.Trigger.Label>Community</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="community">
+          <NativeTabs.Trigger.Icon
+            sf={{
+              default: 'bubble.left.and.bubble.right',
+              selected: 'bubble.left.and.bubble.right.fill',
+            }}
+            md="forum"
+          />
+          <NativeTabs.Trigger.Label>Community</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="me">
-        <NativeTabs.Trigger.Icon
-          sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }}
-          md="account_circle"
-        />
-        <NativeTabs.Trigger.Label>Me</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-    </NativeTabs>
+        <NativeTabs.Trigger name="me">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }}
+            md="account_circle"
+          />
+          <NativeTabs.Trigger.Label>Me</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+      </NativeTabs>
+    </>
   );
 }

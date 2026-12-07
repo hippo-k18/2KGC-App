@@ -41,6 +41,8 @@ import { AppAccessProvider, useAppAccess } from '@/lib/data/app-access';
 import { AppContentProvider } from '@/lib/data/app-content';
 import { EventSettingsProvider, useEventSettings } from '@/lib/data/event-settings';
 import { initAppearance } from '@/lib/appearance';
+// Defines the Live Activity's background refresh task at startup (T528).
+import '@/lib/live-activity/background';
 
 SplashScreen.preventAutoHideAsync();
 // Light unless this phone chose otherwise on Me (T480).
