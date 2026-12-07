@@ -30,6 +30,8 @@ import { directoryEntryFields } from '@/lib/data/directory-entry-core';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { setAppearance, useAppearance, type AppearanceChoice } from '@/lib/appearance';
 import { appVersionLabel } from '@/lib/app-version';
+import { allConferences } from '@/lib/conference/conference';
+import { useConference } from '@/lib/conference/conference-gate';
 import { useFeedback } from '@/components/feedback-layer';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
@@ -48,6 +50,8 @@ export default function MeScreen() {
   const colors = useTheme();
   const { event, branding } = useEventSettings();
   const router = useRouter();
+  const { conference, switchConference } = useConference();
+  const conferenceName = allConferences()[conference].name;
   const { openFeedback } = useFeedback();
   const photo = usePhotoEditor();
   const { user, profile, profileError, retryProfile, isDemo } = useAuth();
@@ -261,6 +265,16 @@ export default function MeScreen() {
 
         <SectionHeader>My conference</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
+          {/* Back to the conference picker (T522). This account stays signed in here. */}
+          <ListRow
+            leading={<IconTile icon="arrow.left.arrow.right" />}
+            leadingSize={ICON_TILE}
+            title="Switch conference"
+            value={conferenceName}
+            onPress={switchConference}
+            chevron
+            first
+          />
           <ListRow
             leading={<IconTile icon="calendar" />}
             leadingSize={ICON_TILE}
@@ -268,7 +282,6 @@ export default function MeScreen() {
             value={`${saved.size} ${saved.size === 1 ? 'session' : 'sessions'}`}
             onPress={() => router.push('/me/schedule')}
             chevron
-            first
           />
           {messagingEnabled ? (
             <ListRow
@@ -402,7 +415,7 @@ export default function MeScreen() {
           tone="secondary"
           selectable
           style={{ textAlign: 'center', paddingTop: Spacing.lg }}>
-          {appVersionLabel()}
+          {conference === 'demo' ? `${appVersionLabel()} · ${conferenceName}` : appVersionLabel()}
         </Text>
       </Animated.ScrollView>
       {photo.sheet}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 
+import { scopedKey } from '@/lib/conference/conference';
 import { nextSeenMark } from '@/lib/data/announcements-seen-core';
 
 /**
@@ -46,10 +47,12 @@ function subscribe(listener: () => void) {
  * stored value loads, so the row does not flash "N new" for a moment on every
  * launch; `null` when nothing has been seen yet.
  */
-export function useAnnouncementsSeen(uid: string | undefined): {
+export function useAnnouncementsSeen(account: string | undefined): {
   seenUpTo: number | null | undefined;
   markSeen: (createdAtMs: readonly (number | null)[]) => void;
 } {
+  // Per conference (T522): one email has the same uid in both projects.
+  const uid = account ? scopedKey(account) : undefined;
   useEffect(() => {
     if (uid) load(uid);
   }, [uid]);

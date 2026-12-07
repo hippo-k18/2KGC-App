@@ -109,6 +109,12 @@ export interface FeedbackRow {
   updatedBy?: string;
   /** False when none was sent (the demo login, T512): the screen shows "No screenshot" without asking. */
   hasImage: boolean;
+  /**
+   * From the Demo Conference project (T522), not live. Shown marked "Demo
+   * event", read-only: no status button (that action writes the live store)
+   * and no screenshot (the image route reads the live bucket).
+   */
+  demo?: true;
 }
 
 const str = (v: unknown) => (typeof v === 'string' ? v : typeof v === 'number' ? String(v) : '');
@@ -153,4 +159,24 @@ const PNG_SIGNATURE = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
 /** True when the bytes start like a PNG. Anything else is not served, whatever its name. */
 export function isPng(bytes: Uint8Array): boolean {
   return bytes.length > PNG_SIGNATURE.length && PNG_SIGNATURE.every((b, i) => bytes[i] === b);
+}
+
+/**
+ * Live feedback and Demo Conference feedback on one list (T522), newest first.
+ * Demo rows are marked `demo` and counted in the tabs like any other; `status`
+ * filters both. With no demo rows this is exactly the live result.
+ */
+export function mergeDemoFeedback(
+  live: { rows: FeedbackRow[]; counts: Record<FeedbackStatus, number> },
+  demoAll: readonly FeedbackRow[],
+  status: FeedbackStatus | undefined,
+): { rows: FeedbackRow[]; counts: Record<FeedbackStatus, number> } {
+  if (demoAll.length === 0) return live;
+  const demo = demoAll.map((r) => ({ ...r, demo: true as const, hasImage: false }));
+  const demoCounts = countByStatus(demo);
+  const shown = status ? demo.filter((r) => r.status === status) : demo;
+  return {
+    rows: [...live.rows, ...shown].sort((a, b) => b.createdAtMs - a.createdAtMs),
+    counts: { new: live.counts.new + demoCounts.new, done: live.counts.done + demoCounts.done },
+  };
 }

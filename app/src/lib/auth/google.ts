@@ -1,6 +1,7 @@
 import { Platform } from 'react-native';
 import { signInWithCustomToken } from 'firebase/auth';
 
+import { activeConference } from '@/lib/conference/conference';
 import { getFirebaseAuth } from '@/lib/firebase/client';
 import { post } from '@/lib/auth/otp';
 
@@ -92,7 +93,7 @@ const NOT_REACHED = 'Could not reach the sign-in service. You are not signed in.
 
 /** Exchange a Google ID token for a session. */
 async function redeem(idToken: string): Promise<GoogleResult> {
-  const res = await post<{ token?: string }>('/api/auth/google', { idToken });
+  const res = await post<{ token?: string }>(`${activeConference().authPath}/google`, { idToken });
   if (res.ok) {
     if (!res.data?.token) return { ok: false, message: NOT_REACHED };
     await signInWithCustomToken(getFirebaseAuth(), res.data.token);

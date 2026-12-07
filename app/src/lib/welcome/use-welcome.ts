@@ -9,6 +9,7 @@ import { googleMode, takeGooglePhoto } from '@/lib/auth/google';
 import { getDb } from '@/lib/firebase/client';
 import { importGooglePhoto } from '@/lib/photo/photo';
 import { googlePhotoAtSize } from '@/lib/photo/photo-core';
+import { scopedKey } from '@/lib/conference/conference';
 
 import { welcomeNeeded, welcomeStorageKey } from './welcome-core';
 
@@ -30,7 +31,7 @@ export function useWelcome(): { needed: boolean | undefined; finish: () => void 
   useEffect(() => {
     if (!uid) return;
     let live = true;
-    AsyncStorage.getItem(welcomeStorageKey(uid))
+    AsyncStorage.getItem(scopedKey(welcomeStorageKey(uid)))
       .then((v) => live && setStored({ uid, seen: v === '1' }))
       .catch(() => live && setStored({ uid, seen: false }));
     return () => {
@@ -53,7 +54,7 @@ export function useWelcome(): { needed: boolean | undefined; finish: () => void 
   const finish = useCallback(() => {
     if (!uid) return;
     setStored({ uid, seen: true });
-    void AsyncStorage.setItem(welcomeStorageKey(uid), '1').catch(() => undefined);
+    void AsyncStorage.setItem(scopedKey(welcomeStorageKey(uid)), '1').catch(() => undefined);
     if (isDemo) return;
     // Once per account, on any phone. Refused until the rules allowing the
     // field are published; the flag on this phone covers that.

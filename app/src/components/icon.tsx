@@ -97,6 +97,8 @@ const ANDROID_EQUIVALENT = {
   bookmark: 'bookmark-border',
   'bookmark.fill': 'bookmark',
   calendar: 'event',
+  /** The first tutorial card (T522): Home, as on the tab bar. */
+  house: 'home',
   /** "Add to Agenda". The one row that costs a second font — see above. */
   'calendar.badge.plus': { mc: 'calendar-plus' },
   magnifyingglass: 'search',
@@ -155,6 +157,7 @@ const ANDROID_EQUIVALENT = {
   'eye.slash': 'visibility-off',
   'line.3.horizontal.decrease': 'filter-list',
   'arrow.clockwise': 'refresh',
+  'arrow.left.arrow.right': 'swap-horiz',
   sparkles: 'auto-awesome',
   camera: 'photo-camera',
   'photo.on.rectangle': 'photo-library',

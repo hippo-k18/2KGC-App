@@ -60,3 +60,4 @@ export * from "./feedback.js";
 export * from "./interests.js";
 export * from "./app-content.js";
 export * from "./sponsors-core.js";
+export * from "./demo-event.js";

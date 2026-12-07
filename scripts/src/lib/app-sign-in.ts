@@ -40,7 +40,16 @@ import { normaliseEmail, registrationId } from './ids.js';
 
 const ALT_EMAIL_QUERY_LIMIT = 5;
 
-export type SignInMethod = 'code' | 'google';
+/**
+ * How the caller proved the address. `exchange` is the Demo Conference's
+ * live-to-demo hand-over (`/api/demo/auth/exchange`, T522): the person already
+ * proved the address to the live project, so like Google there is no password
+ * to set and none is asked for.
+ */
+export type SignInMethod = 'code' | 'google' | 'exchange';
+
+/** Methods that never leave the app asking for a password. */
+const PASSWORDLESS: ReadonlySet<SignInMethod> = new Set(['google', 'exchange']);
 
 export interface AppAccountInput {
   email: string;
@@ -185,8 +194,9 @@ export async function ensureAppAccount(
   // the app demand a new one (`mustChangePassword`). Somebody signing in with
   // Google has no use for either: the weak password is removed from the
   // account and the prompt is cleared, so they land on Home. A password the
-  // attendee chose themselves (flag already false) is never touched.
-  if (input.method === 'google' && profileSnap.exists && profileSnap.get('mustChangePassword') === true) {
+  // attendee chose themselves (flag already false) is never touched. The demo
+  // exchange is treated the same way.
+  if (PASSWORDLESS.has(input.method) && profileSnap.exists && profileSnap.get('mustChangePassword') === true) {
     if (user.providerData.some((p) => p.providerId === 'password')) {
       await auth.updateUser(uid, { providersToUnlink: ['password'] });
     }
@@ -215,7 +225,8 @@ export async function ensureAppAccount(
         // as organizer lists and mailings go (UserDoc.appOnly).
         ...(registration ? {} : { appOnly: true }),
         // A code sign-in on a brand new account asks for a password next, as it
-        // always has. Somebody who signed in with Google has nothing to set.
+        // always has. Somebody who signed in with Google, or came across from
+        // the live app by `exchange`, has nothing to set.
         ...(created && input.method === 'code' ? { mustChangePassword: true, mustSetPassword: true } : {}),
         createdAt: now,
         updatedAt: now,

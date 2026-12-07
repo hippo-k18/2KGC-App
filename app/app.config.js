@@ -9,6 +9,8 @@
  * that case (see src/lib/auth/google.ts), and the native module still links on
  * its own. Android needs no plugin setting.
  */
+const { assertConferenceEnv } = require('./config-guard');
+
 const SUFFIX = '.apps.googleusercontent.com';
 
 /** The reversed client id, or null when no real iOS client id is set. */
@@ -19,6 +21,8 @@ function iosUrlScheme() {
 }
 
 module.exports = ({ config }) => {
+  // KGC 2027 and the Demo Conference never share a project (T522).
+  assertConferenceEnv(process.env);
   const scheme = iosUrlScheme();
   return {
     ...config,

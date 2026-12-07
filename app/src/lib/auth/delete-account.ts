@@ -1,6 +1,7 @@
 import type { User } from 'firebase/auth';
 
 import { SITE_ORIGIN } from '@/config/event';
+import { activeConference } from '@/lib/conference/conference';
 
 /**
  * Ask the website to delete the signed-in account (`/api/account/delete`).
@@ -15,7 +16,7 @@ export async function deleteMyAccount(user: User): Promise<DeleteResult> {
   let res: Response;
   try {
     const token = await user.getIdToken();
-    res = await fetch(`${SITE_ORIGIN}/api/account/delete`, {
+    res = await fetch(`${SITE_ORIGIN}${activeConference().accountDeletePath}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({ uid: user.uid }),

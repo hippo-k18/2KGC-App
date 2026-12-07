@@ -39,6 +39,7 @@ import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skelet
 import { Text } from '@/components/text';
 import { FindRoomLink } from '@/components/venue/find-on-map';
 import { SITE_ORIGIN } from '@/config/event';
+import { isDemoConference } from '@/lib/conference/conference';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { kindLabel, linkHost, openable, useDocuments } from '@/lib/data/documents';
@@ -198,6 +199,7 @@ function CalendarSheet({
   onClose: () => void;
 }) {
   const colors = useTheme();
+  const demo = isDemoConference();
 
   // `openURL` rejects on an address the platform cannot handle — a phone with no
   // browser, an OS that refuses the scheme. Out of a press handler that would be
@@ -236,9 +238,11 @@ function CalendarSheet({
         <ListRow
           title="Outlook.com"
           trailing={<Chevron />}
+          last={demo}
           onPress={() => open(links.outlook)}
         />
-        <ListRow
+        {/* The .ics file is served from the live website, which has no demo sessions (T522). */}
+        {demo ? null : <ListRow
           // Apple Calendar is the one most attendees on this screen are
           // holding, so it leads the label — but the file is a plain `.ics`
           // and opens in anything, which the subtitle says rather than
@@ -248,7 +252,7 @@ function CalendarSheet({
           trailing={<Chevron />}
           last
           onPress={() => open(links.ics)}
-        />
+        />}
       </View>
 
       {/* The same sentence the website prints under its three links. The
@@ -813,7 +817,8 @@ function ShareButton({ session, agendaPublic }: { session: Session; agendaPublic
         startsAtMs: session.startsAt?.toMillis?.() ?? null,
       },
       SITE_ORIGIN,
-      agendaPublic,
+      // The website has no demo sessions to link to (T522).
+      agendaPublic && !isDemoConference(),
     );
     void Share.share({ title: content.title, message: content.message }).catch(() => undefined);
   };

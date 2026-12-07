@@ -1,4 +1,4 @@
-import { deleteDoc, deleteField, doc, serverTimestamp, setDoc } from 'firebase/firestore';
+import { deleteDoc, deleteField, doc, serverTimestamp, setDoc, type Firestore } from 'firebase/firestore';
 
 import {
   COLLECTIONS,
@@ -64,6 +64,8 @@ export async function saveProfile(
   uid: string,
   profile: Partial<UserDoc> | null,
   edits: ProfileEdits,
+  /** The conference's store; the active one unless My profile is being pushed (T522). */
+  db: Firestore = getDb(),
 ): Promise<void> {
   const name = edits.name.trim();
   const interests = migrateInterests(edits.interests);
@@ -72,7 +74,7 @@ export async function saveProfile(
       ? socialWrite(edits.linkedin ?? '', edits.x ?? '')
       : null;
   await setDoc(
-    doc(getDb(), COLLECTIONS.users, uid),
+    doc(db, COLLECTIONS.users, uid),
     {
       name,
       title: edits.title.trim(),
@@ -88,7 +90,7 @@ export async function saveProfile(
 
   // The rules bound every field here, so an over-long name or a 21st interest
   // is refused server-side too.
-  const entry = doc(getDb(), COLLECTIONS.directory, uid);
+  const entry = doc(db, COLLECTIONS.directory, uid);
   if (profile?.visibleInDirectory) {
     // Every field, the photo included: this replaces the listing (T496).
     await setDoc(entry, {

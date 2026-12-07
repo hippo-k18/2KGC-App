@@ -7,9 +7,10 @@ import {
   APP_CONTENT_MODES,
   APP_CONTENT_SECTION_LABELS,
   APP_CONTENT_SECTIONS,
+  HIDE_DEMO_CONFERENCE_FIELD,
   type AppContentSources,
 } from '@kgc/shared';
-import { saveAppContentAction, type AppContentState } from './app-content-actions';
+import { saveAppContentAction, saveDemoConferenceAction, type AppContentState } from './app-content-actions';
 
 function SaveButton() {
   const { pending } = useFormStatus();
@@ -67,6 +68,27 @@ export function AppContentForm({ sources }: { sources: AppContentSources }) {
         </tbody>
       </table>
 
+      <SaveButton />
+    </form>
+  );
+}
+
+/** The Demo Conference kill switch (T522): one checkbox, one Save. */
+export function DemoConferenceForm({ hidden }: { hidden: boolean }) {
+  const [state, action] = useActionState<AppContentState, FormData>(saveDemoConferenceAction, {});
+
+  return (
+    <form action={action}>
+      {state.error && (
+        <p className="error" role="alert">
+          {state.error}
+        </p>
+      )}
+      {state.ok && <p className="ok">{state.message}</p>}
+      <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13, marginBottom: 12 }}>
+        <input type="checkbox" name={HIDE_DEMO_CONFERENCE_FIELD} defaultChecked={hidden} />
+        Hide the Demo Conference card in the app
+      </label>
       <SaveButton />
     </form>
   );

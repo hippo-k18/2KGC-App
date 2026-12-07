@@ -17,6 +17,7 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 
 import { EVENT } from '@/config/event';
 import { useEventSettings } from '@/lib/data/event-settings';
+import { useConference } from '@/lib/conference/conference-gate';
 import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { DECORATIVE } from '@/components/a11y';
 import { Button } from '@/components/button';
@@ -142,6 +143,7 @@ export default function LoginScreen() {
   const scheme = useScheme();
   const insets = useSafeAreaInsets();
   const { event, branding } = useEventSettings();
+  const { hideDemo } = useConference();
   const { user, loading } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -425,7 +427,7 @@ export default function LoginScreen() {
             </View>
             <View style={{ gap: 6 }}>
               <Text variant="title" accessibilityRole="header" style={{ fontSize: 28 }}>
-                Sign in to {event.shortName} {event.year}
+                Sign in to {event.shortName}
               </Text>
               {branding.tagline ? (
                 <Text variant="callout" tone="secondary">
@@ -437,6 +439,7 @@ export default function LoginScreen() {
                   {/* "3 to 7 May 2027", as the design writes the range, not "3–7". */}
                   {event.datesLong.replace(/\s*[–-]\s*/, ' to ')}, {event.venue}.{' '}
                   If you have a ticket, use the email on it.
+                  {hideDemo ? '' : ' No ticket yet? Sign in anyway and try the Demo Conference.'}
                 </Text>
               ) : null}
             </View>

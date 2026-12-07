@@ -1,3 +1,4 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import {
   DarkTheme,
   DefaultTheme,
@@ -24,6 +25,13 @@ import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
 import { AuthProvider, useAuth } from '@/lib/auth/auth-provider';
+import { ConferencePicker } from '@/components/conference-picker';
+import { DemoEntryScreen } from '@/components/demo-entry-screen';
+import { MyProfileScreen } from '@/components/my-profile-screen';
+import { Tutorial } from '@/components/tutorial';
+import { entryStep, pickerCards, tutorialStorageKey } from '@/lib/conference/conference-core';
+import { ConferenceGate, useConference } from '@/lib/conference/conference-gate';
+import { adoptKgcProfile, applyMyProfileOnSignIn, useMyProfile } from '@/lib/conference/my-profile';
 import { setSampleLocalUser } from '@/lib/data/sample-local';
 import { rootGate } from '@/lib/auth/password-gate';
 import { useWelcome } from '@/lib/welcome/use-welcome';
@@ -84,16 +92,39 @@ function RootNavigator() {
   const welcome = useWelcome();
   const [timedOut, setTimedOut] = useState(false);
   const moved = useRef<string | null>(null);
+  const { conference, entry, hideDemo, pick } = useConference();
+  const isDemo = conference === 'demo';
+  const my = useMyProfile();
+  const [profileOpen, setProfileOpen] = useState(false);
+  const tutorial = useTutorialSeen(entry ? (user?.uid ?? null) : null);
+  useEffect(() => setProfileOpen(false), [user?.uid]);
 
   // Reactions, replies and messages on sample content live on the phone, per
   // account (T509): point that store at whoever is signed in.
   useEffect(() => setSampleLocalUser(user?.uid), [user?.uid]);
 
+  // My profile (T522): once this conference's profile has loaded, write the
+  // person's own typed profile here if it is waiting or was never set up.
+  // The KGC account's profile is the source of My profile (addendum 2).
+  const applied = useRef<string | null>(null);
+  useEffect(() => {
+    if (!user || !profile || applied.current === user.uid) return;
+    applied.current = user.uid;
+    void adoptKgcProfile(profile)
+      .then(() => applyMyProfileOnSignIn(user.uid, profile))
+      .catch((e: unknown) => console.warn('[my-profile] apply failed:', (e as Error).message));
+  }, [user, profile]);
+
+  // The demo has no password and no welcome of its own: the person set up
+  // their profile once, on the KGC account, and it is copied in (addendum 2).
+  const mustChange = !isDemo && mustChangePassword;
+  const welcomeNeeded = isDemo ? false : welcome.needed;
+
   // The one decision (T498): temporary password, then the welcome, then the app.
   const gate = rootGate({
     signedIn: Boolean(user),
-    mustChange: mustChangePassword,
-    welcome: welcome.needed,
+    mustChange,
+    welcome: welcomeNeeded,
     pathname,
   });
   const redirectTo = gate.kind === 'redirect' ? gate.to : null;
@@ -165,6 +196,35 @@ function RootNavigator() {
    * actually refuses the data either way. The closed screen carries a sign-out
    * control for the same reason — it is the only way off it.
    */
+  // The entry (T522 addendum 2): signed in to the KGC account, past the
+  // temporary password and the profile setup, then the tutorial once, then
+  // the picker. Ahead of the access gates, which are about KGC 2027 itself:
+  // a closed KGC 2027 must not keep anyone out of the Demo Conference.
+  if (entry) {
+    const step = entryStep({
+      signedIn: Boolean(user),
+      mustChange: mustChange === true,
+      welcome: welcomeNeeded,
+      tutorialSeen: tutorial.seen,
+    });
+    if (step === 'wait') return null;
+    if (step === 'tutorial') return <Tutorial onDone={tutorial.finish} />;
+    if (step === 'picker') {
+      if (profileOpen) return <MyProfileScreen my={my} onClose={() => setProfileOpen(false)} />;
+      return (
+        <ConferencePicker
+          cards={pickerCards(hideDemo)}
+          onPick={pick}
+          my={my}
+          onOpenProfile={() => setProfileOpen(true)}
+        />
+      );
+    }
+  }
+
+  // The demo signs in with the KGC account, never with a form of its own.
+  if (isDemo && !user) return <DemoEntryScreen />;
+
   if (user && accessState === 'closed') return <EventClosedScreen />;
   if (user && joinCodeNeeded(access, profile)) return <JoinCodeScreen uid={user.uid} />;
 
@@ -206,6 +266,27 @@ function RootNavigator() {
   );
 }
 
+/** Whether this person has seen the tutorial on this phone; undefined while it loads. */
+function useTutorialSeen(uid: string | null): { seen: boolean | undefined; finish: () => void } {
+  const [stored, setStored] = useState<{ uid: string; seen: boolean } | null>(null);
+  useEffect(() => {
+    if (!uid) return;
+    let live = true;
+    AsyncStorage.getItem(tutorialStorageKey(uid))
+      .then((v) => live && setStored({ uid, seen: v === '1' }))
+      .catch(() => live && setStored({ uid, seen: false }));
+    return () => {
+      live = false;
+    };
+  }, [uid]);
+  const finish = () => {
+    if (!uid) return;
+    setStored({ uid, seen: true });
+    void AsyncStorage.setItem(tutorialStorageKey(uid), '1').catch(() => undefined);
+  };
+  return { seen: uid && stored?.uid === uid ? stored.seen : undefined, finish };
+}
+
 /**
  * The provider sits outside everything, the sign-in screen included, so the
  * brand colour and event name saved on the dashboard reach the first screen a
@@ -218,11 +299,18 @@ export default function RootLayout() {
     // pan, pinch and turn mostly did nothing on Android, and every drag flooded
     // logcat with "didn't get starting ACTION_DOWN" (T495 must fix 3).
     <GestureHandlerRootView style={{ flex: 1 }}>
-      <EventSettingsProvider>
-        <AppContentProvider>
-          <Themed />
-        </AppContentProvider>
-      </EventSettingsProvider>
+      {/*
+        The conference scope (T522) sits above everything that reads
+        Firestore: every provider below runs against one project, and moving
+        between projects remounts them all.
+      */}
+      <ConferenceGate>
+        <EventSettingsProvider>
+          <AppContentProvider>
+            <Themed />
+          </AppContentProvider>
+        </EventSettingsProvider>
+      </ConferenceGate>
     </GestureHandlerRootView>
   );
 }

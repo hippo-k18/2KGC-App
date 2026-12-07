@@ -21,6 +21,7 @@ import {
 import { useCollection } from '@/lib/data/use-collection';
 import { useDocument } from '@/lib/data/use-document';
 import { detachWrite } from '@/lib/data/write';
+import { scopedKey } from '@/lib/conference/conference';
 import { getDb } from '@/lib/firebase/client';
 
 /**
@@ -135,8 +136,9 @@ const CACHE_VERSION = 'v2';
  * each other's badge, and signing out must not leave one behind for the next
  * person to sign in.
  */
-const cacheKey = (uid: string) => `kgc.badge.${CACHE_VERSION}.${uid}`;
-const legacyCacheKey = (uid: string) => `kgc.badge.v1.${uid}`;
+// Per conference (T522): a demo badge never replaces the live one on this phone.
+const cacheKey = (uid: string) => scopedKey(`kgc.badge.${CACHE_VERSION}.${uid}`);
+const legacyCacheKey = (uid: string) => scopedKey(`kgc.badge.v1.${uid}`);
 
 function isBadge(value: unknown): value is Badge {
   const b = value as Badge | null;

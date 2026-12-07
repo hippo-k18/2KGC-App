@@ -1,5 +1,6 @@
 {
   "projects": {
-    "default": "kgc-conference-app-and-website"
+    "default": "kgc-conference-app-and-website",
+    "demo": "kgc-demo-event"
   }
 }

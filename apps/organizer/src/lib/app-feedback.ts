@@ -1,6 +1,6 @@
 import 'server-only';
 
-import { FieldValue, type Timestamp } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore, type Timestamp } from 'firebase-admin/firestore';
 import { COLLECTIONS, type FeedbackStatus } from '@kgc/shared';
 import {
   countByStatus,
@@ -32,14 +32,14 @@ const col = () => db().collection(COLLECTIONS.feedback);
 const ms = (t: unknown) => (t && typeof (t as Timestamp).toMillis === 'function' ? (t as Timestamp).toMillis() : 0);
 
 /** `getAll` takes any number of refs, but a few hundred in one call is a large request; chunk it. */
-async function readNames(uids: string[]): Promise<Map<string, string>> {
+async function readNames(store: Firestore, uids: string[]): Promise<Map<string, string>> {
   const names = new Map<string, string>();
   const unique = [...new Set(uids.filter((u) => u && !u.includes('/')))];
   for (let i = 0; i < unique.length; i += 100) {
     const chunk = unique.slice(i, i + 100);
     const [users, dir] = await Promise.all([
-      db().getAll(...chunk.map((u) => db().collection(COLLECTIONS.users).doc(u))),
-      db().getAll(...chunk.map((u) => db().collection(COLLECTIONS.directory).doc(u))),
+      store.getAll(...chunk.map((u) => store.collection(COLLECTIONS.users).doc(u))),
+      store.getAll(...chunk.map((u) => store.collection(COLLECTIONS.directory).doc(u))),
     ]);
     chunk.forEach((u, j) => names.set(u, senderName(users[j].data(), dir[j].data())));
   }
@@ -53,13 +53,22 @@ async function readNames(uids: string[]): Promise<Map<string, string>> {
 export async function listFeedback(
   status?: FeedbackStatus,
 ): Promise<{ rows: FeedbackRow[]; counts: Record<FeedbackStatus, number> }> {
-  const snap = await col().orderBy('createdAt', 'desc').limit(500).get();
-  const names = await readNames(snap.docs.map((d) => String(d.data().uid ?? '')));
-  const all = snap.docs.map((d) => {
+  const all = await feedbackRowsFrom(db());
+  return { rows: status ? all.filter((r) => r.status === status) : all, counts: countByStatus(all) };
+}
+
+/**
+ * Every report in one project's store, newest first, at most 500, names read
+ * from that same store. `listFeedback` passes the live store; the Demo
+ * Conference reader (`demo-feedback.ts`) passes the demo one.
+ */
+export async function feedbackRowsFrom(store: Firestore): Promise<FeedbackRow[]> {
+  const snap = await store.collection(COLLECTIONS.feedback).orderBy('createdAt', 'desc').limit(500).get();
+  const names = await readNames(store, snap.docs.map((d) => String(d.data().uid ?? '')));
+  return snap.docs.map((d) => {
     const data = d.data();
     return toFeedbackRow(d.id, data, senderName(undefined, { name: names.get(String(data.uid ?? '')) }), ms(data.createdAt));
   });
-  return { rows: status ? all.filter((r) => r.status === status) : all, counts: countByStatus(all) };
 }
 
 /** How many are `new`, for the rail. One aggregation read; zero on any error. */
