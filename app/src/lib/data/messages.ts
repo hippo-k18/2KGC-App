@@ -71,11 +71,16 @@ export function useThreads(uid: string | undefined) {
  *
  * Capped at the most recent 50: an unbounded listener on a growing
  * subcollection re-reads and re-renders the entire history on every message,
- * and a long-running thread would keep paying for it all week. `limitToLast`
- * with an ascending order rather than `orderBy(desc) + limit` because the
- * single-field index override in `firestore.indexes.json` leaves `sentAt`
- * indexed ascending only — descending would work in the emulator and fail with
- * `failed-precondition` in production.
+ * and a long-running thread would keep paying for it all week.
+ *
+ * ⚠️ `limitToLast` is sent to the server as the REVERSED query: `sentAt`
+ * descending with a limit, flipped back on the device. So it needs the
+ * DESCENDING single-field index on `messages.sentAt`. The override in
+ * `firestore.indexes.json` used to keep only ascending, on the belief that
+ * `limitToLast` avoided the descending index, and every conversation failed
+ * with `failed-precondition` on both real projects ("Could not load this
+ * conversation", T539). The emulator ignores indexes, so no local run showed
+ * it. `index-coverage.test.ts` pins the index.
  *
  * TODO: this is a cap, not pagination. Scrolling back past 50 messages needs a
  * cursor (`endBefore` the oldest loaded doc) before a heavy thread loses

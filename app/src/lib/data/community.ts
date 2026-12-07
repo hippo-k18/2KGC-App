@@ -270,6 +270,10 @@ export function useReplies(postId: string | undefined) {
         where('status', '==', 'visible'),
         orderBy('createdAt', 'asc'),
         // The most recent page, still in reading order — see `PAGE_SIZE`.
+        // ⚠️ `limitToLast` runs on the server as `createdAt` DESCENDING, so it
+        // needs the (status ASC, createdAt DESC) composite. Without it every
+        // topic said "Could not load the replies to this topic" (T539);
+        // `index-coverage.test.ts` pins it.
         limitToLast(PAGE_SIZE),
       ),
     [postId, sample],
