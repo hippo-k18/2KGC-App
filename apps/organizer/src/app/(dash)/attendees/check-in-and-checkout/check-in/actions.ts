@@ -30,22 +30,7 @@ import {
   type ScanOutcome,
 } from '@/lib/checkin';
 import { isDayListId } from '@/lib/checkin-core';
-
-/**
- * Firestore's `ALREADY_EXISTS`. gRPC status 6.
- *
- * This is load-bearing, not defensive coding. `checkInLists/{listId}/checkIns`
- * is keyed by `registrationId` precisely so that the second scan of a badge is
- * a `create` that fails — **the failure is the duplicate check**. There is no
- * read-then-write, so there is no window between the read and the write for two
- * stations to both decide the person is not yet checked in. Turning this into a
- * `set({ merge: true })` would silently overwrite the first check-in's
- * timestamp and station and destroy the only evidence of the double scan.
- */
-function isAlreadyExists(err: unknown): boolean {
-  const e = err as { code?: number | string; message?: string };
-  return e?.code === 6 || String(e?.message ?? '').includes('ALREADY_EXISTS');
-}
+import { isAlreadyExists, writeCheckIn } from '@/lib/checkin-write';
 
 export interface ScanInput {
   listId: string;
@@ -130,29 +115,6 @@ async function listFacts(listId: string): Promise<{ workshopDoor: boolean }> {
 }
 
 /**
- * A check-in on a Day list also counts as arriving at the Main Door.
- *
- * The door list is what the attendee app's badge, the war room and the
- * checked-in export read. Day lists exist so that day two starts from zero,
- * not to hide people from those (T259 #12). `create()` again, so the first
- * day's arrival keeps its time, and `mirroredFrom` lets an undo on the day
- * list take back only what it added.
- */
-async function mirrorToDoor(listId: string, doc: Record<string, unknown>): Promise<void> {
-  if (!isDayListId(listId) || listId === DEFAULT_LIST_ID) return;
-  try {
-    await db()
-      .collection(COLLECTIONS.checkInLists)
-      .doc(DEFAULT_LIST_ID)
-      .collection(SUBCOLLECTIONS.checkIns)
-      .doc(String(doc.registrationId))
-      .create({ ...doc, mirroredFrom: listId });
-  } catch (err) {
-    if (!isAlreadyExists(err)) recordError('checkin.mirror', err);
-  }
-}
-
-/**
  * One scan, start to finish.
  *
  * Order matters and is not arbitrary:
@@ -233,32 +195,15 @@ export async function submitScanAction(input: ScanInput): Promise<ScanResult> {
         consentOutstanding: outstanding,
       };
     } else {
-      const ref = db()
-        .collection(COLLECTIONS.checkInLists)
-        .doc(input.listId)
-        .collection(SUBCOLLECTIONS.checkIns)
-        .doc(match.row.id);
-
-      const checkIn = {
+      const written = await writeCheckIn({
+        listId: input.listId,
         registrationId: match.row.id,
-        checkedInAt: FieldValue.serverTimestamp(),
         stationId: input.deviceId,
-        // The allowlisted organizer email stands in for a uid until console
-        // SSO lands and there is a real Firebase Auth subject to record —
-        // the same stand-in `announcement.create` makes.
-        operatorUid: actor,
-      };
-      let existing: CheckInDoc | undefined;
-      try {
-        await ref.create(checkIn);
-        outcome = 'ok';
-        await mirrorToDoor(input.listId, checkIn);
-      } catch (err) {
-        if (!isAlreadyExists(err)) throw err;
-        outcome = 'duplicate';
-        // Only a duplicate needs the first check-in's time and station.
-        existing = (await ref.get()).data() as CheckInDoc | undefined;
-      }
+        actor,
+      });
+      outcome = written.created ? 'ok' : 'duplicate';
+      // Only a duplicate needs the first check-in's time and station.
+      const existing: CheckInDoc | undefined = written.existing;
       const stationId = existing?.stationId ?? input.deviceId;
       const stationLabel =
         stationId === input.deviceId
@@ -506,26 +451,7 @@ export async function checkInByIdAction(
   if (!listId || !registrationId) return { error: 'Missing list or registration.' };
 
   try {
-    const ref = db()
-      .collection(COLLECTIONS.checkInLists)
-      .doc(listId)
-      .collection(SUBCOLLECTIONS.checkIns)
-      .doc(registrationId);
-
-    let created = true;
-    try {
-      const checkIn = {
-        registrationId,
-        checkedInAt: FieldValue.serverTimestamp(),
-        stationId: 'dashboard',
-        operatorUid: actor,
-      };
-      await ref.create(checkIn);
-      await mirrorToDoor(listId, checkIn);
-    } catch (err) {
-      if (!isAlreadyExists(err)) throw err;
-      created = false;
-    }
+    const { created } = await writeCheckIn({ listId, registrationId, stationId: 'dashboard', actor });
 
     if (created) {
       await appendAudit({

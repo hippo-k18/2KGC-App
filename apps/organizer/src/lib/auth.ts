@@ -19,6 +19,7 @@ import {
   homeFor,
   type CfpScope,
 } from './team-core';
+import { KIOSK_COOKIE, decodeKioskCookie, encodeKioskCookie } from './kiosk-core';
 import {
   SESSION_COOKIE,
   cookieOptions,
@@ -452,4 +453,68 @@ export async function sendConfirmCode(): Promise<{ ok: true; email: string } | {
     return { ok: false, error: 'The email with your code could not be sent. Try again in a minute.' };
   }
   return { ok: true, email: access.email };
+}
+
+// ---------------------------------------------------------------------------
+// Kiosk mode (T535)
+// ---------------------------------------------------------------------------
+
+/**
+ * Lock this browser into the kiosk: the organizer's session moves from the
+ * session cookie into the kiosk cookie, so every dashboard page and action
+ * finds nobody signed in, and the middleware sends every path to the kiosk.
+ * Clearing the kiosk cookie therefore leaves a signed-out browser, never an
+ * open dashboard. `exitKiosk()` with the right PIN moves it back.
+ */
+export async function enterKiosk(stationId: string): Promise<void> {
+  const jar = await cookies();
+  const token = jar.get(COOKIE)?.value;
+  const session = decode(token);
+  if (!token || !session) redirect('/login');
+  jar.set(KIOSK_COOKIE, encodeKioskCookie(secret(), { stationId, session: token }), {
+    ...cookieOptions(session, Date.now()),
+    sameSite: 'strict',
+  });
+  jar.delete(COOKIE);
+}
+
+export interface KioskAccess {
+  stationId: string;
+  /** The organizer whose session the kiosk runs on: the audit actor. */
+  actor: string;
+}
+
+/**
+ * The kiosk's own guard, in place of `requireAccess()` for the kiosk screen
+ * and its four actions. It asks the same question of the organizer's session
+ * that `requireAccess()` asks of the cookie (a live epoch, a member not
+ * removed), and also that the session's roles could open Kiosk Check-in. So
+ * "Sign out on all devices", or removing the member, stops the kiosk too.
+ *
+ * Null rather than a redirect: the kiosk screen shows its own "signed out"
+ * state, because a redirect to /login would be bounced straight back here by
+ * the middleware while the kiosk cookie is set.
+ */
+export async function currentKiosk(): Promise<KioskAccess | null> {
+  const jar = await cookies();
+  const kiosk = decodeKioskCookie(secret(), jar.get(KIOSK_COOKIE)?.value);
+  if (!kiosk) return null;
+  const access = await accessFor(kiosk.session);
+  if (!access || !canOpen(access.roles, '/attendees/check-in-and-checkout/kiosk-check-in')) return null;
+  return { stationId: kiosk.stationId, actor: access.email };
+}
+
+/** Leave the kiosk: put the organizer's session back. Only after the PIN is checked. */
+export async function exitKiosk(): Promise<void> {
+  const jar = await cookies();
+  const kiosk = decodeKioskCookie(secret(), jar.get(KIOSK_COOKIE)?.value);
+  jar.delete(KIOSK_COOKIE);
+  const session = kiosk ? decode(kiosk.session) : null;
+  if (kiosk && session) jar.set(COOKIE, kiosk.session, cookieOptions(session, Date.now()));
+}
+
+/** Drop a kiosk whose session has ended. Signs nobody in. */
+export async function forgetKiosk(): Promise<void> {
+  const jar = await cookies();
+  jar.delete(KIOSK_COOKIE);
 }

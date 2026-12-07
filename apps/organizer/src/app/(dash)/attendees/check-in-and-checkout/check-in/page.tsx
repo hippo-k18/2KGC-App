@@ -22,6 +22,7 @@ import { clockOfInstant, dayOfInstant } from '@/lib/time';
 import { Banner, Email, GapPanel, PageHeader, Panel, ProgressBar, Table, Tag } from '../../../ui';
 import { Dropdown } from '../../../menu';
 import { DeskTable, type DeskRow } from './desk-table';
+import { isKioskStation, stationBars } from '@/lib/kiosk-core';
 import { CreateListForm } from './list-form';
 import { DayScopeForm, SessionScopeForm } from './scope-form';
 import { Scanner } from './scanner';
@@ -411,6 +412,16 @@ export default async function CheckInPage({
                   empty="No arrival times recorded"
                 />
               </div>
+              <div style={{ flex: '1 1 320px', minWidth: 0 }}>
+                {/* Kiosk check-ins are in every count above; this says where they came through (T535). */}
+                <h3 style={{ fontSize: 13, margin: '0 0 8px' }}>By station</h3>
+                <BarChart
+                  firstLabel="Station"
+                  barLabel="Checked in"
+                  bars={stationBars(everyCheckIn)}
+                  empty="No stations recorded"
+                />
+              </div>
             </div>
             <p className="muted" style={{ fontSize: 12, marginBottom: 0, marginTop: 10 }}>
               {door.busiestHour
@@ -458,7 +469,17 @@ export default async function CheckInPage({
               </div>
             </span>,
             c.ticketType ?? <span className="muted">—</span>,
-            c.stationLabel || <span className="muted">—</span>,
+            c.stationLabel ? (
+              isKioskStation(c.stationId) ? (
+                <span>
+                  {c.stationLabel} <Tag color="blue" small>kiosk</Tag>
+                </span>
+              ) : (
+                c.stationLabel
+              )
+            ) : (
+              <span className="muted">—</span>
+            ),
           ])}
         />
       </Panel>

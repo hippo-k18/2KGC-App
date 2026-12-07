@@ -1,4 +1,5 @@
 import { NextResponse, type NextRequest } from 'next/server';
+import { KIOSK_COOKIE, KIOSK_PATH, decodeKioskCookie, isKioskPath } from './lib/kiosk-core';
 import { SESSION_COOKIE, cookieOptions, decodeSession, encodeSession, refreshSession } from './lib/session-core';
 
 /** The same literals are read in `lib/auth.ts`. Change both or neither. */
@@ -23,6 +24,8 @@ const ACTION_HEADER = 'x-kgc-action';
  * owner, which is the safe way for it to be missing.
  */
 export function middleware(request: NextRequest) {
+  const locked = kioskLock(request);
+  if (locked) return locked;
   const headers = new Headers(request.headers);
   headers.set(PATH_HEADER, request.nextUrl.pathname);
   if (request.method === 'POST') headers.set(ACTION_HEADER, request.headers.get('next-action') ?? 'form');
@@ -30,6 +33,30 @@ export function middleware(request: NextRequest) {
   const response = NextResponse.next({ request: { headers } });
   renew(request, response);
   return response;
+}
+
+/**
+ * A browser in kiosk mode (T535) sees the kiosk and nothing else.
+ *
+ * The real lock is that the organizer's session has been moved out of the
+ * session cookie (`enterKiosk()` in `lib/auth.ts`), so the dashboard finds
+ * nobody signed in. This only saves the attendee who taps a stray link from
+ * landing on the sign-in page: every other path, `/login` included, goes back
+ * to the kiosk. A GET is redirected; anything else is refused, because a POST
+ * to another path is not something the kiosk screen sends.
+ */
+function kioskLock(request: NextRequest): NextResponse | null {
+  const secret = process.env.CONSOLE_SESSION_SECRET;
+  if (!secret || secret.length < 16) return null;
+  if (!decodeKioskCookie(secret, request.cookies.get(KIOSK_COOKIE)?.value)) return null;
+  if (isKioskPath(request.nextUrl.pathname)) return null;
+  if (request.method !== 'GET' && request.method !== 'HEAD') {
+    return new NextResponse('This browser is a check-in kiosk.', { status: 403 });
+  }
+  const url = request.nextUrl.clone();
+  url.pathname = KIOSK_PATH;
+  url.search = '';
+  return NextResponse.redirect(url);
 }
 
 /**

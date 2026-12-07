@@ -123,8 +123,11 @@ because the CLI is refused.
   noticed because every render goes through the `?alt=media&token=` URL, which
   does not evaluate the rules file at all — so a rules gap in this project is
   invisible to the app that depends on it.
-- **Badge *printing*** (`badgeTemplates`, `badgePrintJobs`) is still only
-  modelled.
+- **Badge *printing*** goes through the browser's print dialog, since T535:
+  the attendee-facing kiosk (Attendees › Check-in › Kiosk Check-in) prints one
+  badge per check-in, and the desk reprints from Attendee Check-in. Chrome's
+  `--kiosk-printing` makes it silent. `badgeTemplates` and `badgePrintJobs`
+  (ZPL over TCP) are still only modelled and nothing writes them.
 
 **`BUILD-PLAN.md` is the current measurement (2026-08-31)** and supersedes
 `ROADMAP.md`, which counted screens where the binding constraint was
