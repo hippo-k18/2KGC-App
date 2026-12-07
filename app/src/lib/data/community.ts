@@ -4,6 +4,9 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
+  getDocFromCache,
+  increment,
   limit,
   limitToLast,
   orderBy,
@@ -12,22 +15,31 @@ import {
   setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 import {
   COLLECTIONS,
-  COMMUNITY_CATEGORIES,
   EVENT_ID,
   SUBCOLLECTIONS,
-  communityCategoryLabel,
+  TOPICS_PER_DAY,
+  mergeTopics,
+  topicKey,
+  nextTopicQuota,
+  normaliseTopicTitle,
   replyIsVisible,
+  topicTitleProblem,
+  utcDayIndex,
   type CommunityPostDoc,
   type CommunityReplyDoc,
+  type CommunityTopicDoc,
+  type TopicRecord,
   type WithId,
 } from '@kgc/shared';
 
 import {
   FIXTURE_COMMUNITY_POSTS,
+  FIXTURE_COMMUNITY_TOPICS,
   FIXTURE_COMMUNITY_REACTIONS,
   FIXTURE_COMMUNITY_REPLIES,
 } from '@/data/demo/community';
@@ -42,29 +54,36 @@ import { reactionToggle, type RawReaction } from '@/lib/data/reaction-core';
 import { runWrite, type WriteResult } from '@/lib/data/write';
 import { updateSampleLocal, useSampleLocal } from '@/lib/data/sample-local';
 import {
+  LOCAL_POST_PREFIX,
+  addSamplePost,
   addSampleReply,
+  addSampleTopic,
+  removeSampleTopic,
+  samplePostDocs,
+  sampleTopicRecords,
   sampleReactionDocs,
   sampleReplyDocs,
   sampleTargetKey,
   toggleSampleReaction,
 } from '@/lib/data/sample-local-core';
 
-export type Post = WithId<CommunityPostDoc>;
-export type Reply = WithId<CommunityReplyDoc>;
+/**
+ * A post as the board draws it. `pending` is true while a post written on
+ * this phone has not reached the server yet (T541): the card is the same
+ * card, with "Sending" where the time goes.
+ */
+export type Post = WithId<CommunityPostDoc> & { pending?: boolean };
+/** A reply; `pending` as on `Post`, while it is on its way to the server (T541). */
+export type Reply = WithId<CommunityReplyDoc> & { pending?: boolean };
 
 /**
- * The board's categories, re-exported under the names the screens already use.
- *
- * The list itself is `COMMUNITY_CATEGORIES` in `@kgc/shared`: it was declared
- * here, in the dashboard's `engagement.ts` and again in its moderation queue,
- * and the copies had already drifted — the dashboard was printing "Meet-up" and
- * "Ride share" for the categories this screen calls "Meet-ups" and "Travel".
- * These two aliases keep the call sites reading in the app's own vocabulary
- * while there is only one list.
+ * The topic a post is filed under, or undefined for a post with no topic
+ * (T541). A post under an old category id, or a topic that has since been
+ * hidden or deleted, reads as a post with no topic rather than as a raw id.
  */
-export const CATEGORIES = COMMUNITY_CATEGORIES;
-
-export const categoryLabel = communityCategoryLabel;
+export function topicOfPost(post: Pick<Post, 'category'>, byId: ReadonlyMap<string, TopicRecord>): TopicRecord | undefined {
+  return post.category ? byId.get(post.category) : undefined;
+}
 
 /**
  * How much of the board one listener carries.
@@ -80,6 +99,7 @@ const PAGE_SIZE = 50;
 
 export function useCommunityPosts(category: string | null) {
   const modes = useSourceModes();
+  const local = useSampleLocal();
   const { data, error, loading, status, retry } = useCollection<Post>(
     () => {
       const base = [
@@ -102,7 +122,9 @@ export function useCommunityPosts(category: string | null) {
           );
     },
     [category],
-    (id, d) => ({ id, ...d }) as Post,
+    (id, d, meta) => ({ id, ...d, ...(meta.pending ? { pending: true } : {}) }) as Post,
+    undefined,
+    { pendingWrites: true },
   );
   /*
    * The sample board (T503, T503b). Real posts always show, newest first, with
@@ -111,19 +133,20 @@ export function useCommunityPosts(category: string | null) {
    * read, so the board shows it instead of a spinner or an error.
    */
   const mode = modes.community;
-  const chosen = useMemo(
-    () =>
-      chooseCommunity(
-        mode,
-        data,
-        status,
-        category ? FIXTURE_COMMUNITY_POSTS.filter((p) => p.category === category) : FIXTURE_COMMUNITY_POSTS,
-      ),
-    [mode, data, status, category],
-  );
+  const chosen = useMemo(() => {
+    // My posts in topics I made on this phone in sample mode (T541) sit with
+    // the sample, newest first.
+    const sample = [...samplePostDocs(local.state, local.uid, EVENT_ID), ...FIXTURE_COMMUNITY_POSTS];
+    return chooseCommunity(
+      mode,
+      data,
+      status,
+      category ? sample.filter((p) => p.category === category) : sample,
+    );
+  }, [mode, data, status, category, local.state, local.uid]);
   const sampleCovers = mode === 'sample';
   return {
-    posts: chosen.data,
+    posts: chosen.data as Post[] | null,
     /** True when sample topics are on the board, for the "Sample content" note. */
     hasSample: chosen.hasSample,
     error: sampleCovers ? null : error,
@@ -138,13 +161,17 @@ export function useCommunityPosts(category: string | null) {
  */
 export function useCommunityPost(id: string | undefined) {
   const sample = isFixtureId(id);
+  const local = useSampleLocal();
   const live = useDocument<Post>(
     () => (id && !sample ? doc(getDb(), COLLECTIONS.communityPosts, id) : null),
     [id, sample],
     (docId, d) => ({ id: docId, ...d }) as Post,
   );
   if (sample) {
-    const post = FIXTURE_COMMUNITY_POSTS.find((p) => p.id === id) ?? null;
+    const post =
+      (id?.startsWith(LOCAL_POST_PREFIX)
+        ? samplePostDocs(local.state, local.uid, EVENT_ID).find((p) => p.id === id)
+        : FIXTURE_COMMUNITY_POSTS.find((p) => p.id === id)) ?? null;
     return { data: post, status: 'ready' as const, error: null, retry: live.retry, isSample: true };
   }
   return { data: live.data, status: live.status, error: live.error, retry: live.retry, isSample: false };
@@ -273,7 +300,9 @@ export function useReplies(postId: string | undefined) {
         limitToLast(PAGE_SIZE),
       ),
     [postId, sample],
-    (id, d) => ({ id, ...d }) as Reply,
+    (id, d, meta) => ({ id, ...d, ...(meta.pending ? { pending: true } : {}) }) as Reply,
+    undefined,
+    { pendingWrites: true },
   );
   if (sample) {
     // The bundle's replies, then mine from this phone (T509).
@@ -315,26 +344,257 @@ export const SAMPLE_REFUSED: WriteResult = Object.freeze({
   error: new Error('Sample posts are read-only.'),
 }) as WriteResult;
 
-export async function createPost(input: {
-  authorId: string;
-  category: string;
-  title: string;
-  body: string;
-}): Promise<WriteResult> {
-  // `replyCount` and `reactionCount` start at zero and are never written again
-  // from a client — a Cloud Function trigger owns them. The security rules
-  // reject a create that arrives pre-counted.
-  return runWrite('create post', () =>
-    addDoc(collection(getDb(), COLLECTIONS.communityPosts), {
+/** Where a new post goes: no topic, a topic that exists, or one this post creates. */
+export type PostTopic =
+  | { kind: 'none' }
+  | { kind: 'existing'; topic: Pick<TopicRecord, 'id' | 'sample'> }
+  | { kind: 'new'; id: string; title: string };
+
+/**
+ * Files a post (T541: under a topic, or none).
+ *
+ * Returns as soon as the write is queued on this phone, with `done` for the
+ * server's answer. The board's listener shows the post at once, marked
+ * pending ("Sending"), so the composer closes without waiting on the network;
+ * a refused write disappears from the board and `done` says why.
+ *
+ * - An existing topic is moved in the same batch (`postCount`, `lastPostAt`,
+ *   `lastPostId`): `firestore.rules` refuses the post without it, which is
+ *   what lets a topic's creator be told whether it is empty.
+ * - A new topic is created by the same batch, holding this post, with the
+ *   caller's quota moved beside it (the daily limit). The quota is read first.
+ * - A sample topic (bundled, or made on this phone) keeps the post on the
+ *   phone, and a new topic in sample mode is made on the phone too.
+ */
+export function createPost(
+  input: {
+    authorId: string;
+    title: string;
+    body: string;
+  },
+  topic: PostTopic,
+  sampleMode = false,
+): { done: Promise<WriteResult> } {
+  const localTopic =
+    topic.kind === 'existing' && topic.topic.sample
+      ? topic.topic.id
+      : topic.kind === 'new' && sampleMode
+        ? 'new'
+        : null;
+  if (localTopic) {
+    let added: string | null = null;
+    const done = updateSampleLocal(input.authorId, (st) => {
+      let state = st;
+      let topicId = localTopic;
+      if (topic.kind === 'new') {
+        const made = addSampleTopic(state, topic.title, undefined, Date.now());
+        if (!made.id) return st;
+        state = made.state;
+        topicId = made.id;
+      }
+      const r = addSamplePost(state, topicId, input.title, input.body, Date.now());
+      added = r.id;
+      return r.id ? r.state : st;
+    }).then((): WriteResult => (added ? { ok: true, error: null } : SAMPLE_REFUSED));
+    return { done };
+  }
+
+  const db = getDb();
+  const ref = doc(collection(db, COLLECTIONS.communityPosts));
+  const category = topic.kind === 'existing' ? topic.topic.id : topic.kind === 'new' ? topic.id : '';
+  const write = async () => {
+    const batch = writeBatch(db);
+    if (topic.kind === 'new') {
+      const quotaRef = doc(db, COLLECTIONS.communityTopicQuota, input.authorId);
+      const current = await readQuota(quotaRef);
+      const next = nextTopicQuota(current, utcDayIndex(Date.now()), topic.id);
+      if (!next) throw new TopicLimitError();
+      batch.set(quotaRef, next);
+      batch.set(doc(db, COLLECTIONS.communityTopics, topic.id), {
+        eventId: EVENT_ID,
+        title: topic.title,
+        createdBy: input.authorId,
+        status: 'visible',
+        postCount: 1,
+        lastPostAt: serverTimestamp(),
+        lastPostId: ref.id,
+        createdAt: serverTimestamp(),
+      });
+    } else if (topic.kind === 'existing') {
+      batch.update(doc(db, COLLECTIONS.communityTopics, topic.topic.id), {
+        postCount: increment(1),
+        lastPostAt: serverTimestamp(),
+        lastPostId: ref.id,
+      });
+    }
+    // `replyCount` and `reactionCount` start at zero and are never written
+    // again from a client: a Cloud Function trigger owns them, and the rules
+    // reject a create that arrives pre-counted.
+    batch.set(ref, {
       ...input,
+      category,
       eventId: EVENT_ID,
       status: 'visible',
       replyCount: 0,
       reactionCount: 0,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
-    }),
+    });
+    await batch.commit();
+  };
+  return { done: runWrite('create post', write) };
+}
+
+/** Thrown when the quota is already full; `topicWriteProblem` words it. */
+export class TopicLimitError extends Error {
+  constructor() {
+    super('topic-limit');
+  }
+}
+
+/** A sentence for a refused topic or post write. */
+export function topicWriteProblem(result: WriteResult): string {
+  if (result.error instanceof TopicLimitError) {
+    return `You can start ${TOPICS_PER_DAY} topics a day. Pick an existing topic or try again tomorrow.`;
+  }
+  return 'Could not post. Check your connection.';
+}
+
+/** The quota as the server last said, or the cache when offline, or none. */
+async function readQuota(ref: ReturnType<typeof doc>) {
+  try {
+    return (await getDoc(ref)).data() ?? null;
+  } catch {
+    try {
+      return (await getDocFromCache(ref)).data() ?? null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function millisOf(t: { toMillis?: () => number } | undefined): number {
+  return t?.toMillis?.() ?? 0;
+}
+
+function topicRecord(id: string, d: Partial<CommunityTopicDoc>, sample = false): TopicRecord {
+  return {
+    id,
+    title: typeof d.title === 'string' ? d.title : id,
+    ...(typeof d.description === 'string' && d.description ? { description: d.description } : {}),
+    ...(typeof d.createdBy === 'string' ? { createdBy: d.createdBy } : {}),
+    status: d.status === 'hidden' || d.status === 'removed' ? d.status : 'visible',
+    pinned: d.pinned === true,
+    createdAt: millisOf(d.createdAt),
+    lastPostAt: millisOf(d.lastPostAt),
+    postCount: typeof d.postCount === 'number' ? d.postCount : 0,
+    ...(sample ? { sample: true } : {}),
+  };
+}
+
+/**
+ * The board's topics (T541): every visible topic in Firestore and, unless
+ * Community is on `real`, the sample board's topics and any I made on this
+ * phone in sample mode. One per name (`mergeTopics`).
+ *
+ * `ready` is false until the read has answered, so a screen that resolves
+ * post topics does not draw them as topicless during the gap.
+ */
+export function useCommunityTopics() {
+  const modes = useSourceModes();
+  const local = useSampleLocal();
+  const visible = useCollection<TopicRecord>(
+    () =>
+      query(
+        collection(getDb(), COLLECTIONS.communityTopics),
+        where('eventId', '==', EVENT_ID),
+        where('status', '==', 'visible'),
+      ),
+    [],
+    (id, d) => topicRecord(id, (d ?? {}) as Partial<CommunityTopicDoc>),
   );
+  const mode = modes.community;
+  const topics = useMemo(() => {
+    const sample =
+      mode === 'real'
+        ? []
+        : [
+            ...sampleTopicRecords(local.state, local.uid),
+            ...FIXTURE_COMMUNITY_TOPICS.map((t) => topicRecord(t.id, t, true)),
+          ];
+    return mergeTopics(visible.data ?? [], sample);
+  }, [visible.data, mode, local.state, local.uid]);
+  const byId = useMemo(() => new Map(topics.map((t) => [t.id, t])), [topics]);
+  return {
+    topics,
+    byId,
+    ready: visible.status !== 'loading' || mode === 'sample',
+    error: mode === 'sample' ? null : visible.error,
+    retry: visible.retry,
+    /** Sample mode keeps new topics on this phone. */
+    sampleMode: mode === 'sample',
+  };
+}
+
+/**
+ * Starts a topic with no post yet (the New topic button, T541). In sample
+ * mode it stays on this phone; otherwise it is written with the caller's
+ * quota in one batch. Resolves to the new id, or a sentence saying why not.
+ * The caller has already checked the name against the topics it lists.
+ */
+export async function createTopic(input: {
+  uid: string;
+  title: string;
+  description?: string;
+  sampleMode: boolean;
+}): Promise<{ id: string; problem: null } | { id: null; problem: string }> {
+  const title = normaliseTopicTitle(input.title);
+  const description = input.description?.trim() || undefined;
+  const problem = topicTitleProblem(title);
+  if (problem) return { id: null, problem };
+  if (input.sampleMode) {
+    let out: { id: string | null; problem: string | null } = { id: null, problem: null };
+    await updateSampleLocal(input.uid, (st) => {
+      const r = addSampleTopic(st, title, description, Date.now());
+      out = r;
+      return r.state;
+    });
+    return out.id ? { id: out.id, problem: null } : { id: null, problem: out.problem ?? 'Could not create the topic.' };
+  }
+  const db = getDb();
+  const id = topicKey(title);
+  const result = await runWrite('create topic', async () => {
+    const quotaRef = doc(db, COLLECTIONS.communityTopicQuota, input.uid);
+    const next = nextTopicQuota(await readQuota(quotaRef), utcDayIndex(Date.now()), id);
+    if (!next) throw new TopicLimitError();
+    const batch = writeBatch(db);
+    batch.set(quotaRef, next);
+    batch.set(doc(db, COLLECTIONS.communityTopics, id), {
+      eventId: EVENT_ID,
+      title,
+      ...(description ? { description } : {}),
+      createdBy: input.uid,
+      status: 'visible',
+      postCount: 0,
+      createdAt: serverTimestamp(),
+    });
+    await batch.commit();
+  });
+  if (result.ok) return { id, problem: null };
+  if (result.error instanceof TopicLimitError) {
+    return { id: null, problem: `You can start ${TOPICS_PER_DAY} topics a day. Try again tomorrow.` };
+  }
+  return { id: null, problem: 'Could not create the topic. It may already exist, or check your connection.' };
+}
+
+/** Deletes my own empty topic. The rules refuse it once anyone has posted. */
+export async function removeOwnTopic(uid: string, topic: TopicRecord): Promise<WriteResult> {
+  if (topic.local) {
+    await updateSampleLocal(uid, (st) => removeSampleTopic(st, topic.id));
+    return { ok: true, error: null };
+  }
+  if (topic.sample || isFixtureId(topic.id)) return SAMPLE_REFUSED;
+  return runWrite('remove topic', () => deleteDoc(doc(getDb(), COLLECTIONS.communityTopics, topic.id)));
 }
 
 /**

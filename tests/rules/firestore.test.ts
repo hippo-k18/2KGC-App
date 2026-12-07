@@ -3171,7 +3171,7 @@ describe('the app access window', () => {
     await assertSucceeds(getDocs(query(collection(asA(), 'sessions'), where('status', '==', 'published'))));
     await assertSucceeds(
       setDoc(doc(asA(), 'communityPosts/pOpen'), {
-        authorId: A, title: 'T', body: 'B', status: 'visible', replyCount: 0, reactionCount: 0,
+        authorId: A, category: 'questions', title: 'T', body: 'B', status: 'visible', replyCount: 0, reactionCount: 0,
       }),
     );
   });

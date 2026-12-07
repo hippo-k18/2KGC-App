@@ -3,8 +3,10 @@ import { Timestamp } from 'firebase/firestore';
 import {
   COMMUNITY_REACTIONS,
   EVENT_ID,
-  type CommunityCategory,
+  topicKey,
+  topicsFromPosts,
   type CommunityPostDoc,
+  type CommunityTopicDoc,
   type CommunityReplyDoc,
   type DirectoryDoc,
   type WithId,
@@ -48,7 +50,12 @@ interface ReplySpec {
 interface PostSpec {
   id: string;
   author: string;
-  category: CommunityCategory;
+  /**
+   * The topic as its author typed it, or none (T541). The sample's topics are
+   * whatever these add up to (`topicsFromPosts`); "graphrag" and "GraphRAG"
+   * are one topic, as they are on the real board.
+   */
+  topic?: string;
   title: string;
   body: string;
   hoursAgo: number;
@@ -60,7 +67,7 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-01',
     author: 'demo-u-05',
-    category: 'ice-breakers',
+    topic: 'Introductions',
     title: 'First time at KGC. Say hello!',
     body:
       'Product manager at Meridian Loop, mostly working on search over product data. ' +
@@ -100,7 +107,7 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-02',
     author: 'demo-u-07',
-    category: 'meetup',
+    topic: 'Meetups',
     title: 'SHACL lunch on Tuesday',
     body:
       'Grabbing lunch in the park at 12:15 on Tuesday if anyone wants to compare validation war stories. ' +
@@ -130,7 +137,7 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-03',
     author: 'demo-u-14',
-    category: 'questions',
+    topic: 'GraphRAG',
     title: 'Do I need a laptop for the GraphRAG workshop?',
     body: 'Travelling light this year. Can I follow along on a tablet, or should I bring a real machine?',
     hoursAgo: 16,
@@ -150,7 +157,7 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-04',
     author: 'demo-u-11',
-    category: 'ride-share',
+    topic: 'Travel and rides',
     title: 'Sharing a cab from the airport on Monday evening?',
     body: 'Landing around 6 PM on Monday. Happy to split a ride into Midtown with anyone arriving around the same time.',
     hoursAgo: 11,
@@ -163,7 +170,7 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-05',
     author: 'demo-sp-07',
-    category: 'jobs',
+    topic: 'Jobs',
     title: 'Hiring: two knowledge engineers in New York',
     body:
       'Vellumcraft AI is hiring two knowledge engineers to model contracts as graphs. ' +
@@ -184,7 +191,7 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-06',
     author: 'demo-u-18',
-    category: 'meetup',
+    topic: 'meetups',
     title: 'Morning run around the park, Wednesday 7 AM',
     body: 'An easy 5 km before the keynotes. All paces welcome, we wait for everyone.',
     hoursAgo: 6,
@@ -197,7 +204,6 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-07',
     author: 'demo-u-03',
-    category: 'questions',
     title: 'Will the talks be recorded?',
     body: 'Two sessions I want are at the same time on Thursday. Will there be recordings afterwards?',
     hoursAgo: 4,
@@ -214,12 +220,129 @@ const POSTS: PostSpec[] = [
   {
     id: 'demo-post-08',
     author: 'demo-u-21',
-    category: 'lost-and-found',
     title: 'Found: grey umbrella in the Library Room',
     body: 'Left after the morning session. I handed it to the registration desk.',
     hoursAgo: 2,
     reactions: [],
     replies: [],
+  },
+  {
+    id: 'demo-post-09',
+    author: 'demo-u-09',
+    topic: 'Graphs in production',
+    title: 'How big is your graph, and what runs it?',
+    body:
+      'We are at about 900 million edges at Graphwell Systems and the nightly load is the part that hurts. ' +
+      'Curious what others run in production and where it started to creak.',
+    hoursAgo: 26,
+    reactions: [['demo-u-12', '👀'], ['demo-u-16', '💯'], ['demo-u-20', '👍']],
+    replies: [
+      {
+        author: 'demo-u-12',
+        body: 'Around 2 billion at Lattice & Lark. Incremental loads saved us; full reloads stopped scaling at about half that.',
+        hoursAgo: 25,
+        reactions: [['demo-u-09', '🙏']],
+      },
+      {
+        author: 'demo-u-20',
+        body: 'Smaller here, but we moved entity resolution out of the load path and that halved it.',
+        hoursAgo: 18,
+      },
+    ],
+  },
+  {
+    id: 'demo-post-10',
+    author: 'demo-u-19',
+    topic: 'graphrag',
+    title: 'Evaluating GraphRAG answers without a gold set',
+    body:
+      'We have no labelled questions for our product graph yet. What are people using to judge whether ' +
+      'graph retrieval beats plain vector search?',
+    hoursAgo: 13,
+    reactions: [['demo-u-08', '🤔'], ['demo-u-04', '👀'], ['demo-sp-13', '💡']],
+    replies: [
+      {
+        author: 'demo-u-08',
+        body: 'We sampled real user questions and had two people grade answers blind. Slow, but it settled the argument.',
+        hoursAgo: 12,
+        reactions: [['demo-u-19', '👍']],
+      },
+    ],
+  },
+  {
+    id: 'demo-post-11',
+    author: 'demo-u-07',
+    topic: 'Ontologies',
+    title: 'SHACL or OWL for validating partner data?',
+    body:
+      'Partners send us RDF every week and about a third of it is wrong in small ways. ' +
+      'Has anyone moved validation from OWL reasoning to SHACL shapes and regretted it?',
+    hoursAgo: 20,
+    reactions: [['demo-u-02', '👍'], ['demo-u-15', '🤔'], ['demo-sp-20', '💯']],
+    replies: [
+      {
+        author: 'demo-sp-20',
+        body: 'No regrets. SHACL tells you which record failed and why, which is what the partner needs to hear.',
+        hoursAgo: 19,
+        reactions: [['demo-u-07', '🙌']],
+      },
+      { author: 'demo-u-15', body: 'Same at Northbank. We kept OWL for inference and SHACL for the gate.', hoursAgo: 17 },
+    ],
+  },
+  {
+    id: 'demo-post-12',
+    author: 'demo-u-26',
+    topic: 'Graphs in production',
+    title: 'Favourite tool for exploring a graph visually?',
+    body: 'Looking for something analysts can use without writing queries. What do you hand to people who do not code?',
+    hoursAgo: 8,
+    reactions: [['demo-u-06', '👀'], ['demo-u-11', '👍']],
+    replies: [
+      {
+        author: 'demo-u-16',
+        body: 'Whatever you pick, give them saved starting views. A blank canvas scares people off.',
+        hoursAgo: 7,
+      },
+    ],
+  },
+  {
+    id: 'demo-post-13',
+    author: 'demo-u-22',
+    title: 'Which booth demos are worth the queue?',
+    body: 'Only have the lunch break on Wednesday for the Expo Hall. Which demos should I not miss?',
+    hoursAgo: 5,
+    reactions: [['demo-u-03', '👍']],
+    replies: [
+      {
+        author: 'demo-u-01',
+        body: 'The query debugger at booth 10 was the best ten minutes of my morning.',
+        hoursAgo: 4,
+      },
+    ],
+  },
+  {
+    id: 'demo-post-14',
+    author: 'demo-u-10',
+    topic: 'Travel and rides',
+    title: 'Anyone want to share a room for Thursday night?',
+    body: 'Booked a twin near the venue and my colleague dropped out. Happy to split it.',
+    hoursAgo: 3,
+    reactions: [['demo-u-20', '👀']],
+    replies: [],
+  },
+  {
+    id: 'demo-post-15',
+    author: 'demo-u-02',
+    topic: 'Ontologies',
+    title: 'Mapping lab codes to a graph',
+    body:
+      'We are linking lab results to a clinical ontology at Halcyon Bio and the many-to-many mappings are hard. ' +
+      'Anyone doing the same? Happy to compare notes over coffee.',
+    hoursAgo: 15,
+    reactions: [['demo-u-13', '🙌'], ['demo-u-24', '👍']],
+    replies: [
+      { author: 'demo-u-13', body: 'Yes, at Copperleaf. Find me at the healthcare track.', hoursAgo: 14 },
+    ],
   },
 ];
 
@@ -229,12 +352,39 @@ function reactionDocs(list: [string, Emoji][] | undefined) {
   return (list ?? []).map(([uid, emoji]) => ({ id: `${uid}__${KEY_BY_EMOJI.get(emoji)}`, uid, emoji }));
 }
 
-/** The sample topics, newest first, like the real board's query. */
+/** A sample topic's id: the sample prefix, then the topic's key. */
+const sampleTopicId = (title: string) => `demo-topic-${topicKey(title)}`;
+
+/**
+ * The sample board's topics (T541), as `communityTopics` documents: one per
+ * topic the sample posts were typed under, started by whoever posted there
+ * first. Nobody curated this list; the posts made it.
+ */
+export const FIXTURE_COMMUNITY_TOPICS: WithId<CommunityTopicDoc>[] = topicsFromPosts(
+  POSTS.map((p) => ({ id: p.id, topic: p.topic, authorId: p.author, atMs: STARTED - p.hoursAgo * HOUR })),
+).map((t) => ({
+  id: `demo-topic-${t.id}`,
+  eventId: EVENT_ID,
+  title: t.title,
+  createdBy: t.createdBy,
+  status: 'visible' as const,
+  postCount: t.postCount,
+  lastPostAt: Timestamp.fromMillis(t.lastPostAtMs),
+  lastPostId: t.lastPostId,
+  createdAt: Timestamp.fromMillis(t.createdAtMs),
+}));
+
+/** The topic text each sample post was typed under, for the Demo Conference seed. */
+export const FIXTURE_COMMUNITY_POST_TOPICS: Record<string, string | undefined> = Object.fromEntries(
+  POSTS.map((p) => [p.id, p.topic]),
+);
+
+/** The sample posts, newest first, like the real board's query. */
 export const FIXTURE_COMMUNITY_POSTS: WithId<CommunityPostDoc>[] = POSTS.map((p) => ({
   id: p.id,
   eventId: EVENT_ID,
   authorId: p.author,
-  category: p.category,
+  category: p.topic ? sampleTopicId(p.topic) : '',
   title: p.title,
   body: p.body,
   status: 'visible' as const,

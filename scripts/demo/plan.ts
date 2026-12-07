@@ -11,6 +11,8 @@ import {
   reactionDocId,
   threadIdFor,
   threadPreview,
+  topicKey,
+  topicsFromPosts,
   type AppContentMode,
   type AppContentSection,
 } from '@kgc/shared';
@@ -19,6 +21,7 @@ import { FIXTURE_DAYS, FIXTURE_ROOMS, FIXTURE_SESSIONS, FIXTURE_SPEAKERS, FIXTUR
 import { FIXTURE_ATTENDEES } from '../../app/src/data/demo/attendees.js';
 import {
   FIXTURE_COMMUNITY_POSTS,
+  FIXTURE_COMMUNITY_POST_TOPICS,
   FIXTURE_COMMUNITY_REACTIONS,
   FIXTURE_COMMUNITY_REPLIES,
 } from '../../app/src/data/demo/community.js';
@@ -343,6 +346,32 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
     return replies.length;
   };
 
+  // Topics (T541): no curated list. The sample posts and the team's posts
+  // each carry the topic their author typed, and the topics are what those
+  // add up to, started by whoever posted there first.
+  const typed = (topic: string | undefined) => (topic ? topicKey(topic) : '');
+  const topics = topicsFromPosts([
+    ...FIXTURE_COMMUNITY_POSTS.map((p) => ({
+      id: rekey(p.id),
+      topic: FIXTURE_COMMUNITY_POST_TOPICS[p.id],
+      authorId: rekey(p.authorId),
+      atMs: (toNative(p.createdAt) as Date).getTime(),
+    })),
+    ...TEAM_POSTS.map((p) => ({ id: p.id, topic: p.topic, authorId: authorUid(p.author), atMs: at(p.hoursAgo).getTime() })),
+  ]);
+  for (const t of topics) {
+    put(`${COLLECTIONS.communityTopics}/${t.id}`, {
+      eventId: EVENT_ID,
+      title: t.title,
+      createdBy: t.createdBy,
+      status: 'visible',
+      postCount: t.postCount,
+      lastPostAt: new Date(t.lastPostAtMs),
+      lastPostId: t.lastPostId,
+      createdAt: new Date(t.createdAtMs),
+    });
+  }
+
   for (const p of FIXTURE_COMMUNITY_POSTS) {
     const id = rekey(p.id);
     const path = `${COLLECTIONS.communityPosts}/${id}`;
@@ -370,7 +399,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
     put(path, {
       eventId: EVENT_ID,
       authorId: rekey(p.authorId),
-      category: p.category,
+      category: typed(FIXTURE_COMMUNITY_POST_TOPICS[p.id]),
       title: p.title,
       body: p.body,
       status: 'visible',
@@ -390,7 +419,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
     put(path, {
       eventId: EVENT_ID,
       authorId: authorUid(p.author),
-      category: p.category,
+      category: typed(p.topic),
       title: p.title,
       body: p.body,
       status: 'visible',

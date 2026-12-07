@@ -1987,6 +1987,169 @@ service cloud.firestore {
         && (resource == null || resource.data.uid == request.auth.uid);
     }
 
+    /**
+     * Community topics (T541). The model is in `packages/shared/src/community-topics.ts`.
+     *
+     * Topics come from people: there is no built-in list. A topic's id is
+     * `topicKey(title)`, so one name is one topic and a second person typing
+     * the same name is refused the create and given the first.
+     *
+     * ── Reads ───────────────────────────────────────────────────────────────
+     *
+     * The same two-verb split as posts: a query must ask for
+     * `status == 'visible'`; a `get` of a hidden topic reaches only its
+     * creator and organizers.
+     *
+     * ── Who writes what ─────────────────────────────────────────────────────
+     *
+     * The dashboard renames, pins, hides and deletes with the Admin SDK. No
+     * client does. A registered attendee may:
+     *
+     *   • create a topic: `createdBy` is the caller, the id is the title's
+     *     key, the title is 3 to 60 characters, trimmed, with at least two
+     *     letters or numbers, clear of the word filter and of words that read
+     *     as the organizers'. It arrives empty, or holding the one post that
+     *     created it in the same batch. Either way the caller's
+     *     `communityTopicQuota` moves in the same batch: that is the daily
+     *     limit (`quotaMovedFor`).
+     *   • move the counter when they post in it (`postCount`, `lastPostAt`,
+     *     `lastPostId`), in the same batch as the post, which must be new,
+     *     theirs, and filed here. `postTopicOk` on the post requires the move,
+     *     so the count is every post ever filed there.
+     *   • as its creator, delete it while `postCount` is 0. The quota keeps
+     *     the slot used, so delete-and-recreate does not get round the limit.
+     */
+    function topicKey(t) {
+      return t.lower().replace('[^a-z0-9]+', '-').replace('^-+|-+$', '');
+    }
+
+    function topicTitleOk(t) {
+      return t is string
+        && t.size() >= 3
+        && t.size() <= 60
+        && t == t.trim()
+        && topicKey(t).size() >= 2
+        && !t.lower().matches('.*(organi[sz]er|official|announcement|kgc team|admin|moderator|staff).*')
+        && !t.lower().matches(blockedWordsPattern());
+    }
+
+    /** Today's UTC day number, as `utcDayIndex` in community-topics.ts computes it. */
+    function utcDay() {
+      return request.time.toMillis() / 86400000;
+    }
+
+    function postPath(id) {
+      return /databases/$(database)/documents/communityPosts/$(id);
+    }
+
+    /** `id` is a post this request creates, by the caller, filed under `topicId`. */
+    function isNewPostIn(id, topicId) {
+      return id is string
+        && id.matches('[A-Za-z0-9_-]{1,160}')
+        && !exists(postPath(id))
+        && getAfter(postPath(id)).data.category == topicId
+        && getAfter(postPath(id)).data.authorId == request.auth.uid;
+    }
+
+    /** The caller's quota names this topic after the request. Its own rule bounds the count. */
+    function quotaMovedFor(topicId) {
+      let q = getAfter(/databases/$(database)/documents/communityTopicQuota/$(request.auth.uid));
+      return q.data.lastTopicId == topicId && q.data.day == utcDay();
+    }
+
+    /**
+     * May this new post be filed under its `category`? Empty is no topic. A
+     * category with no topic document is a post with no topic too (older
+     * builds post under the six legacy ids). An existing topic must be
+     * visible and moved by this same batch, except for a legacy id, because
+     * the builds that post under those know nothing of topics.
+     */
+    function postTopicOk(postId) {
+      return request.resource.data.category == ''
+        || filedTopicOk(postId, request.resource.data.category);
+    }
+
+    function filedTopicOk(postId, cat) {
+      let path = /databases/$(database)/documents/communityTopics/$(cat);
+      return !exists(path)
+        || (get(path).data.get('status', 'visible') == 'visible'
+            && (cat in ['meetup', 'ride-share', 'jobs', 'questions', 'lost-and-found', 'ice-breakers']
+                || getAfter(path).data.get('lastPostId', '') == postId));
+    }
+
+    match /communityTopics/{topicId} {
+      allow get: if isRegistered()
+        && (resource == null
+            || isOrganizer()
+            || resource.data.get('status', 'visible') == 'visible'
+            || resource.data.get('createdBy', '') == request.auth.uid);
+
+      allow list: if isRegistered()
+        && (isOrganizer() || resource.data.status == 'visible');
+
+      allow create: if isRegistered() && appTakesWrites()
+        && request.resource.data.keys().hasAll(['eventId', 'title', 'createdBy', 'status',
+                                                'postCount', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['eventId', 'title', 'description', 'createdBy',
+                                                 'status', 'postCount', 'createdAt',
+                                                 'lastPostAt', 'lastPostId'])
+        && request.resource.data.eventId is string
+        && request.resource.data.eventId.size() <= 64
+        && request.resource.data.createdBy == request.auth.uid
+        && request.resource.data.status == 'visible'
+        && request.resource.data.createdAt == request.time
+        && topicTitleOk(request.resource.data.title)
+        && topicId == topicKey(request.resource.data.title)
+        && (!('description' in request.resource.data)
+            || cleanText(request.resource.data.description, 140))
+        && quotaMovedFor(topicId)
+        && ((request.resource.data.postCount == 0
+             && !('lastPostAt' in request.resource.data)
+             && !('lastPostId' in request.resource.data))
+            || (request.resource.data.postCount == 1
+                && request.resource.data.lastPostAt == request.time
+                && isNewPostIn(request.resource.data.lastPostId, topicId)));
+
+      // A post filed here, in this batch.
+      allow update: if isRegistered() && appTakesWrites()
+        && resource.data.get('status', 'visible') == 'visible'
+        && changed().hasOnly(['postCount', 'lastPostAt', 'lastPostId'])
+        && request.resource.data.postCount == resource.data.get('postCount', 0) + 1
+        && request.resource.data.lastPostAt == request.time
+        && isNewPostIn(request.resource.data.lastPostId, topicId);
+
+      // The creator deletes their own empty topic.
+      allow delete: if isRegistered() && appTakesWrites()
+        && resource.data.get('createdBy', '') == request.auth.uid
+        && resource.data.get('postCount', 0) == 0;
+    }
+
+    /**
+     * `communityTopicQuota/{uid}`: the daily topic limit (T541). Written only
+     * by its owner, only beside the topic it names (a topic that did not exist
+     * before this request and does after, created by them), and only one up:
+     * 1 on a new day, else the stored count plus one, never past 5.
+     */
+    match /communityTopicQuota/{uid} {
+      allow get: if isRegistered() && request.auth.uid == uid;
+
+      allow create, update: if isRegistered() && appTakesWrites()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['day', 'count', 'lastTopicId'])
+        && request.resource.data.day == utcDay()
+        && request.resource.data.count is int
+        && request.resource.data.count <= 5
+        && request.resource.data.count ==
+             ((resource == null || resource.data.get('day', -1) != utcDay())
+                ? 1 : resource.data.get('count', 0) + 1)
+        && request.resource.data.lastTopicId is string
+        && request.resource.data.lastTopicId.matches('[a-z0-9-]{2,80}')
+        && !exists(/databases/$(database)/documents/communityTopics/$(request.resource.data.lastTopicId))
+        && getAfter(/databases/$(database)/documents/communityTopics/$(request.resource.data.lastTopicId)).data.createdBy == uid;
+
+      allow delete: if false;
+    }
+
     match /communityPosts/{postId} {
       /**
        * A hidden post is not readable, on a `get` OR on a query (T459).
@@ -2016,6 +2179,10 @@ service cloud.firestore {
       // The key allowlist is what `createPost` in `app/src/lib/data/community.ts`
       // writes, the only client writer: anything else on the document is text
       // the word filter never looked at.
+      //
+      // `category` is a topic id (T541), or empty for a post with no topic,
+      // and must be one a path can be built from. `postTopicOk` is the other half of the topic counter: see
+      // `communityTopics` below.
       allow create: if isRegistered() && appTakesWrites()
         && request.resource.data.keys().hasOnly(['eventId', 'authorId', 'category', 'title', 'body',
                                                  'status', 'replyCount', 'reactionCount',
@@ -2023,8 +2190,11 @@ service cloud.firestore {
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.replyCount == 0
         && request.resource.data.reactionCount == 0
+        && request.resource.data.category is string
+        && request.resource.data.category.matches('[A-Za-z0-9_-]{0,160}')
         && cleanText(request.resource.data.title, 300)
-        && cleanText(request.resource.data.body, 10000);
+        && cleanText(request.resource.data.body, 10000)
+        && postTopicOk(postId);
 
       // Authors may edit their own text — which Whova does not allow, and which
       // is one of the most common complaints about it. Counters are absent from

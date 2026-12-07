@@ -13,6 +13,10 @@ export const COLLECTIONS = {
   rooms: "rooms",
   threads: "threads",
   communityPosts: "communityPosts",
+  /** The boards posts are filed under (T541). See `community-topics.ts`. */
+  communityTopics: "communityTopics",
+  /** One per person: topics created today (T541). */
+  communityTopicQuota: "communityTopicQuota",
   /** User reports of posts, replies, messages, profiles and jobs. Create-only for clients. */
   reports: "reports",
   announcements: "announcements",

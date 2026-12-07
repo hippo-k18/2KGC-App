@@ -114,6 +114,9 @@ export interface AuditEntry {
      * leaving an organizer to go into the console with the Admin SDK.
      */
     | 'moderation.delete'
+    | 'moderation.renameTopic'
+    | 'moderation.pinTopic'
+    | 'moderation.deleteTopic'
     | 'session.qaSettings'
     /** Organizer settings bags — branding, the event website, access rules. */
     | 'settings.update'

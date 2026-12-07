@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import { APP_CONTENT_SECTIONS, COLLECTIONS, DEMO_LOGO_PATH, DEMO_PEOPLE_PHOTO_PATH, isReactionEmoji } from '@kgc/shared';
+import { APP_CONTENT_SECTIONS, COLLECTIONS, DEMO_LOGO_PATH, DEMO_PEOPLE_PHOTO_PATH, isReactionEmoji, topicKey } from '@kgc/shared';
 import { describe, expect, it } from 'vitest';
 
 import { registrationId } from '../src/lib/ids';
@@ -94,6 +94,32 @@ describe('the demo seed plan', () => {
       expect(isReactionEmoji(w.data.emoji as string)).toBe(true);
       expect(w.path.endsWith(`/${w.data.uid}__`) || w.path.split('/').pop()!.startsWith(`${w.data.uid}__`)).toBe(true);
     }
+  });
+
+  it('seeds the topics the posts carry, and no curated list (T541)', () => {
+    const topics = docs(COLLECTIONS.communityTopics);
+    expect(topics.length).toBeGreaterThanOrEqual(6);
+    expect(topics.length).toBeLessThanOrEqual(8);
+    const posts = docs(COLLECTIONS.communityPosts);
+    const ids = new Set(topics.map((t) => t.path.split('/')[1]));
+    for (const t of topics) {
+      const id = t.path.split('/')[1];
+      // One topic per name: the id is the title's key.
+      expect(id).toBe(topicKey(t.data.title as string));
+      const filed = posts.filter((p) => p.data.category === id);
+      expect(t.data.postCount, id).toBe(filed.length);
+      expect(filed.some((p) => p.path.endsWith(`/${t.data.lastPostId}`)), id).toBe(true);
+      // Started by somebody who posted there: a team member or a sample person.
+      expect(filed.map((p) => p.data.authorId)).toContain(t.data.createdBy);
+      expect(t.data.status).toBe('visible');
+    }
+    // Every post is in a seeded topic, or in none.
+    for (const p of posts) expect(p.data.category === '' || ids.has(p.data.category as string), p.path).toBe(true);
+    expect(posts.some((p) => p.data.category === '')).toBe(true);
+    // Team and sample people both start topics.
+    const starters = topics.map((t) => t.data.createdBy as string);
+    expect(starters.some((u) => u.startsWith('dx-'))).toBe(true);
+    expect(starters.some((u) => !u.startsWith('dx-'))).toBe(true);
   });
 
   it('seeds Q&A with upvotes and polls whose tallies match their votes', () => {

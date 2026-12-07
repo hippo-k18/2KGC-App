@@ -6,6 +6,7 @@ import {
   SUBCOLLECTIONS,
   type CommunityPostDoc,
   type CommunityReplyDoc,
+  type CommunityTopicDoc,
   type SessionDoc,
   type SessionQuestionDoc,
   type UserDoc,
@@ -160,6 +161,66 @@ export async function listBoardForModeration(): Promise<ModeratedPost[]> {
   );
 
   return posts.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+// ---------------------------------------------------------------------------
+// Topics (T541)
+// ---------------------------------------------------------------------------
+
+export interface ModeratedTopic {
+  id: string;
+  title: string;
+  description: string;
+  status: CommunityTopicDoc['status'];
+  pinned: boolean;
+  createdBy: string | null;
+  creatorName: string;
+  /** Posts on the board filed here, counted, any status. */
+  posts: number;
+  createdAt: string;
+  /** ISO of the newest post filed here, or the creation. */
+  activeAt: string;
+}
+
+/**
+ * Every topic, any status, for the moderation page. Topics come from people
+ * (T541), so this is the only place an organizer sees all of them, hidden ones
+ * included. Pinned first, then by recent activity, as the app lists them.
+ */
+export async function listTopicsForModeration(
+  board?: readonly ModeratedPost[],
+): Promise<ModeratedTopic[]> {
+  const [topicSnap, names, posts] = await Promise.all([
+    db().collection(COLLECTIONS.communityTopics).where('eventId', '==', EVENT_ID).get(),
+    authorNames(),
+    board ? Promise.resolve(board) : listBoardForModeration(),
+  ]);
+  const count = new Map<string, number>();
+  const newest = new Map<string, string>();
+  for (const p of posts) {
+    if (!p.category) continue;
+    count.set(p.category, (count.get(p.category) ?? 0) + 1);
+    if ((newest.get(p.category) ?? '') < p.createdAt) newest.set(p.category, p.createdAt);
+  }
+  return topicSnap.docs
+    .map((d) => {
+      const t = d.data() as CommunityTopicDoc;
+      const createdAt = iso(t.createdAt);
+      const last = [createdAt, iso(t.lastPostAt), newest.get(d.id) ?? ''].sort().pop()!;
+      return {
+        id: d.id,
+        title: t.title || d.id,
+        description: t.description ?? '',
+        status: t.status ?? 'visible',
+        pinned: t.pinned === true,
+        createdBy: t.createdBy ?? null,
+        creatorName: t.createdBy ? nameOrId(names, t.createdBy) : 'Organizers',
+        posts: count.get(d.id) ?? 0,
+        createdAt,
+        activeAt: last,
+      };
+    })
+    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.activeAt.localeCompare(a.activeAt));
 }
 
 // ---------------------------------------------------------------------------

@@ -82,6 +82,10 @@ export const CATEGORY_LABEL = COMMUNITY_CATEGORY_LABEL;
  * group somebody joined.
  */
 export const MEET_UP_CATEGORIES: readonly CommunityCategory[] = ['meetup'];
+/**
+ * ⚠️ These three read the six legacy categories only (T541). Topics are now
+ * the attendees' own; Discussion Topics lists them instead of using this.
+ */
 export const DISCUSSION_CATEGORIES: readonly CommunityCategory[] = ['questions', 'ice-breakers'];
 export const SOCIAL_CATEGORIES: readonly CommunityCategory[] = [
   'ride-share',
@@ -96,7 +100,8 @@ export interface CommunityParticipant {
 
 export interface CommunityPostRow {
   id: string;
-  category: CommunityCategory;
+  /** An old category id, a topic id (T541), or empty for no topic. */
+  category: string;
   title: string;
   body: string;
   authorName: string;
@@ -206,7 +211,7 @@ export function inCategories(
   posts: CommunityPostRow[],
   categories: readonly CommunityCategory[],
 ): CommunityPostRow[] {
-  return posts.filter((p) => categories.includes(p.category));
+  return posts.filter((p) => (categories as readonly string[]).includes(p.category));
 }
 
 // ---------------------------------------------------------------------------
