@@ -11,7 +11,7 @@
       "supportsTablet": false,
       "bundleIdentifier": "tech.knowledgegraph.kgc.preview",
       "appleTeamId": "2CCJX7WC3H",
-      "buildNumber": "9",
+      "buildNumber": "10",
       "icon": {
         "light": "./assets/images/icon.png",
         "dark": "./assets/images/icon-dark.png",
@@ -22,7 +22,12 @@
       },
       "infoPlist": {
         "CFBundleDisplayName": "KGC Preview",
-        "NSSupportsLiveActivities": true
+        "NSSupportsLiveActivities": true,
+        "NSContactsUsageDescription": "Zoom meetings in KGC can use your contacts to invite people. KGC does not read or upload your contacts.",
+        "NSCalendarsUsageDescription": "Zoom meetings in KGC can add a session to your calendar if you choose to.",
+        "NSCalendarsFullAccessUsageDescription": "Zoom meetings in KGC can add a session to your calendar if you choose to.",
+        "NSCalendarsWriteOnlyAccessUsageDescription": "Zoom meetings in KGC can add a session to your calendar if you choose to.",
+        "NSPhotoLibraryAddUsageDescription": "Zoom meetings in KGC can save a photo or video to your library if you choose to."
       },
       "privacyManifests": {
         "NSPrivacyTracking": false,
@@ -99,7 +104,7 @@
     },
     "android": {
       "package": "tech.knowledgegraph.kgc.preview",
-      "versionCode": 9,
+      "versionCode": 10,
       "permissions": [],
       "blockedPermissions": [
         "android.permission.SYSTEM_ALERT_WINDOW",
