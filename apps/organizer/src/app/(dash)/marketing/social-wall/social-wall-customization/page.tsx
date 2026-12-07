@@ -93,7 +93,7 @@ export default async function SocialWallCustomizationPage() {
             { key: 'p', label: 'On a screen', className: 'cell-md' },
           ]}
           rows={byCategory.map((c) => [
-            CATEGORY_LABEL[c.category],
+            CATEGORY_LABEL[c.category as keyof typeof CATEGORY_LABEL] ?? (c.category || 'No topic'),
             c.count,
             c.projectable ? (
               <Tag key="p" color="green" fill="outline" small>

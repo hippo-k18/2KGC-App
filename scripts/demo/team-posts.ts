@@ -1,5 +1,3 @@
-import type { CommunityCategory } from '@kgc/shared';
-
 /**
  * Community posts, replies and reactions by the KGC team in the Demo
  * Conference (T522). EDIT HERE.
@@ -27,7 +25,12 @@ export interface TeamPostSpec {
   /** Document id. Must start with `dx-`. */
   id: string;
   author: string;
-  category: CommunityCategory;
+  /**
+   * The topic as the author typed it, or none (T541). The Demo Conference's
+   * topics are whatever these and the sample posts add up to; nobody curates
+   * a list.
+   */
+  topic?: string;
   title: string;
   body: string;
   hoursAgo: number;
@@ -40,7 +43,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-hartigan-1',
     author: 'hartigan',
-    category: 'ice-breakers',
+    topic: 'Introductions',
     title: 'Welcome to the Demo Conference',
     body:
       'This is a practice run of the KGC app. Everything works the way it will at the real event: ' +
@@ -61,7 +64,6 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-hartigan-2',
     author: 'hartigan',
-    category: 'questions',
     title: 'What should we add to the app before KGC 2027?',
     body:
       'If something feels missing or clumsy, reply here or send feedback from any screen. ' +
@@ -78,7 +80,6 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-francois-1',
     author: 'francois',
-    category: 'questions',
     title: 'Call for questions: this morning\'s keynote',
     body:
       'Ayesha Qureshi opens today with when structure helps a model, and when it does not. ' +
@@ -92,7 +93,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-francois-2',
     author: 'francois',
-    category: 'ice-breakers',
+    topic: 'Talks and sessions',
     title: 'Three sessions I am looking forward to',
     body:
       'Contracts as graphs this morning, provenance you can query after lunch, and the governance panel at 3 PM. ' +
@@ -109,7 +110,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-hippolyte-1',
     author: 'hippolyte',
-    category: 'meetup',
+    topic: 'Meetups',
     title: 'Graph community meetup tonight',
     body:
       'Join us in the Expo Hall from 6 PM. Bring a question you are stuck on. ' +
@@ -124,7 +125,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-hippolyte-2',
     author: 'hippolyte',
-    category: 'questions',
+    topic: 'Talks and sessions',
     title: 'How do you plan your day?',
     body:
       'Do you build your agenda the night before or decide on the day? ' +
@@ -140,7 +141,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-thomas-1',
     author: 'thomas',
-    category: 'meetup',
+    topic: 'meetups',
     title: 'Breakfast table for first timers',
     body:
       'Breakfast is at 8 AM in the Expo Hall. I hold a table near the coffee for anyone at their first KGC. ' +
@@ -154,7 +155,6 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-thomas-2',
     author: 'thomas',
-    category: 'questions',
     title: 'Quiet room is open all day',
     body:
       'If you need a break or a call, the quiet room next to the Library Room is open all day. ' +
@@ -167,7 +167,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-poyao-1',
     author: 'poyao',
-    category: 'meetup',
+    topic: 'Meetups',
     title: 'Sponsor booth tour at 12:30',
     body:
       'I am walking a small group around the Expo Hall after lunch: Quillmesh, Lattice & Lark, ' +
@@ -183,7 +183,6 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-poyao-2',
     author: 'poyao',
-    category: 'questions',
     title: 'What should sponsors bring to their booths?',
     body:
       'Sponsors ask us what attendees want to see. Live demos, office hours, short talks? ' +
@@ -198,7 +197,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-chase-1',
     author: 'chase',
-    category: 'ice-breakers',
+    topic: 'introductions',
     title: 'Hello from TalkValue',
     body:
       'We are working with the KGC team on partnerships. If you are thinking about speaking or ' +
@@ -212,7 +211,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-chase-2',
     author: 'chase',
-    category: 'meetup',
+    topic: 'Meetups',
     title: 'Coffee at the Expo Hall, 3 PM',
     body: 'I will be at the coffee bar in the Expo Hall at 3 PM today. Happy to talk about anything graph related.',
     hoursAgo: 2,
@@ -223,7 +222,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-min-1',
     author: 'min',
-    category: 'questions',
+    topic: 'Talks and sessions',
     title: 'Talk ideas for next year?',
     body:
       'If you have a talk idea for next year, reply with a one line summary. ' +
@@ -239,7 +238,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-min-2',
     author: 'min',
-    category: 'ice-breakers',
+    topic: 'talks and sessions',
     title: 'Best talk so far?',
     body: 'Halfway through the week. Which talk changed how you think about your own graph?',
     hoursAgo: 3,

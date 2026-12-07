@@ -1,6 +1,17 @@
 import { Timestamp } from 'firebase/firestore';
 
-import { reactionDocId, type CommunityReplyDoc, type MessageDoc, type WithId } from '@kgc/shared';
+import {
+  TOPIC_DESCRIPTION_MAX,
+  normaliseTopicTitle,
+  reactionDocId,
+  topicKey,
+  topicTitleProblem,
+  type CommunityPostDoc,
+  type CommunityReplyDoc,
+  type MessageDoc,
+  type TopicRecord,
+  type WithId,
+} from '@kgc/shared';
 
 import { FIXTURE_PREFIX } from '@/data/demo/ids';
 import { reactionToggle, type RawReaction } from '@/lib/data/reaction-core';
@@ -32,6 +43,22 @@ export interface LocalMessage {
   at: number;
 }
 
+/** A topic I created while Community was on sample (T541). */
+export interface LocalTopic {
+  id: string;
+  title: string;
+  description?: string;
+  at: number;
+}
+/** A post I filed in one of my on-phone topics (T541). */
+export interface LocalPost {
+  id: string;
+  topicId: string;
+  title: string;
+  body: string;
+  at: number;
+}
+
 export interface SampleLocalState {
   /** My reactions, by target: a post id, or `postId/replyId`. */
   reactions: Record<string, LocalReaction[]>;
@@ -39,6 +66,10 @@ export interface SampleLocalState {
   replies: Record<string, LocalReply[]>;
   /** What I sent each sample person, by their uid. */
   messages: Record<string, LocalMessage[]>;
+  /** Topics I created in sample mode, oldest first. Absent in stores from before T541. */
+  topics?: LocalTopic[];
+  /** Posts in those topics, oldest first. */
+  posts?: LocalPost[];
 }
 
 export const EMPTY_SAMPLE_STATE: SampleLocalState = Object.freeze({
@@ -55,6 +86,12 @@ export const MAX_REACTIONS_PER_TARGET = 50;
 /** Every local reply id starts like this, so every sample guard still sees a `demo-` id. */
 export const LOCAL_REPLY_PREFIX = `${FIXTURE_PREFIX}local-r-`;
 export const LOCAL_MESSAGE_PREFIX = `${FIXTURE_PREFIX}local-m-`;
+export const LOCAL_TOPIC_PREFIX = `${FIXTURE_PREFIX}local-t-`;
+export const LOCAL_POST_PREFIX = `${FIXTURE_PREFIX}local-p-`;
+/** On-phone topics, so a sample board cannot grow without end. */
+export const MAX_LOCAL_TOPICS = 50;
+export const MAX_LOCAL_POSTS = 200;
+export const MAX_TITLE = 120;
 
 export function storageKeyFor(uid: string): string {
   return `kgc.sampleLocal.v1.${uid}`;
@@ -103,6 +140,16 @@ export function parseSampleState(raw: string | null | undefined): SampleLocalSta
         && (x.parentId === undefined || str(x.parentId)),
     ),
     messages: mapOf<LocalMessage>(v.messages, (x) => str(x.id) && str(x.body) && num(x.at)),
+    topics: listOf<LocalTopic>(
+      v.topics,
+      (x) => str(x.id) && String(x.id).startsWith(LOCAL_TOPIC_PREFIX) && str(x.title) && num(x.at)
+        && (x.description === undefined || typeof x.description === 'string'),
+    ),
+    posts: listOf<LocalPost>(
+      v.posts,
+      (x) => str(x.id) && String(x.id).startsWith(LOCAL_POST_PREFIX) && str(x.topicId)
+        && str(x.title) && str(x.body) && num(x.at),
+    ),
   };
 }
 
@@ -225,4 +272,103 @@ export function sampleConversations(
     .filter(([, list]) => list.length > 0)
     .map(([to, list]) => ({ to, last: list[list.length - 1] }))
     .sort((a, b) => b.last.at - a.last.at);
+}
+
+/** The id an on-phone topic is kept under: the sample prefix, then its key. */
+export function localTopicId(title: string): string {
+  return `${LOCAL_TOPIC_PREFIX}${topicKey(title)}`;
+}
+
+/**
+ * Adds a topic I created in sample mode (T541). The same title checks as a
+ * real topic, so the phone never keeps one the server would refuse, and the
+ * same one-topic-per-name rule. No daily limit: nobody else sees it.
+ */
+export function addSampleTopic(
+  state: SampleLocalState,
+  title: string,
+  description: string | undefined,
+  now: number,
+): { state: SampleLocalState; id: string | null; problem: string | null } {
+  const list = state.topics ?? [];
+  const problem = topicTitleProblem(title);
+  if (problem) return { state, id: null, problem };
+  const id = localTopicId(title);
+  if (list.some((t) => t.id === id)) return { state, id, problem: null };
+  if (list.length >= MAX_LOCAL_TOPICS) return { state, id: null, problem: 'This phone holds enough sample topics.' };
+  const desc = description?.trim().slice(0, TOPIC_DESCRIPTION_MAX);
+  const topic: LocalTopic = { id, title: normaliseTopicTitle(title), at: now, ...(desc ? { description: desc } : {}) };
+  return { state: { ...state, topics: [...list, topic] }, id, problem: null };
+}
+
+/** Takes one of my on-phone topics off the board, if nothing has been posted in it. */
+export function removeSampleTopic(state: SampleLocalState, id: string): SampleLocalState {
+  const list = state.topics ?? [];
+  if (!list.some((t) => t.id === id) || (state.posts ?? []).some((p) => p.topicId === id)) return state;
+  return { ...state, topics: list.filter((t) => t.id !== id) };
+}
+
+/** Adds my post to one of my on-phone topics. */
+export function addSamplePost(
+  state: SampleLocalState,
+  topicId: string,
+  title: string,
+  body: string,
+  now: number,
+): { state: SampleLocalState; id: string | null } {
+  const list = state.posts ?? [];
+  const t = title.trim();
+  const b = body.trim();
+  // Only a sample topic (bundled or on this phone): a real one is in Firestore.
+  if (!topicId.startsWith(FIXTURE_PREFIX)) return { state, id: null };
+  if (!t || !b || t.length > MAX_TITLE || b.length > MAX_BODY || list.length >= MAX_LOCAL_POSTS) {
+    return { state, id: null };
+  }
+  const id = `${LOCAL_POST_PREFIX}${now.toString(36)}-${list.length}`;
+  return { state: { ...state, posts: [...list, { id, topicId, title: t, body: b, at: now }] }, id };
+}
+
+/** My on-phone topics as the records the board lists. */
+export function sampleTopicRecords(state: SampleLocalState, uid: string | undefined): TopicRecord[] {
+  const posts = state.posts ?? [];
+  return (state.topics ?? []).map((t) => {
+    const mine = posts.filter((p) => p.topicId === t.id);
+    return {
+      id: t.id,
+      title: t.title,
+      ...(t.description ? { description: t.description } : {}),
+      ...(uid ? { createdBy: uid } : {}),
+      status: 'visible' as const,
+      pinned: false,
+      createdAt: t.at,
+      lastPostAt: mine.length ? mine[mine.length - 1].at : 0,
+      postCount: mine.length,
+      local: true,
+      sample: true,
+    };
+  });
+}
+
+/** My on-phone posts, shaped like the posts Firestore returns, newest first. */
+export function samplePostDocs(
+  state: SampleLocalState,
+  uid: string | undefined,
+  eventId: string,
+): WithId<CommunityPostDoc>[] {
+  if (!uid) return [];
+  return [...(state.posts ?? [])]
+    .sort((a, b) => b.at - a.at)
+    .map((p) => ({
+      id: p.id,
+      eventId,
+      authorId: uid,
+      category: p.topicId,
+      title: p.title,
+      body: p.body,
+      status: 'visible' as const,
+      replyCount: 0,
+      reactionCount: 0,
+      createdAt: Timestamp.fromMillis(p.at),
+      updatedAt: Timestamp.fromMillis(p.at),
+    }));
 }

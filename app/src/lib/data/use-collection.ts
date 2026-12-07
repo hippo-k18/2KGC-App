@@ -74,14 +74,19 @@ export interface CollectionResult<T> {
 export function useCollection<T>(
   buildQuery: () => Query | null,
   deps: unknown[],
-  map: (id: string, data: any) => T,
+  map: (id: string, data: any, meta: { pending: boolean }) => T,
   sort?: (a: T, b: T) => number,
   /**
    * `snapshot`: a name to keep the last delivered list under on this phone,
    * so the next cold start draws it at once (T539, `snapshot-cache-core.ts`).
    * Only for lists every screen needs first.
+   *
+   * `pendingWrites`: re-deliver when only a document's pending state changes
+   * (T541), so a row drawn as "Sending" turns into an ordinary row once the
+   * server has it. Off by default: every other list would re-render for
+   * nothing.
    */
-  options?: { snapshot?: string },
+  options?: { snapshot?: string; pendingWrites?: boolean },
 ): CollectionResult<T> {
   const { user, loading: authLoading } = useAuth();
   const [state, setState] = useState<{
@@ -144,6 +149,7 @@ export function useCollection<T>(
 
     const unsub = onSnapshot(
       q,
+      { includeMetadataChanges: !!options?.pendingWrites },
       (snap) => {
         try {
           // An *empty* snapshot served `fromCache` is not an answer.
@@ -164,7 +170,7 @@ export function useCollection<T>(
           // beats a spinner, and that is the whole point of the cache. It is only
           // the empty one that has to wait for the server to confirm it.
           if (snap.empty && snap.metadata.fromCache) return;
-          const rows = snap.docs.map((d) => map(d.id, d.data()));
+          const rows = snap.docs.map((d) => map(d.id, d.data(), { pending: d.metadata.hasPendingWrites }));
           if (sort) rows.sort(sort);
           delivered = true;
           setState({ data: rows, status: 'ready', error: null });

@@ -6,36 +6,14 @@ import {
 } from "./reaction-emoji.js";
 
 /**
- * The community board's categories — the ids *and* the words printed beside
- * them, in one declaration.
+ * The six categories the board had before T541, with the names they were
+ * printed under.
  *
- * ── Why the labels moved here ───────────────────────────────────────────────
- *
- * The ids were shared and the labels were not, so three installs each kept
- * their own copy and two of them had already drifted: the app called `meetup`
- * "Meet-ups" and `ride-share` "Travel", while the dashboard's moderation queue
- * and its engagement lib both said "Meet-up" and "Ride share". An organizer
- * deciding whether to hide a post was therefore reading a category name that
- * appears nowhere in the app, which is precisely the wrong moment to be looking
- * at a different product from the person who wrote the post.
- *
- * The app's wording wins because the app is where a human chooses one. These
- * strings are on the filter chips, in the composer's picker and on the badge at
- * the top of every post detail; the dashboard only ever renders them back to
- * staff. When two surfaces disagree about a name, the one an attendee typed
- * under is the name.
- *
- * ── One list, not a list and a union ────────────────────────────────────────
- *
- * `CommunityCategory` is derived from this array rather than written out beside
- * it, and `CommunityPostDoc.category` is that type. A seventh category is one
- * line here and the type, the labels and every exhaustive `Record` follow — the
- * shape of drift this file exists to remove, rather than a smaller copy of it.
- *
- * Presentation beyond the name stays out. The app keys its icons and tints off
- * these ids in `community/index.tsx` and deliberately does not fold them in:
- * the importer and any future Cloud Function read the ids too and have no
- * business knowing what a `storefront` is.
+ * ⚠️ Legacy. Since T541 topics come from people (`community-topics.ts`) and the
+ * app offers no fixed list. These stay because posts already carry these ids,
+ * older builds still post under them, and the dashboard's three Whova views
+ * (Meet-ups, Discussion Topics, Social Groups) read the old posts by them.
+ * Do not offer this list to anyone choosing where to post.
  */
 export const COMMUNITY_CATEGORIES = [
   { id: "meetup", label: "Meet-ups" },

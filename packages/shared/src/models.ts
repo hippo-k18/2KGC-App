@@ -1,5 +1,4 @@
 import type { PricePhase } from "./price-phases.js";
-import type { CommunityCategory } from "./community.js";
 import type { SettingsKey, SettingsValues } from "./settings.js";
 import type { StreamProvider, StreamState } from "./stream-core.js";
 import type { ReportReason, ReportTargetType } from "./moderation-core.js";
@@ -1232,11 +1231,11 @@ export interface MessageDoc {
 export interface CommunityPostDoc extends BaseDoc {
   authorId: string;
   /**
-   * One of `COMMUNITY_CATEGORIES`, which also carries the name each id is
-   * printed under. The union used to be spelled out here and the labels lived
-   * in three separate consts; see `community.ts` for why they are one list now.
+   * The topic this post is filed under: a `communityTopics` id, which for the
+   * built-in topics is also the old category id (T541, `community-topics.ts`).
+   * A plain string because attendees create topics.
    */
-  category: CommunityCategory;
+  category: string;
   title: string;
   body: string;
   editedAt?: Timestamp;
@@ -1245,6 +1244,48 @@ export interface CommunityPostDoc extends BaseDoc {
   replyCount: number;
   /** Maintained by a Cloud Function trigger; never client-writable. */
   reactionCount: number;
+}
+
+/**
+ * `communityTopics/{key}` (T541). A topic people file posts under.
+ *
+ * The id is `topicKey(title)` (`community-topics.ts`), so one name is one
+ * topic. Created by a person, from the composer or the New topic button;
+ * after that only the post counter moves from a client, and only an organizer
+ * (on the dashboard) renames, pins, hides or deletes it. Its creator may
+ * delete it while it is empty.
+ */
+export interface CommunityTopicDoc {
+  eventId: string;
+  title: string;
+  description?: string;
+  /** The creator's uid. */
+  createdBy?: string;
+  status: "visible" | "hidden" | "removed";
+  /** Listed above the rest. Organizers only. */
+  pinned?: boolean;
+  /**
+   * Posts filed here, moved by the poster's own client in the same batch as
+   * the post (the rules check the pair), so a topic's creator can be told
+   * whether it is empty. Never decremented: a hidden post still counts.
+   */
+  postCount: number;
+  lastPostAt?: Timestamp;
+  lastPostId?: string;
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+/**
+ * `communityTopicQuota/{uid}` (T541): how many topics this person has created
+ * today. Moved in the same batch as each topic they create; the rules allow
+ * `TOPICS_PER_DAY` per UTC day.
+ */
+export interface CommunityTopicQuotaDoc {
+  /** UTC day number (`utcDayIndex`). */
+  day: number;
+  count: number;
+  lastTopicId: string;
 }
 
 /**
@@ -4248,7 +4289,7 @@ export interface CertificateDoc extends BaseDoc {
  * name one area, and a member may hold several. The path rules behind each one
  * live in `apps/organizer/src/lib/team-core.ts`.
  */
-export type TeamRole = "owner" | "finance" | "agenda" | "sponsors" | "sponsorManager" | "checkin" | "reviews" | "learn" | "trackOwner";
+export type TeamRole = "owner" | "finance" | "agenda" | "sponsors" | "sponsorManager" | "checkin" | "reviews" | "learn" | "trackOwner" | "moderator";
 
 /**
  * `teamMembers/{id}` — one person invited to the organizer dashboard.

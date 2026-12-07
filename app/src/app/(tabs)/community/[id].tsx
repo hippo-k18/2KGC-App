@@ -1,14 +1,11 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
-import { useLocalSearchParams } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import {
   DELETED_USER_ID,
-  DELETED_USER_NAME,
   WORD_FILTER_MESSAGE,
   findBlockedWord,
-  type CommunityPostDoc,
-  type WithId,
 } from '@kgc/shared';
 
 import { webSlop } from '@/components/a11y';
@@ -28,10 +25,13 @@ import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
+import { CommunityByline } from '@/components/community-byline';
+import { useCommunityAuthors } from '@/lib/data/community-authors';
 import {
   addReply,
-  categoryLabel,
   editPost,
+  topicOfPost,
+  useCommunityTopics,
   toggleReaction,
   useCommunityPost,
   useReactions,
@@ -54,13 +54,11 @@ import {
   toggleCollapsed,
   type ThreadNode,
 } from '@/lib/data/thread-core';
-import { useDirectory, type DirectoryEntry } from '@/lib/data/directory';
+import type { Author } from '@/lib/data/community-byline-core';
 import { useBlocked } from '@/lib/data/safety';
-import { FIXTURE_COMMUNITY_PEOPLE } from '@/data/demo/community';
 
 import { relative } from './index';
 
-type Post = WithId<CommunityPostDoc>;
 
 /**
  * Slop around the thumb and Edit, which are drawn as bare text at 22pt.
@@ -83,7 +81,7 @@ export default function PostScreen() {
   // Android draws edge-to-edge and never resizes for the keyboard.
   const keyboard = useAndroidKeyboardInset();
   const tabBarInset = useTabBarInset();
-  const { user, profile, isDemo } = useAuth();
+  const { user, isDemo } = useAuth();
   const { writesOpen } = useAppAccess();
   /** Reacting and the Reply buttons: the rules refuse the demo login, so it gets neither. */
   const canReactLive = !!user && writesOpen && !isDemo;
@@ -158,54 +156,25 @@ export default function PostScreen() {
    * projection, so their reply stays unnamed rather than being named from some
    * other collection.
    */
-  const { people } = useDirectory();
-  const listed = useMemo(() => {
-    const map = new Map<string, DirectoryEntry>();
-    for (const p of people ?? []) map.set(p.uid, p);
-    for (const p of FIXTURE_COMMUNITY_PEOPLE) if (!map.has(p.uid)) map.set(p.uid, p);
-    return map;
-  }, [people]);
-  const names = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const [uid, p] of listed) map.set(uid, p.name);
-    return map;
-  }, [listed]);
-  /** The author's face beside a byline (T496). Nothing for someone unlisted. */
+  // One byline for everyone, mine included (T541): the same face, name,
+  // role line and time on my post as on anybody's.
+  const authorOf = useCommunityAuthors();
+  const { byId: topicsById } = useCommunityTopics();
+  const router = useRouter();
+  /** The author's face, for the who-reacted sheet. Nothing for someone unlisted. */
   const face = (authorId: string | undefined, size: number) => {
-    if (!authorId) return null;
-    if (authorId === user?.uid) {
-      return (
-        <Avatar
-          name={profile?.name ?? 'You'}
-          photoURL={profile?.photoURL}
-          company={profile?.company}
-          seed={authorId}
-          interests={profile?.interests}
-          size={size}
-          self
-        />
-      );
-    }
-    const p = listed.get(authorId);
-    return p ? (
+    const a = authorOf(authorId);
+    return a && a.uid !== DELETED_USER_ID ? (
       <Avatar
-        name={p.name}
-        photoURL={p.photoURL}
-        company={p.company}
-        seed={p.uid}
-        interests={p.interests}
+        name={a.name}
+        photoURL={a.photoURL}
+        company={a.company}
+        seed={a.uid}
+        interests={a.interests}
         size={size}
+        self={a.isMe}
       />
     ) : null;
-  };
-  const byline = (authorId: string | undefined, at: Parameters<typeof relative>[0]) => {
-    const who =
-      authorId && authorId === user?.uid
-        ? 'You'
-        : authorId === DELETED_USER_ID
-          ? DELETED_USER_NAME
-          : (names.get(authorId ?? '') ?? 'Attendee');
-    return `${who}, ${relative(at)}`;
   };
   /*
    * Reactions are read as documents rather than counted (T498): one live
@@ -221,12 +190,9 @@ export default function PostScreen() {
   const roots = useMemo(() => buildThread(replies), [replies]);
   const rows = useMemo(() => threadRows(roots, { collapsed, focus }), [roots, collapsed, focus]);
 
-  const nameFor = (uid: string) =>
-    uid === user?.uid
-      ? 'You'
-      : uid === DELETED_USER_ID
-        ? DELETED_USER_NAME
-        : (names.get(uid) ?? 'Attendee');
+  const nameFor = (uid: string) => authorOf(uid)?.name ?? 'Attendee';
+  /** A name for the safety menu: never for a deleted account. */
+  const listedName = (uid: string) => (uid === DELETED_USER_ID ? undefined : authorOf(uid)?.name);
 
   const react = async (target: ReactionTarget, raws: RawReaction[], emoji: string) => {
     if (!user || !canReact) return;
@@ -300,6 +266,7 @@ export default function PostScreen() {
   }
 
   const mine = post.authorId === user?.uid;
+  const topic = topicOfPost(post, topicsById);
 
   if (blocked.has(post.authorId)) {
     return (
@@ -342,9 +309,18 @@ export default function PostScreen() {
                 gap: Spacing.sm,
               }}>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
-                <Text variant="label" tone="teal">
-                  {categoryLabel(post.category)}
-                </Text>
+                {topic ? (
+                  <Pressable
+                    onPress={() => router.push({ pathname: '/community/topic/[id]', params: { id: topic.id } })}
+                    accessibilityRole="link"
+                    accessibilityLabel={`Topic ${topic.title}`}
+                    hitSlop={REACTION_SLOP}
+                    style={{ flexShrink: 1 }}>
+                    <Text variant="label" tone="teal" numberOfLines={1}>
+                      {topic.title}
+                    </Text>
+                  </Pressable>
+                ) : null}
                 {isSample ? (
                   <Text variant="label" tone="tertiary" testID="sample-tag">
                     Sample
@@ -414,12 +390,11 @@ export default function PostScreen() {
                   <Text variant="title2" accessibilityRole="header">
                     {post.title}
                   </Text>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    {face(post.authorId, 28)}
-                    <Text variant="subhead" tone="tertiary" style={{ flexShrink: 1 }}>
-                      {byline(post.authorId, post.createdAt)}
-                    </Text>
-                  </View>
+                  <CommunityByline
+                    author={authorOf(post.authorId)}
+                    time={relative(post.createdAt)}
+                    testID="post-byline"
+                  />
                   <Text variant="paragraph" tone="body">
                     {post.body}
                   </Text>
@@ -464,7 +439,7 @@ export default function PostScreen() {
                   <SafetyMenu
                     target={{ type: 'communityPost', postId: post.id }}
                     authorId={blockable(post.authorId)}
-                    authorName={names.get(post.authorId)}
+                    authorName={listedName(post.authorId)}
                     subject="this post"
                   />
                 )}
@@ -588,8 +563,7 @@ export default function PostScreen() {
                     collapsed={row.collapsed}
                     canReact={canReact}
                     me={user?.uid}
-                    face={face}
-                    byline={byline}
+                    author={authorOf(r.authorId)}
                     onReply={() => startReply(r)}
                     onToggleCollapsed={() => setCollapsed((c) => toggleCollapsed(c, r.id))}
                     onReact={react}
@@ -600,7 +574,7 @@ export default function PostScreen() {
                       <SafetyMenu
                         target={{ type: 'reply', postId: post.id, replyId: r.id }}
                         authorId={blockable(r.authorId)}
-                        authorName={names.get(r.authorId)}
+                        authorName={listedName(r.authorId)}
                         subject="this reply"
                       />
                       )
@@ -788,8 +762,7 @@ function ReplyRow({
   collapsed,
   canReact,
   me,
-  face,
-  byline,
+  author,
   onReply,
   onToggleCollapsed,
   onReact,
@@ -803,8 +776,7 @@ function ReplyRow({
   collapsed: boolean;
   canReact: boolean;
   me: string | undefined;
-  face: (authorId: string | undefined, size: number) => ReactNode;
-  byline: (authorId: string | undefined, at: Parameters<typeof relative>[0]) => string;
+  author: Author | undefined;
   onReply: () => void;
   onToggleCollapsed: () => void;
   onReact: (target: ReactionTarget, raws: RawReaction[], emoji: string) => void;
@@ -842,10 +814,15 @@ function ReplyRow({
       <View style={{ flex: 1, paddingTop: 12, paddingBottom: 6, gap: 6 }}>
         <Text variant="callout">{r.body}</Text>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-          {face(r.authorId, 22)}
-          <Text variant="subhead" tone="tertiary" style={{ flex: 1 }}>
-            {byline(r.authorId, r.createdAt)}
-          </Text>
+          <View style={{ flex: 1 }}>
+            <CommunityByline
+              author={author}
+              time={relative(r.createdAt)}
+              pending={r.pending}
+              size={24}
+              testID={`reply-byline-${r.id}`}
+            />
+          </View>
           {safety}
         </View>
         <View accessibilityLabel={reactionsSentence(summary) || undefined}>

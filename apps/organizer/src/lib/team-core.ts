@@ -35,6 +35,7 @@ export const TEAM_ROLES: readonly TeamRole[] = [
   'reviews',
   'trackOwner',
   'learn',
+  'moderator',
 ];
 
 /** The name an owner reads when ticking a box, and what the box opens. */
@@ -63,6 +64,12 @@ export const ROLE_LABELS: Record<TeamRole, { label: string; covers: string }> = 
     covers: 'Submissions and speakers in the tracks ticked below, and nothing else',
   },
   learn: { label: 'Learn page editor', covers: 'The KGC | Learn page editor and nothing else' },
+  // T541: whoever watches the community board during the event. Posts,
+  // replies, topics and reports, and nothing else.
+  moderator: {
+    label: 'Community moderator',
+    covers: 'The community board: hide and delete posts and replies, rename, pin, hide and delete topics, and reports',
+  },
 };
 
 interface RoleRule {
@@ -130,6 +137,10 @@ const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
     allow: [LEARN_BRANCH],
     home: LEARN_BRANCH,
   },
+  moderator: {
+    allow: ['tools/moderator-tools/community-board', 'engagement/community'],
+    home: 'tools/moderator-tools/community-board',
+  },
   trackOwner: {
     allow: [...TRACK_OWNER_SCREENS],
     home: `${REVIEW_BRANCH}/submissions`,
@@ -153,6 +164,7 @@ const HOME_ORDER: Exclude<TeamRole, 'owner'>[] = [
   'reviews',
   'trackOwner',
   'learn',
+  'moderator',
   'checkin',
 ];
 

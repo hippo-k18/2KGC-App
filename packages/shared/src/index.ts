@@ -15,6 +15,7 @@ export * from "./models.js";
 export * from "./collections.js";
 export * from "./event.js";
 export * from "./community.js";
+export * from "./community-topics.js";
 export * from "./reaction-emoji.js";
 export * from "./social-links.js";
 export * from "./announcement-wall.js";

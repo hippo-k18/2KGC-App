@@ -173,8 +173,15 @@ export function planDm(
 
 const POST_EMOJI = ['👍', '❤️', '🎉', '👏', '🙌', '🔥', '💯'] as const;
 
+/**
+ * Keyed by topic id: the old category ids, and since T541 the keys of the
+ * topics the seed's posts carry. Anything else gets a generic reply.
+ */
 const POST_REPLIES: Record<string, readonly string[]> = {
   meetup: ['Count me in.', 'Sounds good, I will try to make it.'],
+  meetups: ['Count me in.', 'Sounds good, I will try to make it.'],
+  introductions: ['Welcome! Nice to meet you.', 'Hello! See you at the coffee break.'],
+  'travel-and-rides': ['I might be on the same schedule. Will message you.'],
   questions: ['Good question. I would ask it in the session Q&A too.', 'Following this one, I was wondering the same.'],
   jobs: ['Shared with a friend who is looking.'],
   'ride-share': ['I might be on the same schedule. Will message you.'],
