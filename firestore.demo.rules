@@ -2044,7 +2044,8 @@ service cloud.firestore {
         && t.size() <= 60
         && t == t.trim()
         && topicKey(t).size() >= 2
-        && !t.lower().matches('.*(organi[sz]er|official|announcement|kgc team|admin|moderator|staff).*')
+        && !t.matches('(?s).*([[:cntrl:]]|  ).*')
+        && !t.lower().matches('(?s).*(organi[sz]er|official|announcement|kgc team|admin|moderator|staff).*')
         && !t.lower().matches(blockedWordsPattern());
     }
 

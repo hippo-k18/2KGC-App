@@ -259,7 +259,19 @@ describe('attack: impersonating the organizers', () => {
 
   it('keeps the reserved pattern the same in the rules and in @kgc/shared', () => {
     const rules = readFileSync(resolve(__dirname, '../../firestore.rules'), 'utf8');
-    expect(rules).toContain(`!t.lower().matches('${TOPIC_RESERVED_PATTERN}')`);
+    expect(rules).toContain(`!t.lower().matches('(?s)${TOPIC_RESERVED_PATTERN}')`);
+  });
+
+  it('refuses a reserved word after a line break', async () => {
+    await assertFails(createTopic(as(A), A, 'Hello\nOrganizer news', { id: 'hello-organizer-news' }));
+  });
+
+  it('refuses control characters and double spaces', async () => {
+    await assertFails(createTopic(as(A), A, 'Hello\nthere', { id: 'hello-there' }));
+    await assertFails(createTopic(as(A), A, 'Hello\tthere', { id: 'hello-there' }));
+    await assertFails(createTopic(as(A), A, 'Hello\u0000there', { id: 'hello-there' }));
+    await assertFails(createTopic(as(A), A, 'Hello  there', { id: 'hello-there' }));
+    await assertSucceeds(createTopic(as(A), A, 'Hello there', { id: 'hello-there' }));
   });
 });
 
