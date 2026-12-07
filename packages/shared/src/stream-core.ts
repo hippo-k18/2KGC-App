@@ -21,8 +21,9 @@
  *
  * ── Why `embeddable` is a stored fact and not a guess ───────────────────────
  *
- * Zoom refuses to be framed (`X-Frame-Options`), so a Zoom link is a button
- * that leaves the app, not a player inside it. A reader that assumes every
+ * Zoom refuses to be framed (`X-Frame-Options`), so a Zoom link is never put
+ * in a player. On a phone with the Meeting SDK it is "Join in app" (T540);
+ * everywhere else it is a button that leaves the app. A reader that assumes every
  * provider embeds renders an empty grey box and no error, which is the failure
  * mode this project already has too many of.
  *
@@ -31,6 +32,7 @@
  */
 
 import { ticketNames, type TicketsHeld } from "./ticket-extras.js";
+import { isZoomHost, parseZoomJoin } from "./zoom-core.js";
 
 export const STREAM_PROVIDERS = ["youtube", "vimeo", "zoom", "embed"] as const;
 export type StreamProvider = (typeof STREAM_PROVIDERS)[number];
@@ -146,25 +148,17 @@ function vimeoId(raw: string): string | null {
 }
 
 /**
- * Whether a host is Zoom's.
- *
- * Suffix-matched on a dot so that `zoom.us.example.com` is not Zoom. An
- * organization's Zoom lives on a vanity subdomain (`kgc.zoom.us`), so the
- * subdomain cannot simply be forbidden.
- */
-function isZoomHost(host: string): boolean {
-  const h = host.toLowerCase();
-  return h === "zoom.us" || h.endsWith(".zoom.us");
-}
-
-/**
  * Turn what an organizer pasted into something every reader can use.
  *
  * Returns the error as prose because it is shown on the form: an organizer who
  * pasted a channel page instead of a video needs to be told which of the two
  * they pasted, not that validation failed.
  */
-export function parseStreamSource(provider: string, raw: string): ParseResult {
+export function parseStreamSource(
+  provider: string,
+  raw: string,
+  options: { keepZoomPasscode?: boolean } = {},
+): ParseResult {
   const source = raw.trim();
   if (!source) return { ok: false, error: "Paste the link to the video or the meeting." };
   if (!isStreamProvider(provider)) {
@@ -222,17 +216,27 @@ export function parseStreamSource(provider: string, raw: string): ParseResult {
       };
     }
     /**
-     * The passcode stays in the link.
+     * Where the passcode goes depends on what the link is for (T540).
      *
-     * A Zoom join URL carries `?pwd=…`, and stripping it for tidiness leaves a
-     * link that prompts every attendee for a passcode nobody gave them. The
-     * document is gated instead, which is where the protection belongs.
+     * A live stream's link loses its `?pwd=…` here: the stream document is
+     * read by every entitled phone, so a passcode in it is a passcode handed
+     * out. The dashboard stores it in the server-only `sessionZoom/{id}`
+     * (`parseZoomJoin`), and `/api/zoom/signature` gives it back to one
+     * entitled attendee at a time, for "Join in app" and for the "Open in
+     * Zoom" fallback alike.
+     *
+     * A recording's share link keeps it (`keepZoomPasscode`). There is no
+     * in-app path for a Zoom cloud recording, so the link is the only way in,
+     * and stripping it would ask every viewer for a passcode nobody gave them.
      */
+    if (!options.keepZoomPasscode) {
+      const parsed = parseZoomJoin({ link: source });
+      if (!parsed.ok) return parsed;
+      const url = parsed.value.publicUrl;
+      return { ok: true, value: { provider, watchUrl: url, embedUrl: url, embeddable: false } };
+    }
     const url = u.toString();
-    return {
-      ok: true,
-      value: { provider, watchUrl: url, embedUrl: url, embeddable: false },
-    };
+    return { ok: true, value: { provider, watchUrl: url, embedUrl: url, embeddable: false } };
   }
 
   const u = httpsUrl(source);

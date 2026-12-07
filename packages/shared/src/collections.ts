@@ -102,6 +102,13 @@ export const COLLECTIONS = {
   sponsorContacts: "sponsorContacts",
   /** Server-only (T523). Onboarding links and the drafts behind them. See `SponsorInviteDoc`. */
   sponsorInvites: "sponsorInvites",
+  /**
+   * Server-only (T540). A Zoom session's meeting number and passcode, keyed by
+   * session id. Kept out of `sessions/{id}/watch/stream`, which every entitled
+   * attendee can read; `POST /api/zoom/signature` hands it out one attendee at
+   * a time. See `SessionZoomDoc` and `zoom-core.ts`.
+   */
+  sessionZoom: "sessionZoom",
   /** The exhibition floor plan, one document per sellable space. Server-only. */
   booths: "booths",
   /**

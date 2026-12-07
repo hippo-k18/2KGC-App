@@ -14,6 +14,7 @@ import {
   type SessionDoc,
   type SessionRecordingDoc,
   type SessionStreamDoc,
+  type SessionZoomDoc,
   type StreamProvider,
   type StreamState,
 } from '@kgc/shared';
@@ -45,6 +46,12 @@ export interface StreamRow {
   embeddable: boolean;
   state: StreamState;
   allowedTicketTypes: string[];
+  /**
+   * The Zoom meeting behind a Zoom stream, from the server-only
+   * `sessionZoom/{id}` (T540). Organizer eyes only: this row is rendered on
+   * the dashboard, never sent to an attendee.
+   */
+  zoom: { meetingNumber: string; passcode: string } | null;
 }
 
 export interface RecordingRow {
@@ -101,7 +108,7 @@ function localOfInstant(ts: { toDate(): Date } | undefined): string {
   return ts.toDate().toISOString().slice(0, 16);
 }
 
-function toStreamRow(d: SessionStreamDoc): StreamRow {
+function toStreamRow(d: SessionStreamDoc, zoom?: SessionZoomDoc | null): StreamRow {
   return {
     provider: d.provider,
     providerLabel: PROVIDER_LABELS[d.provider] ?? d.provider,
@@ -111,6 +118,10 @@ function toStreamRow(d: SessionStreamDoc): StreamRow {
     embeddable: d.embeddable !== false,
     state: d.state,
     allowedTicketTypes: d.allowedTicketTypes ?? [],
+    zoom:
+      d.provider === 'zoom' && zoom
+        ? { meetingNumber: zoom.meetingNumber ?? '', passcode: zoom.passcode ?? '' }
+        : null,
   };
 }
 
@@ -209,12 +220,18 @@ function watchRef(sessionId: string) {
 
 export async function getSessionWatch(sessionId: string): Promise<SessionWatch> {
   const now = Date.now();
-  const [stream, recording] = await Promise.all([
+  const [stream, recording, zoom] = await Promise.all([
     watchRef(sessionId).doc(WATCH_STREAM_DOC).get(),
     watchRef(sessionId).doc(WATCH_RECORDING_DOC).get(),
+    db().collection(COLLECTIONS.sessionZoom).doc(sessionId).get(),
   ]);
   return {
-    stream: stream.exists ? toStreamRow(stream.data() as SessionStreamDoc) : null,
+    stream: stream.exists
+      ? toStreamRow(
+          stream.data() as SessionStreamDoc,
+          zoom.exists ? (zoom.data() as SessionZoomDoc) : null,
+        )
+      : null,
     recording: recording.exists
       ? toRecordingRow(recording.data() as SessionRecordingDoc, now)
       : null,

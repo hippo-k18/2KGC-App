@@ -1,15 +1,17 @@
-import { Platform, View } from 'react-native';
+import { Platform, View, type ViewStyle } from 'react-native';
 
 import { publicSiteOrigin } from '@kgc/shared';
 
 import { DECORATIVE } from '@/components/a11y';
 import { Text } from '@/components/text';
 import { VideoEmbed, WatchElsewhereButton } from '@/components/video-embed';
+import { ZoomJoinButton } from '@/components/zoom-join-button';
 import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useSessionWatch } from '@/lib/data/watch';
 import type { Session } from '@/lib/data/sessions';
 import type { WatchPanel } from '@/lib/data/watch-core';
+import { inlineEmbedUrl } from '@/lib/video/player-core';
 
 /**
  * Watching a session, on the session's own screen.
@@ -27,17 +29,17 @@ import type { WatchPanel } from '@/lib/data/watch-core';
  * answer the capacity work gives on the button above, and for the same reason:
  * being refused with no account of why is the thing people report as broken.
  */
-export function SessionWatch({ session }: { session: Session }) {
+export function SessionWatch({ session, style }: { session: Session; style?: ViewStyle }) {
   const { stream, recording, any } = useSessionWatch(session);
   if (!any) return null;
 
   return (
-    <View style={{ gap: Spacing.sm }}>
+    <View style={[{ gap: Spacing.sm }, style]}>
       <Text variant="title3" accessibilityRole="header">
         Watch
       </Text>
-      {stream ? <WatchBlock panel={stream} title={session.title} /> : null}
-      {recording ? <WatchBlock panel={recording} title={session.title} /> : null}
+      {stream ? <WatchBlock panel={stream} title={session.title} sessionId={session.id} /> : null}
+      {recording ? <WatchBlock panel={recording} title={session.title} sessionId={session.id} /> : null}
     </View>
   );
 }
@@ -46,16 +48,22 @@ export function SessionWatch({ session }: { session: Session }) {
  * One panel: a heading, a line, and whatever of a player and a link the state
  * has earned.
  *
- * The player is drawn only on the web, where an `iframe` is a real player.
- * On a phone the same panel keeps its sentence and offers the provider's own
- * app instead — see `video-embed.tsx` for why that is a deliberate ceiling and
- * not a gap. So the "open it elsewhere" button is shown on every platform when
- * there is somewhere to send the reader: on the web it is the second route, on
- * a phone it is the only one.
+ * The player is drawn on the web for any embed, and on a phone for YouTube and
+ * Vimeo (T540, `video-embed.tsx`). The "open it elsewhere" button stays under
+ * it, as the second route. A live Zoom stream gets "Join in app" instead,
+ * which fetches the passcode from www at the moment of joining.
  */
-export function WatchBlock({ panel, title }: { panel: WatchPanel; title: string }) {
+export function WatchBlock({
+  panel,
+  title,
+  sessionId,
+}: {
+  panel: WatchPanel;
+  title: string;
+  sessionId: string;
+}) {
   const colors = useTheme();
-  const canPlayHere = Platform.OS === 'web' && panel.embedUrl;
+  const canPlayHere = Platform.OS === 'web' ? panel.embedUrl : inlineEmbedUrl(panel.embedUrl);
 
   return (
     <View
@@ -97,7 +105,9 @@ export function WatchBlock({ panel, title }: { panel: WatchPanel; title: string 
         {panel.message}
       </Text>
 
-      {panel.openUrl && panel.openLabel ? (
+      {panel.zoom ? (
+        <ZoomJoinButton sessionId={sessionId} fallbackUrl={panel.openUrl} />
+      ) : panel.openUrl && panel.openLabel ? (
         <WatchElsewhereButton url={panel.openUrl} label={panel.openLabel} />
       ) : null}
 

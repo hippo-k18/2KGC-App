@@ -1,10 +1,15 @@
 import { createElement } from 'react';
-import { Linking, Platform, Pressable, View } from 'react-native';
+import { Linking, Modal, Platform, Pressable, StatusBar, View } from 'react-native';
+import { WebView } from 'react-native-webview';
+
 
 import { Icon, type IconName } from '@/components/icon';
 import { Text } from '@/components/text';
 import { BUTTON_HEIGHT, HAIRLINE, Radius, Spacing } from '@/constants/theme';
+import { SITE_ORIGIN } from '@/config/event';
 import { useTheme } from '@/hooks/use-theme';
+import { inlineEmbedUrl, playerHtml } from '@/lib/video/player-core';
+import { useRotatableLandscape } from '@/lib/video/rotation';
 
 /**
  * A session's video, in the provider's own player.
@@ -17,20 +22,15 @@ import { useTheme } from '@/hooks/use-theme';
  * fullscreen button and the licence to stream their content, and the app
  * handles none of it.
  *
- * On a phone there is deliberately no in-app player, and the reason is not
- * taste. A framed player on React Native needs `react-native-webview`, and
- * `AGENTS.md` gotcha 1 pins this project to Expo Go's fixed set of native
- * modules so the app stays openable without a development build — adding one is
- * a decision about how the whole app ships, not a decision about this screen.
- * `expo-video` is the same trade and worse: it would want the raw media URL,
- * which is exactly what a YouTube or Vimeo link is not.
+ * On a phone it plays inline too, since T540, in a `react-native-webview`
+ * frame (`NativeVideo` below): YouTube and Vimeo only, both of which Expo Go
+ * also carries, so the app still opens there. The phone rotates to full screen
+ * while a player is on the page and is portrait everywhere else
+ * (`lib/video/rotation.ts`). Zoom is never framed: it gets "Join in app".
  *
- * So the phone hands the video to the provider's own app, which is where a
- * signed-in viewer's quality settings, captions and playback position already
- * live, and it says so before it does — the same courtesy the Documents screen
- * pays by printing the host under every handout. When this app moves to a
- * development build, the honest upgrade is a `WebView` here and nothing else
- * changing: every caller already passes a normalised embed URL.
+ * Earlier this file argued for no phone player at all, because a WebView meant
+ * leaving Expo Go. The app has shipped as a development build since then, and
+ * the Zoom Meeting SDK is native anyway, so the argument no longer holds.
  *
  * ── The frame is sandboxed, and the URL is checked twice ────────────────────
  *
@@ -69,7 +69,7 @@ export function VideoEmbed({
 }) {
   const colors = useTheme();
 
-  if (Platform.OS !== 'web') return null;
+  if (Platform.OS !== 'web') return <NativeVideo embedUrl={embedUrl} title={title} />;
 
   return (
     <View
@@ -95,6 +95,74 @@ export function VideoEmbed({
         style: { width: '100%', height: '100%', border: 'none', display: 'block' },
       })}
     </View>
+  );
+}
+
+/**
+ * The phone's player (T540): the provider's embed in a WebView, 16:9 on the
+ * page, and the whole screen when the phone is turned on its side.
+ *
+ * Remounted for full screen rather than moved: a WebView cannot change parent
+ * without reloading on either platform. For a live stream that lands on the
+ * live edge, which is where the viewer wants to be; a recording starts again
+ * from the beginning, and the player's own full-screen button is the way to
+ * keep the position.
+ */
+function NativeVideo({ embedUrl, title }: { embedUrl: string; title: string }) {
+  const colors = useTheme();
+  const url = inlineEmbedUrl(embedUrl);
+  const landscape = useRotatableLandscape(Boolean(url));
+  if (!url) return null;
+
+  const frame = (
+    <WebView
+      source={{ html: playerHtml(url, title), baseUrl: SITE_ORIGIN }}
+      // The page itself loads at SITE_ORIGIN, which is http on a laptop build;
+      // anything not on this list is handed to the system browser instead.
+      originWhitelist={[SITE_ORIGIN, 'https://*']}
+      allowsInlineMediaPlayback
+      allowsFullscreenVideo
+      allowsPictureInPictureMediaPlayback
+      mediaPlaybackRequiresUserAction
+      javaScriptEnabled
+      domStorageEnabled
+      scrollEnabled={false}
+      bounces={false}
+      // Taps on a link inside the player (the YouTube logo, "Watch on
+      // Vimeo") go to the provider's app, not into this frame.
+      setSupportMultipleWindows={false}
+      onShouldStartLoadWithRequest={(req) => {
+        if (req.url === 'about:blank' || req.url.startsWith(SITE_ORIGIN) || !req.isTopFrame) return true;
+        Linking.openURL(req.url).catch(() => {});
+        return false;
+      }}
+      style={{ flex: 1, backgroundColor: '#000' }}
+      accessibilityLabel={title}
+    />
+  );
+
+  return (
+    <>
+      <View
+        style={{
+          width: '100%',
+          maxWidth: MAX_WIDTH,
+          aspectRatio: ASPECT,
+          borderRadius: Radius.md,
+          overflow: 'hidden',
+          backgroundColor: colors.fill,
+        }}>
+        {landscape ? null : frame}
+      </View>
+      <Modal
+        visible={landscape}
+        animationType="fade"
+        supportedOrientations={['landscape-left', 'landscape-right', 'portrait']}
+        onRequestClose={() => {}}>
+        <StatusBar hidden />
+        <View style={{ flex: 1, backgroundColor: '#000' }}>{landscape ? frame : null}</View>
+      </Modal>
+    </>
   );
 }
 

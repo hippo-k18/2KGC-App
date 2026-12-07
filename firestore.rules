@@ -973,6 +973,14 @@ service cloud.firestore {
         allow list: if false;
         allow write: if false;
       }
+
+      // A Zoom session's meeting number and passcode are NOT under `watch`:
+      // they live in the top-level `sessionZoom/{sessionId}`, which has no
+      // match block in this file and so is closed to every client, organizers
+      // included (T540). The `watch/stream` document above is readable by
+      // every entitled phone, so a passcode there would be a passcode handed
+      // out. `POST /api/zoom/signature` on www returns it to one entitled
+      // attendee at a time. Do not add a block for `sessionZoom`.
     }
 
     // -----------------------------------------------------------------------

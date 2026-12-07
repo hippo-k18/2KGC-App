@@ -589,6 +589,14 @@ export default function SessionDetailScreen() {
           </View>
         ) : null}
 
+        {/*
+          The video sits above the tabs, not inside About (T540), so it keeps
+          playing while somebody reads or asks questions: Q&A and polls are
+          under the player, the way a livestream is watched. It renders
+          nothing for the sessions that have no stream or recording.
+        */}
+        <SessionWatch session={session} style={{ paddingHorizontal: Spacing.md, paddingTop: 16 }} />
+
         {tabs.length > 1 ? (
           <UnderlineTabs tabs={tabs} value={current} onChange={setTab} />
         ) : (
@@ -596,10 +604,7 @@ export default function SessionDetailScreen() {
         )}
 
         {current === 'about' ? (
-          <View style={{ gap: 0 }}>
-            <View style={{ paddingHorizontal: Spacing.md, paddingTop: 16 }}>
-              <SessionWatch session={session} />
-            </View>
+          <View style={{ gap: 0, paddingTop: 16 }}>
             {session.description ? (
               <Text variant="paragraph" tone="body" style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 4 }}>
                 {session.description}

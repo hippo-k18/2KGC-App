@@ -12,6 +12,7 @@ import {
   isStreamState,
   parseDuration,
   parseStreamSource,
+  type SessionZoomDoc,
   withPromisedTiers,
 } from '@kgc/shared';
 import { appendAudit, diff } from '@/lib/audit';
@@ -21,6 +22,7 @@ import { watchPromiseTicketNames } from '@/lib/streaming';
 import { db } from '@/lib/firestore';
 import { recordError } from '@/lib/errors';
 import { ROUTES } from '@/lib/nav';
+import { planStreamWrite } from '@/lib/zoom-stream-core';
 
 /**
  * Attaching a stream and a recording to one session.
@@ -96,6 +98,11 @@ function watchDoc(sessionId: string, docId: string) {
     .doc(docId);
 }
 
+/** `sessionZoom/{sessionId}`: the meeting number and passcode, server-only (T540). */
+function zoomDoc(sessionId: string) {
+  return db().collection(COLLECTIONS.sessionZoom).doc(sessionId);
+}
+
 export async function saveStreamAction(
   sessionId: string,
   _prev: WatchState,
@@ -111,8 +118,16 @@ export async function saveStreamAction(
   const stateRaw = String(formData.get('state') ?? 'scheduled').trim();
   const picked = ticketTypesFrom(formData);
 
-  const parsed = parseStreamSource(provider, source);
-  if (!parsed.ok) return { error: 'Some fields need attention.', fieldErrors: { source: parsed.error } };
+  // A Zoom session's passcode is split off into `sessionZoom/{id}` here, so
+  // it never reaches the attendee-readable stream document (T540).
+  const plan = planStreamWrite({
+    provider,
+    source,
+    meetingId: String(formData.get('zoomMeetingId') ?? ''),
+    passcode: String(formData.get('zoomPasscode') ?? ''),
+  });
+  if (!plan.ok) return { error: 'Some fields need attention.', fieldErrors: plan.fieldErrors };
+  const parsed = { value: plan.parsed };
   if (!isStreamState(stateRaw)) return { error: 'Pick whether it is on now, coming up or over.' };
 
   /**
@@ -138,7 +153,7 @@ export async function saveStreamAction(
         eventId: EVENT_ID,
         sessionId,
         provider: parsed.value.provider,
-        source,
+        source: plan.source,
         watchUrl: parsed.value.watchUrl,
         embedUrl: parsed.value.embedUrl,
         videoId: parsed.value.videoId ?? FieldValue.delete(),
@@ -149,6 +164,20 @@ export async function saveStreamAction(
       },
       { merge: true },
     );
+
+    // Written, or deleted when the session is no longer on Zoom, so a
+    // passcode never outlives the meeting it belonged to.
+    const zoomRef = zoomDoc(sessionId);
+    if (plan.zoom) {
+      await zoomRef.set({
+        eventId: EVENT_ID,
+        sessionId,
+        ...plan.zoom,
+        updatedAt: FieldValue.serverTimestamp(),
+      } satisfies Record<keyof SessionZoomDoc, unknown>);
+    } else {
+      await zoomRef.delete();
+    }
 
     await stampSession(sessionId);
 
@@ -213,6 +242,7 @@ export async function removeStreamAction(sessionId: string): Promise<void> {
   const actor = await requireOrganizer();
   try {
     await watchDoc(sessionId, WATCH_STREAM_DOC).delete();
+    await zoomDoc(sessionId).delete();
     await stampSession(sessionId);
     await appendAudit({
       actor,
@@ -265,7 +295,9 @@ export async function saveRecordingAction(
 
   const fieldErrors: Record<string, string> = {};
 
-  const parsed = parseStreamSource(provider, source);
+  // A recording's Zoom share link keeps its passcode: there is no in-app path
+  // for a cloud recording, so the link is the only way in (T540).
+  const parsed = parseStreamSource(provider, source, { keepZoomPasscode: true });
   if (!parsed.ok) fieldErrors.source = parsed.error;
 
   const durationSeconds = durationRaw ? parseDuration(durationRaw) : null;
@@ -405,6 +437,7 @@ async function stampSession(sessionId: string): Promise<void> {
   ]);
 
   const streamState = stream.exists ? (stream.data()?.state as string | undefined) : undefined;
+  const streamProvider = stream.exists ? (stream.data()?.provider as string | undefined) : undefined;
   const streamTickets = ((stream.data()?.allowedTicketTypes as string[] | undefined) ?? []).filter(
     Boolean,
   );
@@ -417,6 +450,7 @@ async function stampSession(sessionId: string): Promise<void> {
   await ref.set(
     {
       streamState: streamState ?? FieldValue.delete(),
+      streamProvider: streamProvider ?? FieldValue.delete(),
       hasRecording: recording.exists ? true : FieldValue.delete(),
       watchRestricted: restricted ? true : FieldValue.delete(),
       streamTicketTypes: streamTickets.length > 0 ? streamTickets : FieldValue.delete(),

@@ -8,6 +8,10 @@ import {
   SETTINGS_KEYS,
   SUBCOLLECTIONS,
   TIME_ZONE,
+  WATCH_RECORDING_DOC,
+  WATCH_STREAM_DOC,
+  parseStreamSource,
+  parseZoomJoin,
   reactionDocId,
   threadIdFor,
   threadPreview,
@@ -57,6 +61,28 @@ export const DEMO_APP_CONTENT: Record<AppContentSection, AppContentMode> = Objec
  */
 export const QA_SESSIONS = ['dx-s-202', 'dx-s-203', 'dx-s-204', 'dx-s-206', 'dx-s-209', 'dx-s-212', 'dx-s-213'];
 export const POLL_SESSIONS = ['dx-s-202', 'dx-s-209', 'dx-s-212'];
+
+/**
+ * What can be watched in the demo (T540), all on today's sessions that take
+ * Q&A, so the player sits above the questions the way a livestream is watched:
+ *
+ *  - the 10:00 legal-graphs talk streams live on YouTube (KGC's own channel),
+ *    and plays inside the app;
+ *  - the 10:00 drug-discovery talk is on Zoom. Its link is Zoom's public test
+ *    page, which names no meeting, so "Join in app" opens Zoom whether or not
+ *    the server has Zoom keys: the demo never joins anybody's real meeting;
+ *  - the 9:00 keynote has finished and has a Vimeo recording.
+ *
+ * Every stream is open to every ticket. Only the parts a client may read go in
+ * the watch documents; the Zoom join goes to the server-only `sessionZoom`.
+ */
+export const DEMO_STREAMS: Readonly<Record<string, { provider: 'youtube' | 'zoom'; url: string }>> = {
+  'dx-s-203': { provider: 'youtube', url: 'https://www.youtube.com/watch?v=W2R83qKWSfo' },
+  'dx-s-204': { provider: 'zoom', url: 'https://zoom.us/test' },
+};
+export const DEMO_RECORDINGS: Readonly<Record<string, { provider: 'vimeo'; url: string; seconds: number }>> = {
+  'dx-s-202': { provider: 'vimeo', url: 'https://vimeo.com/76979871', seconds: 62 },
+};
 
 export interface PlanOptions {
   now: Date;
@@ -173,6 +199,52 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
       pollsEnabled: POLL_SESSIONS.includes(id),
       // The "Sponsored by" chip (T523). Not a merge write, so absent clears it.
       sponsorId: sponsored.get(id),
+      // The flags the agenda and Watch read without the gated documents (T540).
+      streamState: DEMO_STREAMS[id] ? 'live' : undefined,
+      streamProvider: DEMO_STREAMS[id]?.provider,
+      hasRecording: DEMO_RECORDINGS[id] ? true : undefined,
+    });
+  }
+
+  // --- streams and recordings (T540) ---------------------------------------
+  for (const [id, st] of Object.entries(DEMO_STREAMS)) {
+    const watch = parseStreamSource(st.provider, st.url);
+    if (!watch.ok) throw new Error(`Demo stream for ${id}: ${watch.error}`);
+    put(`${COLLECTIONS.sessions}/${id}/${SUBCOLLECTIONS.watch}/${WATCH_STREAM_DOC}`, {
+      eventId: EVENT_ID,
+      sessionId: id,
+      ...watch.value,
+      source: watch.value.watchUrl,
+      state: 'live',
+      allowedTicketTypes: [],
+      updatedAt: now,
+    });
+    if (st.provider === 'zoom') {
+      const join = parseZoomJoin({ link: st.url });
+      if (!join.ok) throw new Error(`Demo Zoom for ${id}: ${join.error}`);
+      put(`${COLLECTIONS.sessionZoom}/${id}`, {
+        eventId: EVENT_ID,
+        sessionId: id,
+        meetingNumber: join.value.meetingNumber,
+        kind: join.value.kind,
+        passcode: join.value.passcode,
+        joinUrl: join.value.joinUrl,
+        updatedAt: now,
+      });
+    }
+  }
+  for (const [id, rec] of Object.entries(DEMO_RECORDINGS)) {
+    const watch = parseStreamSource(rec.provider, rec.url);
+    if (!watch.ok) throw new Error(`Demo recording for ${id}: ${watch.error}`);
+    put(`${COLLECTIONS.sessions}/${id}/${SUBCOLLECTIONS.watch}/${WATCH_RECORDING_DOC}`, {
+      eventId: EVENT_ID,
+      sessionId: id,
+      ...watch.value,
+      source: watch.value.watchUrl,
+      title: sessionMeta.get(id)?.title ?? 'Recording',
+      durationSeconds: rec.seconds,
+      allowedTicketTypes: [],
+      updatedAt: now,
     });
   }
 

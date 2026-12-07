@@ -508,8 +508,9 @@ describe('demo route sources', () => {
   };
   walk(dir);
 
-  it('finds all six routes', () => {
-    expect(files).toHaveLength(6);
+  // Seven since T540 added `zoom/signature`.
+  it('finds all seven routes', () => {
+    expect(files).toHaveLength(7);
   });
 
   it.each(files.map((f) => [path.relative(dir, f), f]))('%s never imports the live store', (_rel, file) => {
