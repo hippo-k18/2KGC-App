@@ -9,6 +9,7 @@ import path from 'node:path';
 
 import { NextRequest } from '../../apps/web/node_modules/next/server.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { registrationId } from '../../scripts/src/lib/ids';
 
 const m = vi.hoisted(() => {
   const demoGet = vi.fn(async () => ({ exists: false, get: (_f: string) => undefined as unknown, data: () => undefined }));
@@ -363,11 +364,15 @@ describe('exchange: a live ID token in, a demo custom token out', () => {
     expectNoLiveWrites();
   });
 
-  it('accepts a purchase-made account (registered claim, unverified flag) when live still holds the address', async () => {
-    const live = useLiveAuth(async () => ({ ...good, email_verified: false, registered: true }));
+  /** The uid a purchase gives `live@example.com` (`uidForEmail`). */
+  const BUYER_UID = registrationId('live@example.com');
+  const buyer = { ...good, uid: BUYER_UID, email_verified: false, registered: true };
+
+  it('accepts a purchase-made account (registered claim, unverified flag, derived uid) when live still holds the address', async () => {
+    const live = useLiveAuth(async () => buyer);
     const res = await send({ idToken: 'x' });
     expect(res.status).toBe(200);
-    expect(live.getUser).toHaveBeenCalledWith('live-u');
+    expect(live.getUser).toHaveBeenCalledWith(BUYER_UID);
     expectNoLiveWrites();
   });
 
@@ -375,10 +380,32 @@ describe('exchange: a live ID token in, a demo custom token out', () => {
     ['the address has moved', { email: 'someone-else@example.com' }],
     ['the account is disabled', { disabled: true }],
   ])('refuses that fallback when %s', async (_name, user) => {
-    useLiveAuth(async () => ({ ...good, email_verified: false, registered: true }), user);
+    useLiveAuth(async () => buyer, user);
     const res = await send({ idToken: 'x' });
     expect(res.status).toBe(401);
     expectNothingMade();
+  });
+
+  /**
+   * T530 must-fix: any signed-in account carries `registered`, and can move
+   * its own email (unverified) to an address with no live account through
+   * the public `accounts:update`. The live record then really does hold the
+   * victim's address, so only the uid gives it away.
+   */
+  it.each([
+    ['an app account with an automatic uid', 'Xy7rAnd0mUid'],
+    ['a buyer whose uid was derived from their own, different address', registrationId('attacker@example.com')],
+  ])('refuses an email changed to someone else\'s address: %s', async (_name, uid) => {
+    const live = useLiveAuth(
+      async () => ({ ...good, uid, email: 'thomas@knowledgegraph.tech', email_verified: false, registered: true }),
+      { email: 'thomas@knowledgegraph.tech' },
+    );
+    const res = await send({ idToken: 'x' });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual(INVALID);
+    expect(live.getUser).not.toHaveBeenCalled();
+    expectNothingMade();
+    expectNoLiveWrites();
   });
 
   it('answers 429 before looking at the token when the IP is over its cap', async () => {

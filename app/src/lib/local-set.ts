@@ -43,6 +43,16 @@ function storeFor(key: string): Store {
   return s;
 }
 
+/** Drop the in-memory copy of every set whose key matches, so it reloads from storage. */
+export function forgetLocalSets(matches: (key: string) => boolean) {
+  for (const [key, store] of stores) {
+    if (!matches(key)) continue;
+    stores.delete(key);
+    store.values = new Set();
+    store.listeners.forEach((l) => l());
+  }
+}
+
 function persist(key: string, store: Store) {
   AsyncStorage.setItem(key, JSON.stringify([...store.values])).catch(() => {});
 }

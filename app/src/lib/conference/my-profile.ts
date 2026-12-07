@@ -22,6 +22,7 @@ import {
   type MyProfileEdits,
   type StoredProfileLike,
 } from '@/lib/conference/my-profile-core';
+import { clearSignedOutUserData } from '@/lib/auth/sign-out-cleanup';
 import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 import { saveProfile } from '@/lib/profile/save-profile';
 
@@ -178,6 +179,8 @@ export async function signOutEverywhere(): Promise<void> {
     if (auth.currentUser) await signOut(auth).catch(() => {});
   }
   await forget();
+  // Stamps, cached badges and the feedback name go too (T531).
+  await clearSignedOutUserData();
 }
 
 /**

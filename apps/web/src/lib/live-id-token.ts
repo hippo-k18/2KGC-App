@@ -1,7 +1,7 @@
 import 'server-only';
 
 import { LIVE_PROJECT_ID } from '@kgc/shared';
-import { normaliseEmail } from '@kgc/scripts/src/lib/ids';
+import { normaliseEmail, registrationId } from '@kgc/scripts/src/lib/ids';
 
 import { adminAuth } from './firestore';
 
@@ -44,13 +44,26 @@ export async function verifyLiveIdToken(idToken: string): Promise<LiveIdentity |
 
     // A ticket buyer's account is made at purchase without `emailVerified`
     // and is signed in to with the temporary password mailed to that address.
-    // Its token says `email_verified: false`. Accepted only when the
-    // `registered` claim is on the token (stamped by trusted server code
-    // alone, never by a client sign-up) and the live account still holds the
-    // same address. A client-made email+password account has neither, so a
-    // stranger cannot register somebody else's address on live and carry it
-    // into the demo.
+    // Its token says `email_verified: false`. Accepted only when all of these
+    // hold:
+    //
+    // - the `registered` claim is on the token (stamped by trusted server code
+    //   alone, never by a client sign-up);
+    // - the uid is the one the purchase derives from this very address
+    //   (`uidForEmail` in app-account-core.ts). Only the Admin SDK can choose a
+    //   uid, so this also says the account was made by our server for this
+    //   address;
+    // - the live account still holds the same address and is enabled.
+    //
+    // ⚠️ `registered` alone is NOT enough (T530 must-fix). Every app sign-in
+    // stamps it (T477), and any signed-in account can change its own email
+    // through the public Auth API (`accounts:update`) to an address that has
+    // no live account, unverified. Without the uid check that account was
+    // handed a demo token for the victim's address, and with it the victim's
+    // seeded demo account (the team's, the organizer's). A moved account keeps
+    // its old uid, so it fails here.
     if (decoded.registered !== true) return null;
+    if (decoded.uid !== registrationId(email)) return null;
     const user = await auth.getUser(decoded.uid);
     if (user.disabled || normaliseEmail(user.email ?? '') !== email) return null;
     return { uid: decoded.uid, email };

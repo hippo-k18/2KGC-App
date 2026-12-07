@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -78,6 +78,23 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
   const [name, setName] = useState(profile?.name ?? '');
   const [title, setTitle] = useState(profile?.title ?? '');
   const [company, setCompany] = useState(profile?.company ?? '');
+  // Keyboard-aware (T531): on an iPhone 17 Pro the keyboard covered Title and
+  // Company. Focusing any of the three fields scrolls Name to the top of the
+  // sheet once the keyboard is up, which leaves all three above it, and Next
+  // on the keyboard moves down them.
+  const scrollRef = useRef<ScrollView>(null);
+  const fieldY = useRef<Record<string, number>>({});
+  const titleRef = useRef<TextInput>(null);
+  const companyRef = useRef<TextInput>(null);
+  const reveal = (key: string) => () => {
+    setTimeout(() => {
+      const y = fieldY.current[key];
+      if (y !== undefined) scrollRef.current?.scrollTo({ y: Math.max(0, y - Spacing.md), animated: true });
+    }, 300);
+  };
+  const place = (key: string) => (e: { nativeEvent: { layout: { y: number } } }) => {
+    fieldY.current[key] = e.nativeEvent.layout.y;
+  };
   const [interests, setInterests] = useState<string[]>(migrateInterests(profile?.interests));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -347,7 +364,11 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
           ]}>
           <KeyboardAvoidingView
             style={{ flex: 1 }}
-            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+            // iOS insets the scroll view itself (automaticallyAdjustKeyboardInsets
+            // below): padding computed against a sheet that slides in left the
+            // lower fields under the keyboard.
+            enabled={Platform.OS !== 'ios'}
+            behavior="height">
             <GestureDetector gesture={pan}>
               <View style={{ paddingTop: 8, paddingHorizontal: 20, paddingBottom: Spacing.sm }}>
                 <View
@@ -374,7 +395,9 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
               </View>
             </GestureDetector>
             <ScrollView
+              ref={scrollRef}
               keyboardShouldPersistTaps="handled"
+              automaticallyAdjustKeyboardInsets
               contentContainerStyle={{ paddingHorizontal: 20, paddingBottom: insets.bottom + Spacing.xl, gap: Spacing.md }}>
               <View style={{ alignItems: 'center', gap: 6, paddingVertical: Spacing.sm }}>
                 <Pressable
@@ -430,8 +453,14 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
                 accessibilityLabel="Name"
                 maxLength={120}
                 testID="welcome-name"
+                onLayout={place('name')}
+                onFocus={reveal('name')}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => titleRef.current?.focus()}
               />
               <TextInput
+                ref={titleRef}
                 value={title}
                 onChangeText={setTitle}
                 editable={!isDemo}
@@ -441,8 +470,13 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
                 accessibilityLabel="Job title"
                 maxLength={120}
                 testID="welcome-title"
+                onFocus={reveal('name')}
+                returnKeyType="next"
+                submitBehavior="submit"
+                onSubmitEditing={() => companyRef.current?.focus()}
               />
               <TextInput
+                ref={companyRef}
                 value={company}
                 onChangeText={setCompany}
                 editable={!isDemo}
@@ -452,6 +486,8 @@ export function WelcomeOverlay({ onDone }: { onDone: () => void }) {
                 accessibilityLabel="Company"
                 maxLength={120}
                 testID="welcome-company"
+                onFocus={reveal('name')}
+                returnKeyType="done"
               />
 
               <Text variant="subhead" tone="secondary" style={{ fontWeight: '600', marginTop: Spacing.xs }}>
