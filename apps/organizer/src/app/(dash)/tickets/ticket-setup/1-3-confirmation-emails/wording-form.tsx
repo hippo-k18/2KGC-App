@@ -1,7 +1,15 @@
 'use client';
 
-import { useState } from 'react';
-import { DEFAULT_WORDING_HINTS, WORDING_LIMITS, type ConfirmationWording } from '@kgc/scripts/src/lib/confirmation-wording';
+import { useEffect, useState } from 'react';
+import {
+  BUTTON_TEXT_MAX,
+  BUTTON_URL_MAX,
+  DEFAULT_WORDING_HINTS,
+  WORDING_LIMITS,
+  buttonProblems,
+  wordingButtonHref,
+  type ConfirmationWording,
+} from '@kgc/scripts/src/lib/confirmation-wording';
 import { ActionForm, Field, FormActions, FormBanner, SubmitButton, Textarea, useFormAction } from '../../../form';
 import { wordingFormAction, type NoteFormState } from './actions';
 
@@ -22,6 +30,78 @@ function Locked({ children }: { children: string }) {
       <strong style={{ letterSpacing: '.04em', textTransform: 'uppercase', fontSize: 10 }}>Always included</strong>
       <div>{children}</div>
     </div>
+  );
+}
+
+/**
+ * The optional button under the intro (T534): text and link, checked as they
+ * change, with the button drawn as it will look. An error shows once a field
+ * has been left or the form sent, so typing the text first does not shout
+ * about the missing link.
+ */
+function ButtonSection({ initial, serverErrors }: { initial: { buttonText: string; buttonUrl: string }; serverErrors?: Record<string, string> }) {
+  const [text, setText] = useState(initial.buttonText);
+  const [url, setUrl] = useState(initial.buttonUrl);
+  const [touched, setTouched] = useState({ buttonText: false, buttonUrl: false });
+  useEffect(() => {
+    if (serverErrors && Object.keys(serverErrors).length) setTouched({ buttonText: true, buttonUrl: true });
+  }, [serverErrors]);
+  const problems = buttonProblems({ buttonText: text, buttonUrl: url });
+  const href = text.trim() && !problems.buttonText && !problems.buttonUrl ? wordingButtonHref(url) : null;
+
+  return (
+    <fieldset style={{ border: 0, margin: '4px 0 6px', minWidth: 0, padding: 0 }}>
+      <legend style={{ fontSize: 14, fontWeight: 600, marginBottom: 2, padding: 0 }}>Button (optional)</legend>
+      <p className="muted" style={{ fontSize: 12, margin: '0 0 10px', maxWidth: 560 }}>
+        Shown under the intro. Leave both boxes blank for no button.
+      </p>
+      <Field
+        name="buttonText"
+        label="Button text"
+        hint="For example: Shop KGC merch"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => setTouched((t) => ({ ...t, buttonText: true }))}
+        error={touched.buttonText ? problems.buttonText : undefined}
+        maxLength={BUTTON_TEXT_MAX}
+        width="lg"
+      />
+      <Field
+        name="buttonUrl"
+        label="Button link"
+        hint="A page on our website, such as /tickets/merch, or a full address starting with https://"
+        value={url}
+        onChange={(e) => setUrl(e.target.value)}
+        onBlur={() => setTouched((t) => ({ ...t, buttonUrl: true }))}
+        error={touched.buttonUrl ? problems.buttonUrl : undefined}
+        maxLength={BUTTON_URL_MAX}
+        width="xl"
+        inputMode="url"
+        autoComplete="off"
+        spellCheck={false}
+      />
+      {href ? (
+        <div style={{ margin: '2px 0 12px' }} aria-label="Button preview">
+          <span
+            style={{
+              background: '#1c2b4a',
+              borderRadius: 4,
+              color: '#ffffff',
+              display: 'inline-block',
+              fontSize: 15,
+              fontWeight: 600,
+              lineHeight: 1.2,
+              padding: '12px 24px',
+            }}
+          >
+            {text.trim().replace(/\s+/g, ' ')}
+          </span>
+          <div className="muted" style={{ fontSize: 12, marginTop: 6, wordBreak: 'break-all' }}>
+            Opens {href}
+          </div>
+        </div>
+      ) : null}
+    </fieldset>
   );
 }
 
@@ -65,6 +145,10 @@ export function WordingForm({ values, testTo }: { values: ConfirmationWording; t
         maxLength={WORDING_LIMITS.intro}
         width="xl"
       />
+      <ButtonSection
+        initial={{ buttonText: values.buttonText, buttonUrl: values.buttonUrl }}
+        serverErrors={state.fieldErrors}
+      />
       <Locked>
         Order details, the price, the View your ticket link and the badge and registration desk instructions.
       </Locked>
@@ -80,8 +164,8 @@ export function WordingForm({ values, testTo }: { values: ConfirmationWording; t
       />
       <Locked>The footer with the dates, the venue and how to reach us.</Locked>
       <p className="muted" style={{ fontSize: 12, margin: '0 0 10px' }}>
-        You can use {'{firstName}'}, {'{eventName}'} and {'{ticketType}'} in any field. They are filled in for each
-        buyer.
+        You can use {'{firstName}'}, {'{eventName}'} and {'{ticketType}'} in the subject, heading, intro and
+        sign-off. They are filled in for each buyer.
       </p>
       <FormActions style={{ marginTop: 8 }}>
         <SubmitButton name="intent" value="save">
