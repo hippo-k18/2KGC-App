@@ -1,29 +1,35 @@
 /**
- * The in-app banner (T523): which announcements slide in at the top of the
- * screen while the app is open, and in what order. Pure, so the rules are
- * pinned by `banner-core.test.ts` without a renderer or storage.
+ * The in-app banner (T523, reworked in T539): which announcements slide in at
+ * the top of the screen while the app is open. Pure, so the rules are pinned
+ * by `banner-core.test.ts` without a renderer or storage.
  *
  * No push reaches a phone today (the app never registers for it), so this is
- * the main way an announcement or a sponsor message gets noticed. It has to
- * catch what arrived while the app was closed, once, on the next open or
- * return to the foreground.
+ * the main way an announcement or a sponsor message gets noticed. It catches
+ * what arrived while the app was closed, once, on the next open or return to
+ * the foreground.
  *
  * ── The mark ────────────────────────────────────────────────────────────────
  *
- * One number per account on this phone: the `createdAt` (server time, ms) of
- * the newest announcement a banner has been shown for. Everything newer is
- * waiting; everything at or below it never shows again.
+ * One number per account and conference on this phone: the `createdAt`
+ * (server time, ms) of the newest announcement a banner has covered.
+ * Everything newer is waiting; everything at or below it never shows again.
  *
- * The mark moves when a banner is shown, not when it is queued, so a crash or
- * a kill halfway through the queue loses nothing: the rest are still newer
- * than the mark on the next open. Banners go oldest first, so each one shown
- * also covers anything older that was folded into "+N more".
+ * ── Calm by design (T539) ───────────────────────────────────────────────────
  *
- * ── The first run on a phone ────────────────────────────────────────────────
+ * The owner on build 8: "when I first join the conference I am bombarded with
+ * notifications". Two causes. The first run counted the last 24 hours, up to
+ * three banners in a row; and the announcement list is empty for a moment
+ * before its first delivery, which planned a first run against nothing, set
+ * the mark to 0 and then treated the whole list as news. Now:
  *
- * With no mark yet, only the last 24 hours count (newest three at most), not
- * the whole backlog. When there is nothing that recent the mark is set to the
- * newest announcement straight away, so the backlog never comes back.
+ * - nothing is planned until the list has been delivered once;
+ * - first entry to a conference marks everything already there as seen and
+ *   shows nothing (the list itself still says what is new);
+ * - a catch-up is ONE banner, the newest, with "+N more" for the rest;
+ * - at most one banner per `BANNER_MIN_GAP_MS`: whatever arrives in between
+ *   waits and is folded into the next banner. The demo's auto-replies and an
+ *   organizer posting three corrections in a minute make one banner, not a
+ *   stream of them.
  *
  * Separate from `announcements-seen.ts`, which is "has the list been opened":
  * a banner that slid past is not the same as having read the list, so the
@@ -50,20 +56,19 @@ export interface BannerItem {
 /** How long a banner stays before it slides away by itself. */
 export const BANNER_SHOW_MS = 5000;
 
-/** At most this many banners from one batch; the rest are "+N more". */
-export const BANNER_QUEUE_MAX = 3;
-
-/** On a phone's first run, how far back counts as news. */
-export const BANNER_FIRST_RUN_MS = 24 * 60 * 60 * 1000;
+/** At most one banner in this long, however many arrive. */
+export const BANNER_MIN_GAP_MS = 30_000;
 
 export interface BannerPlan {
-  /** To add to the queue, oldest first. */
-  enqueue: BannerItem[];
+  /** The one banner to show now, or null. */
+  show: BannerItem | null;
   /**
-   * A mark to store now, or null to leave it. Only set on a first run with
-   * nothing recent to show, so the backlog is handled without a banner.
+   * A mark to store now, or null to leave it. Set on the first entry, so
+   * everything already there is seen without a banner.
    */
   mark: number | null;
+  /** When to plan again because the gap held something back; null if nothing waits. */
+  retryAtMs: number | null;
 }
 
 type Timed = BannerItem & { createdAtMs: number };
@@ -75,38 +80,45 @@ function timedOnly(items: readonly BannerItem[]): Timed[] {
 }
 
 /**
- * Decide what a delivery of the announcement list adds to the queue. Run on
- * every delivery and on every return to the foreground.
+ * Decide what to show for a delivery of the announcement list. Run on every
+ * delivery, on every return to the foreground and when `retryAtMs` comes.
  *
- * `mark` is the stored mark, or null on this account's first run on this
- * phone. `skip` holds ids already queued or on screen.
+ * `items` is null until the list has been delivered once. `mark` is the
+ * stored mark, or null on this account's first entry to this conference on
+ * this phone. `skip` holds ids on screen. `lastShownAtMs` is when the last
+ * banner went up.
  */
 export function planBanners(input: {
-  items: readonly BannerItem[];
+  items: readonly BannerItem[] | null;
   mark: number | null;
   nowMs: number;
   skip?: ReadonlySet<string>;
+  lastShownAtMs?: number | null;
 }): BannerPlan {
+  const none: BannerPlan = { show: null, mark: null, retryAtMs: null };
+  if (input.items === null) return none;
   const timed = timedOnly(input.items);
-  const firstRun = input.mark === null;
-  const waiting = timed
-    .filter((i) =>
-      firstRun ? input.nowMs - i.createdAtMs <= BANNER_FIRST_RUN_MS : i.createdAtMs > input.mark!,
-    )
-    .filter((i) => !input.skip?.has(i.id))
-    .sort((a, b) => a.createdAtMs - b.createdAtMs);
 
-  if (firstRun && waiting.length === 0 && !(input.skip?.size)) {
-    return { enqueue: [], mark: timed.reduce((m, i) => Math.max(m, i.createdAtMs), 0) };
+  if (input.mark === null) {
+    return { ...none, mark: timed.reduce((m, i) => Math.max(m, i.createdAtMs), 0) };
   }
 
-  const shown = waiting.slice(-BANNER_QUEUE_MAX);
-  const folded = waiting.length - shown.length;
-  if (folded > 0) shown[shown.length - 1] = { ...shown[shown.length - 1], more: folded };
-  return { enqueue: shown, mark: null };
+  const waiting = timed
+    .filter((i) => i.createdAtMs > input.mark! && !input.skip?.has(i.id))
+    .sort((a, b) => a.createdAtMs - b.createdAtMs);
+  if (waiting.length === 0) return none;
+
+  const last = input.lastShownAtMs ?? null;
+  if (last !== null && input.nowMs - last < BANNER_MIN_GAP_MS) {
+    return { ...none, retryAtMs: last + BANNER_MIN_GAP_MS };
+  }
+
+  const newest = waiting[waiting.length - 1];
+  const folded = waiting.length - 1;
+  return { show: folded > 0 ? { ...newest, more: folded } : newest, mark: null, retryAtMs: null };
 }
 
-/** The mark once `item` has been shown. Never moves backwards. */
+/** The mark once `item` has been shown; it covers what "+N more" folded in. Never moves backwards. */
 export function markAfterShow(mark: number | null, item: BannerItem): number | null {
   if (typeof item.createdAtMs !== 'number') return mark;
   return Math.max(mark ?? 0, item.createdAtMs);
@@ -115,18 +127,6 @@ export function markAfterShow(mark: number | null, item: BannerItem): number | n
 /** "+2 more in Announcements". */
 export function moreLabel(more: number | undefined): string {
   return more && more > 0 ? `+${more} more in Announcements` : '';
-}
-
-/** Append, keeping one entry per id. */
-export function enqueueBanners(queue: readonly BannerItem[], add: readonly BannerItem[]): BannerItem[] {
-  const ids = new Set(queue.map((i) => i.id));
-  const out = [...queue];
-  for (const item of add) {
-    if (ids.has(item.id)) continue;
-    ids.add(item.id);
-    out.push(item);
-  }
-  return out;
 }
 
 /** Where tapping a banner goes. */

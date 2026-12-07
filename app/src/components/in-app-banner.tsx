@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AccessibilityInfo, AppState, Platform, Pressable, View } from 'react-native';
+import * as Haptics from 'expo-haptics';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Easing,
@@ -16,6 +17,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import { CategoryTile } from '@/components/category-tile';
 import { SponsorLogo } from '@/components/sponsor-logo';
+import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -23,7 +25,6 @@ import { useAnnouncements } from '@/lib/data/announcements';
 import {
   BANNER_SHOW_MS,
   bannerTarget,
-  enqueueBanners,
   markAfterShow,
   moreLabel,
   parseMark,
@@ -32,14 +33,27 @@ import {
   type BannerItem,
 } from '@/lib/data/banner-core';
 import { useSponsors } from '@/lib/data/directory';
+import { scopedKey } from '@/lib/conference/conference';
 
-/** Per account, on this phone only. See `banner-core.ts` for what the mark is. */
-const MARK_KEY = (uid: string) => `kgc.bannerMark.${uid}`;
+/**
+ * Per account and conference, on this phone only (live keys are unchanged).
+ * See `banner-core.ts` for what the mark is.
+ */
+const MARK_KEY = (uid: string) => scopedKey(`kgc.bannerMark.${uid}`);
 const ANNOUNCEMENTS_PATH = '/community/announcements';
 const LOGO = 36;
 /** A swipe up past this, or a flick, dismisses. */
 const DISMISS_DRAG = 28;
 const DISMISS_VELOCITY = 500;
+/** A pull down past this expands the banner, as iOS notifications do. */
+const EXPAND_DRAG = 36;
+const haptic = (kind: 'show' | 'tick') => {
+  if (Platform.OS === 'web') return;
+  void (kind === 'show'
+    ? Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light)
+    : Haptics.selectionAsync()
+  ).catch(() => undefined);
+};
 const ENTER_SPRING = { damping: 20, stiffness: 260, mass: 0.8 } as const;
 
 /**
@@ -53,9 +67,23 @@ const ENTER_SPRING = { damping: 20, stiffness: 260, mass: 0.8 } as const;
  * rules for what shows, in what order and when it is marked are all in
  * `banner-core.ts`.
  *
- * A tap opens the item (the sponsor for a sponsor message, Announcements for
- * anything else), a swipe up dismisses it, and it slides away by itself after
- * five seconds. Several wait their turn, one at a time.
+ * Calm (T539): first entry to a conference shows nothing for what is already
+ * there, a catch-up is one banner with "+N more", and at most one banner goes
+ * up every 30 seconds (`banner-core.ts`).
+ *
+ * Gestures, as iOS notification banners:
+ * - tap opens the item (the sponsor for a sponsor message, Announcements for
+ *   anything else);
+ * - swipe up dismisses it;
+ * - pull down expands it in place to the whole message and stops its timer,
+ *   the way pulling a notification down opens its long look; a tap then opens
+ *   the item. We expand rather than open on a pull because a pull that lands
+ *   on a banner is often meant for the screen under it, and expanding is
+ *   undone with a swipe up, where an accidental open is a navigation.
+ * - the close button dismisses it, for anyone who does not swipe.
+ * It slides away by itself after five seconds unless expanded. It covers only
+ * its own card: touches outside it reach the screen, including the top of a
+ * list and its pull to refresh.
  *
  * Push stays optional and separate: nothing here registers for it.
  *
@@ -66,14 +94,17 @@ const ENTER_SPRING = { damping: 20, stiffness: 260, mass: 0.8 } as const;
 export function InAppBanner({ uid }: { uid: string }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { announcements } = useAnnouncements();
+  const { announcements, ready } = useAnnouncements();
   const { byId: sponsorsById } = useSponsors();
 
   /** `undefined` while the stored mark loads; nothing is planned until it has. */
   const [mark, setMark] = useState<number | null | undefined>(undefined);
-  const [queue, setQueue] = useState<BannerItem[]>([]);
-  const queueRef = useRef(queue);
-  queueRef.current = queue;
+  /** At most one banner at a time (T539). */
+  const [current0, setCurrent] = useState<BannerItem | null>(null);
+  const currentRef = useRef(current0);
+  currentRef.current = current0;
+  /** When the last banner went up, for the 30 s gap. */
+  const lastShownAt = useRef<number | null>(null);
   const [active, setActive] = useState(AppState.currentState === 'active');
   /** Bumped on every return to the foreground, to plan again. */
   const [wake, setWake] = useState(0);
@@ -81,7 +112,7 @@ export function InAppBanner({ uid }: { uid: string }) {
   useEffect(() => {
     let cancelled = false;
     setMark(undefined);
-    setQueue([]);
+    setCurrent(null);
     AsyncStorage.getItem(MARK_KEY(uid))
       .then((raw) => !cancelled && setMark(parseMark(raw)))
       .catch(() => !cancelled && setMark(null));
@@ -104,14 +135,14 @@ export function InAppBanner({ uid }: { uid: string }) {
       if (state === 'active') setWake((n) => n + 1);
       // A banner on screen when the app went away has been shown (and
       // marked); coming back must not show it a second time.
-      else setQueue((q) => q.slice(1));
+      else setCurrent(null);
     });
     return () => sub.remove();
   }, []);
 
   useEffect(() => {
     const sample = previewBanner(process.env.EXPO_PUBLIC_BANNER_PREVIEW);
-    if (sample) setQueue((q) => enqueueBanners(q, [sample]));
+    if (sample) setCurrent(sample);
   }, []);
 
   const items = useMemo<BannerItem[]>(
@@ -126,20 +157,31 @@ export function InAppBanner({ uid }: { uid: string }) {
     [announcements],
   );
 
-  // On every delivery, every foreground and every move of the mark.
+  /** Bumped when the 30 s gap has passed with something waiting. */
+  const [tick, setTick] = useState(0);
+
+  // On every delivery, every foreground, every move of the mark, and when a
+  // banner leaves or the gap ends. One banner at a time.
   useEffect(() => {
-    if (mark === undefined || !active) return;
+    if (mark === undefined || !active || currentRef.current) return;
     const plan = planBanners({
-      items,
+      items: ready ? items : null,
       mark,
       nowMs: Date.now(),
-      skip: new Set(queueRef.current.map((i) => i.id)),
+      lastShownAtMs: lastShownAt.current,
     });
     if (plan.mark !== null) storeMark(plan.mark);
-    if (plan.enqueue.length) setQueue((q) => enqueueBanners(q, plan.enqueue));
-  }, [items, mark, active, wake, storeMark]);
+    if (plan.show) {
+      lastShownAt.current = Date.now();
+      setCurrent(plan.show);
+    }
+    if (plan.retryAtMs !== null) {
+      const t = setTimeout(() => setTick((n) => n + 1), Math.max(0, plan.retryAtMs - Date.now()) + 50);
+      return () => clearTimeout(t);
+    }
+  }, [items, ready, mark, active, wake, tick, current0, storeMark]);
 
-  const current = active ? (queue[0] ?? null) : null;
+  const current = active ? current0 : null;
 
   // Shown is when it counts as seen: a crash later in the queue loses nothing.
   useEffect(() => {
@@ -150,7 +192,7 @@ export function InAppBanner({ uid }: { uid: string }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [current?.id]);
 
-  const done = useCallback(() => setQueue((q) => q.slice(1)), []);
+  const done = useCallback(() => setCurrent(null), []);
 
   // Somebody already reading Announcements does not need it slid over the list.
   const onTheList = pathname === ANNOUNCEMENTS_PATH;
@@ -205,6 +247,9 @@ function BannerCard({
   const drag = useSharedValue(0);
   const leaving = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** Pulled down: the whole message, no timer (T539). */
+  const [expanded, setExpanded] = useState(false);
+  const expandedRef = useRef(false);
   /**
    * With VoiceOver or TalkBack on, the banner stays until it is opened or
    * dismissed: five seconds is less than it takes to hear it read and reach it.
@@ -237,11 +282,25 @@ function BannerCard({
   }, []);
   const startTimer = useCallback(() => {
     stopTimer();
-    if (!sticky && !leaving.current && !screenReader.current) timer.current = setTimeout(leave, BANNER_SHOW_MS);
+    if (!sticky && !leaving.current && !screenReader.current && !expandedRef.current) {
+      timer.current = setTimeout(leave, BANNER_SHOW_MS);
+    }
   }, [sticky, leave, stopTimer]);
+  const expand = useCallback(() => {
+    if (expandedRef.current) return;
+    expandedRef.current = true;
+    setExpanded(true);
+    stopTimer();
+    haptic('tick');
+  }, [stopTimer]);
+  const dismiss = useCallback(() => {
+    haptic('tick');
+    leave();
+  }, [leave]);
 
   useEffect(() => {
     enter.value = reduce ? withTiming(1, { duration: 180 }) : withSpring(1, ENTER_SPRING);
+    if (!sticky) haptic('show');
     startTimer();
     let live = true;
     AccessibilityInfo.isScreenReaderEnabled()
@@ -269,16 +328,18 @@ function BannerCard({
       scheduleOnRN(stopTimer);
     })
     .onUpdate((e) => {
-      // Up follows the finger; down gives a little and springs back.
-      drag.value = e.translationY < 0 ? e.translationY : e.translationY * 0.15;
+      // Up follows the finger; down follows with resistance, like a
+      // notification being pulled open, and springs back on release.
+      drag.value = e.translationY < 0 ? e.translationY : Math.min(e.translationY * 0.45, 48);
     })
     .onEnd((e) => {
       if (drag.value < -DISMISS_DRAG || e.velocityY < -DISMISS_VELOCITY) {
-        scheduleOnRN(leave);
-      } else {
-        drag.value = withSpring(0, ENTER_SPRING);
-        scheduleOnRN(startTimer);
+        scheduleOnRN(dismiss);
+        return;
       }
+      if (e.translationY > EXPAND_DRAG || e.velocityY > DISMISS_VELOCITY) scheduleOnRN(expand);
+      drag.value = withSpring(0, ENTER_SPRING);
+      scheduleOnRN(startTimer);
     });
 
   const style = useAnimatedStyle(() => {
@@ -329,9 +390,14 @@ function BannerCard({
             accessibilityLiveRegion="polite"
             // The swipe up, for VoiceOver and TalkBack: a named action, and
             // VoiceOver's two-finger scrub.
-            accessibilityActions={[{ name: 'activate' }, { name: 'dismiss', label: 'Dismiss' }]}
+            accessibilityActions={[
+              { name: 'activate' },
+              { name: 'dismiss', label: 'Dismiss' },
+              { name: 'expand', label: 'Show all' },
+            ]}
             onAccessibilityAction={(e) => {
               if (e.nativeEvent.actionName === 'dismiss') leave();
+              else if (e.nativeEvent.actionName === 'expand') expand();
               else {
                 onOpen();
                 leave();
@@ -355,11 +421,11 @@ function BannerCard({
               <Text variant="caption" tone="secondary" numberOfLines={1} style={{ fontWeight: '600' }}>
                 {eyebrow}
               </Text>
-              <Text variant="heading" numberOfLines={1}>
+              <Text variant="heading" numberOfLines={expanded ? 4 : 1}>
                 {item.title}
               </Text>
               {item.body ? (
-                <Text variant="subhead" tone="secondary" numberOfLines={2}>
+                <Text variant="subhead" tone="secondary" numberOfLines={expanded ? 12 : 2}>
                   {item.body}
                 </Text>
               ) : null}
@@ -369,6 +435,24 @@ function BannerCard({
                 </Text>
               ) : null}
             </View>
+            {/* A clear close, for anyone who does not swipe. */}
+            <Pressable
+              onPress={dismiss}
+              testID="in-app-banner-close"
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss"
+              hitSlop={10}
+              style={({ pressed }) => ({
+                alignSelf: 'flex-start',
+                width: 28,
+                height: 28,
+                borderRadius: 14,
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: pressed ? colors.surfacePressed : colors.background,
+              })}>
+              <Icon name="xmark" size={12} color={colors.textSecondary} />
+            </Pressable>
           </Pressable>
           <View
             style={{

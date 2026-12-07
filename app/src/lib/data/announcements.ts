@@ -28,7 +28,9 @@ export function useAnnouncements() {
     [],
     (id, d) => ({ id, ...d }) as Announcement,
   );
-  return { announcements: data ?? [], error, retry };
+  // `ready`: delivered at least once. The banner plans nothing before that,
+  // or the empty first frame reads as "no announcements yet" (T539).
+  return { announcements: data ?? [], ready: data !== null, error, retry };
 }
 
 /**
