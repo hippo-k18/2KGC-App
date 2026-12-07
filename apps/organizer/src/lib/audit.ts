@@ -40,6 +40,18 @@ export interface AuditEntry {
      */
     | 'checkin.manual'
     | 'checkin.undo'
+    /**
+     * The attendee-facing kiosk (T535): a check-in it made, a kiosk started or
+     * ended with its PIN, a PIN locked out, and a person whose email address
+     * was typed wrong too many times there. A badge reprinted at the desk is
+     * here too, because a second badge for one person is worth a trail.
+     */
+    | 'checkin.kiosk'
+    | 'kiosk.start'
+    | 'kiosk.exit'
+    | 'kiosk.pinLocked'
+    | 'kiosk.personLocked'
+    | 'badge.reprint'
     | 'checkinList.create'
     /**
      * The money actions. These are the entries that matter most in this log —

@@ -173,14 +173,29 @@ export function DeskTable({ listId, rows }: { listId: string; rows: DeskRow[] })
                           talk to registration
                         </span>
                       ) : r.checkedIn ? (
-                        <button
-                          type="button"
-                          className="btn btn-default btn-sm"
-                          disabled={working}
-                          onClick={() => run(r.id, () => undoCheckInAction(listId, r.id))}
-                        >
-                          {working ? '…' : '↺ Undo'}
-                        </button>
+                        <span style={{ display: 'inline-flex', gap: 6 }}>
+                          {/*
+                            The kiosk's badge, printed again (T535): a jammed
+                            label, a lost badge, or somebody the kiosk sent to
+                            the desk because they were already checked in.
+                          */}
+                          <a
+                            className="btn btn-default btn-sm"
+                            href={`/attendees/check-in-and-checkout/badge?reg=${encodeURIComponent(r.id)}`}
+                            target="_blank"
+                            rel="noopener"
+                          >
+                            Reprint
+                          </a>
+                          <button
+                            type="button"
+                            className="btn btn-default btn-sm"
+                            disabled={working}
+                            onClick={() => run(r.id, () => undoCheckInAction(listId, r.id))}
+                          >
+                            {working ? '…' : '↺ Undo'}
+                          </button>
+                        </span>
                       ) : (
                         <button
                           type="button"

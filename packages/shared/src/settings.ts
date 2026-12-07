@@ -68,6 +68,8 @@ export const SETTINGS_KEYS = {
    * sign-in and it holds nothing but the switches.
    */
   appContent: "appContent",
+  /** Attendees > Name Badges: the badge a kiosk or a reprint prints (T535). Not public. */
+  badgeLayout: "badgeLayout",
 } as const;
 
 /**
@@ -189,6 +191,17 @@ export interface AppContentSettings {
   sources: AppContentSources;
 }
 
+/**
+ * `settings/badgeLayout` (T535): the one badge the kiosk prints and the desk
+ * reprints. `size` is a `BadgeSize` ("4x3" or "a6"), stored as a string.
+ */
+export interface BadgeLayoutSettings {
+  size: string;
+  showTitle: boolean;
+  showCompany: boolean;
+  showLogo: boolean;
+}
+
 /** Key → value shape. The map every install indexes to get a typed bag. */
 export interface SettingsValues {
   branding: BrandingSettings;
@@ -198,6 +211,7 @@ export interface SettingsValues {
   sponsorTiers: SponsorTierSettings;
   attendeeCategories: AttendeeCategorySettings;
   appContent: AppContentSettings;
+  badgeLayout: BadgeLayoutSettings;
 }
 
 /**
@@ -262,6 +276,7 @@ export const SETTINGS_DEFAULTS: SettingsValues = {
   sponsorTiers: { tiers: DEFAULT_SPONSOR_TIERS },
   attendeeCategories: { categories: DEFAULT_ATTENDEE_CATEGORIES, ticketRules: [] },
   appContent: { sources: APP_CONTENT_DEFAULTS },
+  badgeLayout: { size: "4x3", showTitle: true, showCompany: true, showLogo: true },
 };
 
 /** The installs that can read a settings document. */
@@ -609,6 +624,16 @@ export const SETTINGS_REGISTER: Register = {
         "section. Sample shows only the sample, Auto shows real data once there is any, " +
         "Real never shows the sample.",
     },
+  },
+  badgeLayout: {
+    size: {
+      status: "live",
+      readers: ["organizer"],
+      why: "The kiosk's badge and the desk's reprint use it, unless a kiosk was set up with its own size.",
+    },
+    showTitle: { status: "live", readers: ["organizer"], why: "The kiosk's badge and the desk's reprint." },
+    showCompany: { status: "live", readers: ["organizer"], why: "The kiosk's badge and the desk's reprint." },
+    showLogo: { status: "live", readers: ["organizer"], why: "The kiosk's badge and the desk's reprint." },
   },
 };
 

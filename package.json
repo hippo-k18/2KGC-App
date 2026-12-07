@@ -34,6 +34,7 @@
     "test:dashboard-feedback": "firebase emulators:exec --only firestore,storage --config firebase.dashboard-feedback-test.json --project demo-dashboard-feedback \"vitest run --config tests/dashboard-feedback/vitest.config.mts\"",
     "test:cfa": "firebase emulators:exec --only firestore --config firebase.cfa-test.json --project kgc-cfa-test \"vitest run --config vitest.cfa.mts\"",
     "test:denormalise": "firebase emulators:exec --only firestore \"vitest run tests/denormalise\"",
+    "test:kiosk": "firebase emulators:exec --only firestore --config firebase.kiosk-test.json --project demo-kiosk \"vitest run --config tests/kiosk/vitest.config.mts\"",
     "test:attendance": "firebase emulators:exec --only firestore \"vitest run tests/attendance\"",
     "test:programme": "vitest run tests/programme",
     "test:programme-import": "firebase emulators:exec --only firestore --config firebase.import-test.json --project kgc-import-test \"vitest run --config vitest.import-emulator.mts\"",

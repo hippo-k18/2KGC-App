@@ -1186,6 +1186,19 @@ describe('check-in', () => {
     await assertFails(deleteDoc(doc(asOrg(), 'scanEvents/dev_desk1_scan-1')));
   });
 
+  it('keeps kiosk stations, and their PIN hashes, away from every client (T535)', async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), 'kioskStations/k1'), {
+        eventId: 'kgc-2027', name: 'Kiosk 1', listId: 'event-door', pinHash: 'h', pinSalt: 's',
+      });
+    });
+    await assertFails(getDoc(doc(asA(), 'kioskStations/k1')));
+    await assertFails(getDoc(doc(asOrg(), 'kioskStations/k1')));
+    await assertFails(getDocs(collection(asOrg(), 'kioskStations')));
+    await assertFails(setDoc(doc(asOrg(), 'kioskStations/k2'), { eventId: 'kgc-2027', name: 'Mine' }));
+    await assertFails(updateDoc(doc(asOrg(), 'kioskStations/k1'), { pinFailures: 0 }));
+  });
+
   it('keeps the scan desks organizer-only and client-immutable', async () => {
     await assertFails(getDoc(doc(asA(), 'checkInStations/dev_desk1')));
     await assertSucceeds(getDoc(doc(asOrg(), 'checkInStations/dev_desk1')));

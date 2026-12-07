@@ -658,7 +658,7 @@ export async function checkInsByList(
  */
 const touched = new Map<string, { label: string; at: number }>();
 
-export async function touchStation(deviceId: string, label: string): Promise<void> {
+export async function touchStation(deviceId: string, label: string, kind?: 'kiosk'): Promise<void> {
   // Once a minute per station is plenty for "last seen", and saves a read and
   // a write on every scan.
   const last = touched.get(deviceId);
@@ -668,12 +668,13 @@ export async function touchStation(deviceId: string, label: string): Promise<voi
   const now = FieldValue.serverTimestamp();
   const snap = await ref.get();
   if (snap.exists) {
-    await ref.update({ label, lastSeenAt: now, updatedAt: now });
+    await ref.update({ label, lastSeenAt: now, updatedAt: now, ...(kind ? { kind } : {}) });
   } else {
     await ref.set({
       eventId: EVENT_ID,
       label,
       deviceId,
+      ...(kind ? { kind } : {}),
       lastSeenAt: now,
       createdAt: now,
       updatedAt: now,

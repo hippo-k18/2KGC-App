@@ -1675,6 +1675,11 @@ export interface CheckInDoc {
   stationId: string;
   operatorUid?: string;
   /**
+   * How an unattended kiosk found the person (T535): their badge QR, or a name
+   * search confirmed with their email address. Absent at a staffed desk.
+   */
+  kiosk?: "scan" | "search";
+  /**
    * On the Main Door list only: the Day list whose check-in also wrote this
    * one. An undo on that Day list removes it; nothing else does.
    */
@@ -1704,6 +1709,46 @@ export interface CheckInStationDoc extends BaseDoc {
   label: string;
   deviceId: string;
   lastSeenAt?: Timestamp;
+  /**
+   * `kiosk` for an unattended kiosk (T535), whose id is `kiosk_{kioskStationId}`.
+   * Absent on a staffed scanner.
+   */
+  kind?: "desk" | "kiosk";
+}
+
+/** The two badge layouts a browser prints (T535). */
+export type BadgeSize = "4x3" | "a6";
+
+/**
+ * `kioskStations/{id}` (T535). Written only by the dashboard's server actions.
+ *
+ * The PIN is stored as a salted scrypt hash and never leaves the server. The
+ * wrong-PIN count lives here rather than in the browser, so reloading the
+ * kiosk does not reset it.
+ */
+export interface KioskStationDoc {
+  eventId: string;
+  /** What the station is called on the check-in screens, e.g. "Kiosk 1". */
+  name: string;
+  /** The check-in list it counts into. */
+  listId: string;
+  badge: { enabled: boolean; size: BadgeSize };
+  pinHash: string;
+  pinSalt: string;
+  pinFailures: number;
+  pinLockedUntil?: Timestamp | Date | null;
+  /** The organizer whose session the kiosk runs on. */
+  startedBy: string;
+  startedAt: Timestamp | Date;
+  /** Set when somebody exits with the PIN. */
+  endedAt?: Timestamp | Date | null;
+  /**
+   * The organizer's session while the kiosk runs, AES-GCM sealed under the
+   * server secret and a key held only in the kiosk's cookie (T538). Removed by
+   * the PIN exit. Never sent to any client, the kiosk included.
+   */
+  heldSession?: string | null;
+  updatedAt: Timestamp | Date;
 }
 
 /** `badgeTemplates/{id}` — the renderer's input. No visual designer is planned. */

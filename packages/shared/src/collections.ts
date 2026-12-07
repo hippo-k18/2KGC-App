@@ -23,6 +23,12 @@ export const COLLECTIONS = {
   checkInLists: "checkInLists",
   checkInStations: "checkInStations",
   scanEvents: "scanEvents",
+  /**
+   * An unattended kiosk set up on Kiosk Check-in (T535): its name, list, badge
+   * choice and a hash of the PIN that ends it. Server-only: no `firestore.rules`
+   * match block, so every client read and write is refused.
+   */
+  kioskStations: "kioskStations",
   badgeTemplates: "badgeTemplates",
   badgePrintJobs: "badgePrintJobs",
   ticketTypes: "ticketTypes",

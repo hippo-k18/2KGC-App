@@ -8,6 +8,10 @@ import { requiredConsentGaps } from '@/lib/consents';
 import { ROUTES } from '@/lib/nav';
 import { GapPanel, PER_PAGE, PageHeader, Pagination, Panel, SearchInput, StatTiles, Tag, listParams, paginate } from '../../ui';
 import { PrintButton } from './print-button';
+import { BadgeLayoutForm } from './layout-form';
+import { BADGE_CSS, BadgeCard } from '@/components/badge-card';
+import { readBadgeLayout } from '@/lib/badges';
+import { badgeBand } from '@/lib/kiosk-core';
 
 export const dynamic = 'force-dynamic';
 
@@ -61,10 +65,11 @@ export default async function NameBadgesPage({
   const category = typeof sp.category === 'string' ? sp.category : undefined;
   const { page, baseParams } = listParams(sp);
 
-  const [all, { categories }, consents] = await Promise.all([
+  const [all, { categories }, consents, layout] = await Promise.all([
     listBadgeRows(),
     attendeeCategories(),
     requiredConsentGaps(),
+    readBadgeLayout(),
   ]);
 
   /**
@@ -74,6 +79,18 @@ export default async function NameBadgesPage({
    * somebody eventually hands over.
    */
   const printable = all.filter((r) => r.status === 'active');
+
+  // The kiosk badge preview (T535): the first printable person, or a stand-in.
+  const sample = printable[0];
+  const sampleCat = sample ? categories.find((c) => c.id === sample.categoryId) : undefined;
+  const sampleColour = sampleCat ? CATEGORY_COLOR_HEX[sampleCat.color] : undefined;
+  const preview = {
+    name: sample?.name ?? 'Ada Nakamura',
+    title: sample ? sample.title : 'Head of Knowledge Engineering',
+    company: sample ? sample.company : 'Graphwise',
+    band: badgeBand(sample?.ticketType ?? 'Main Conference', sampleCat && sampleColour ? { name: sampleCat.name, ...sampleColour } : undefined),
+    qr: badgeQr(sample?.qrSecret ?? 'preview-only-not-a-real-badge-code'),
+  };
 
   const needle = (q ?? '').trim().toLowerCase();
   const matched = printable.filter((r) => {
@@ -237,6 +254,33 @@ export default async function NameBadgesPage({
             : []),
         ]}
       />
+
+      <Panel>
+        <h2 className="section-header">Kiosk and reprint badge</h2>
+        <style>{BADGE_CSS + `
+          .kbadge-previews { align-items: flex-start; display: flex; flex-wrap: wrap; gap: 24px; margin-top: 14px; }
+          .kbadge-previews figure { margin: 0; }
+          .kbadge-previews figcaption { color: var(--muted, #6b7280); font-size: 12px; margin-top: 6px; }
+          .kbadge-previews .kbadge { border: 1px solid var(--hairline); border-radius: 4px; }
+          @media print { .kbadge-previews { display: none; } }
+        `}</style>
+        <p className="body-2">
+          The badge an attendee gets from a kiosk, and the one the desk reprints. A kiosk can
+          override the size when it is set up. The band is the person&rsquo;s category, or else
+          their ticket type.
+        </p>
+        <BadgeLayoutForm value={layout} />
+        <div className="kbadge-previews">
+          <figure>
+            <BadgeCard badge={preview} layout={{ ...layout, size: '4x3' }} />
+            <figcaption>4 × 3 in label{layout.size === '4x3' ? ' (default)' : ''}</figcaption>
+          </figure>
+          <figure>
+            <BadgeCard badge={preview} layout={{ ...layout, size: 'a6' }} />
+            <figcaption>A6 card{layout.size === 'a6' ? ' (default)' : ''}</figcaption>
+          </figure>
+        </div>
+      </Panel>
 
       <Panel>
         <form method="get" className="toolbar">
