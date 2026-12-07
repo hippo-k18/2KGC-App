@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  addDoc,
   collection,
   deleteDoc,
   doc,
@@ -27,7 +26,8 @@ import { compareQuestions, type Question, type Poll, type Vote } from '@/lib/dat
 // screen still imports questions, polls and the rules for ordering them from one
 // place.
 export type { Question, Poll, Vote, TallyState } from '@/lib/data/qa-core';
-export { rankQuestions, tallyState, upvoteScore } from '@/lib/data/qa-core';
+export { ownPendingQuestions, rankQuestions, tallyState, upvoteScore } from '@/lib/data/qa-core';
+export type { OwnPendingQuestion } from '@/lib/data/qa-core';
 
 /**
  * Live Q&A for a session.
@@ -99,11 +99,14 @@ export function useAskQuestion(sessionId: string | undefined) {
   const { user } = useAuth();
 
   return useCallback(
-    async (body: string): Promise<WriteResult> => {
+    async (body: string): Promise<WriteResult & { id?: string }> => {
       if (!user || !sessionId) return { ok: false, error: new Error('Not signed in') };
-      return runWrite('ask question', () =>
-        addDoc(
-          collection(getDb(), COLLECTIONS.sessions, sessionId, SUBCOLLECTIONS.questions),
+      // The id is made on the device so the screen can show the asker their own
+      // question until it is approved; see `ownPendingQuestions`.
+      const ref = doc(collection(getDb(), COLLECTIONS.sessions, sessionId, SUBCOLLECTIONS.questions));
+      const result = await runWrite('ask question', () =>
+        setDoc(
+          ref,
           {
             eventId: EVENT_ID,
             authorId: user.uid,
@@ -116,6 +119,7 @@ export function useAskQuestion(sessionId: string | undefined) {
           },
         ),
       );
+      return result.ok ? { ...result, id: ref.id } : result;
     },
     [user, sessionId],
   );

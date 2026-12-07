@@ -8,6 +8,7 @@ import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import {
+  ownPendingQuestions,
   rankQuestions,
   upvoteScore,
   useAskQuestion,
@@ -15,6 +16,7 @@ import {
   useQuestions,
   useToggleUpvote,
   useUpvoteCounts,
+  type OwnPendingQuestion,
 } from '@/lib/data/qa';
 
 /**
@@ -24,6 +26,11 @@ import {
  * `pending` and a moderator releases it. That is Whova's model and it is the
  * right one: the alternative is whatever someone types appearing on the screen
  * behind the speaker.
+ *
+ * The asker's own new question is the exception: it is kept on the device and
+ * listed first, marked "Awaiting approval", until the moderated list carries
+ * it. Nobody else sees it, and the rules are unchanged (see
+ * `ownPendingQuestions`).
  *
  * The upvote numbers are counted from the `upvotes` subcollection rather than
  * read from the question's trigger-owned `upvoteCount`, which never moves. This
@@ -48,6 +55,8 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
   const [draft, setDraft] = useState('');
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [asked, setAsked] = useState<OwnPendingQuestion[]>([]);
+  const awaiting = useMemo(() => ownPendingQuestions(questions, asked), [questions, asked]);
 
   async function submit() {
     const body = draft.trim();
@@ -61,9 +70,11 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
     setBusy(false);
     if (result.ok) {
       setDraft('');
-      // Say so plainly. A question that vanishes into moderation with no word
-      // reads as a bug, and the attendee asks it again.
-      setNotice('Sent. It appears here once approved.');
+      const id = result.id;
+      if (id) setAsked((prev) => [...prev, { id, body, askedAtMs: Date.now() }]);
+      // Say so plainly. A question held for moderation with no word reads as a
+      // bug, and the attendee asks it again.
+      setNotice('Sent. Others see it once it is approved.');
     } else {
       setNotice('Could not send that. Check your connection.');
     }
@@ -142,10 +153,40 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
           moderator gets it twice. */}
       {error ? (
         <DataErrorBanner error={error} subject="the questions for this session" onRetry={retry} />
-      ) : loading ? null : !questions?.length ? (
-        <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: 4 }}>
-          No questions yet.
-        </Text>
+      ) : null}
+
+      {awaiting.length ? (
+        <View
+          style={{
+            borderRadius: Radius.lg,
+            borderWidth: HAIRLINE,
+            borderColor: colors.hairline,
+            overflow: 'hidden',
+          }}>
+          {awaiting.map((q, i) => (
+            <View key={q.id} style={{ backgroundColor: colors.surface }}>
+              <View style={{ gap: 4, padding: Spacing.md }}>
+                <Text variant="callout">{q.body}</Text>
+                <Text variant="caption" tone="secondary">
+                  Awaiting approval
+                </Text>
+              </View>
+              {i < awaiting.length - 1 ? (
+                <View
+                  style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: Spacing.md }}
+                />
+              ) : null}
+            </View>
+          ))}
+        </View>
+      ) : null}
+
+      {error || loading ? null : !questions?.length ? (
+        awaiting.length ? null : (
+          <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: 4 }}>
+            No questions yet.
+          </Text>
+        )
       ) : (
         <View
           style={{

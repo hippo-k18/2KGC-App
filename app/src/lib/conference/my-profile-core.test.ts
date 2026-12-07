@@ -100,3 +100,19 @@ describe('initials', () => {
     expect(initialsOf('  ')).toBe('');
   });
 });
+
+describe('My profile belongs to one KGC account (T524 finding 1)', () => {
+  const p = { name: 'Sam Rivera', title: 'Data engineer', company: '', bio: '', interests: [], linkedin: '', x: '', updatedAt: 1 };
+  it('reads back only for the account it was saved under', async () => {
+    const { serializeMyProfile, storedMyProfileFor } = await import('./my-profile-core');
+    const raw = serializeMyProfile(p, 'uid-a');
+    expect(storedMyProfileFor(raw, 'uid-a')?.name).toBe('Sam Rivera');
+    expect(storedMyProfileFor(raw, 'uid-b')).toBeNull();
+    expect(storedMyProfileFor(raw, null)).toBeNull();
+  });
+  it('a copy saved before it was keyed belongs to nobody', async () => {
+    const { storedMyProfileFor } = await import('./my-profile-core');
+    expect(storedMyProfileFor(JSON.stringify(p), 'uid-a')).toBeNull();
+    expect(storedMyProfileFor('not json', 'uid-a')).toBeNull();
+  });
+});

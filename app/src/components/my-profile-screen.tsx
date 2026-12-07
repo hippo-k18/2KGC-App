@@ -16,10 +16,11 @@ import { saveMyProfileEverywhere, signedInConferences, signOutEverywhere } from 
 /**
  * "Your profile", opened from the avatar on the conference picker (T522).
  *
- * My profile lives on this phone. Saving here writes it to every conference
- * account signed in on this phone, each in its own project; a conference that
- * is signed out gets it at its next sign-in. Signing out of one conference
- * stays on that conference's Me tab; this screen signs out of all of them.
+ * My profile is the KGC account's profile (T522 addendum 2), kept on this
+ * phone only while that account is signed in. Saving here writes it to every
+ * conference account signed in on this phone, each in its own project; one
+ * not yet opened gets it on first entry. Sign out, here or on Me, signs out
+ * of everything and returns to the sign-in screen.
  */
 
 /** The round avatar on the picker: photo or initials, 52 pt. */
@@ -98,8 +99,8 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
       });
       setMessage(
         delivered.length
-          ? `Saved on this phone and in ${names(delivered)}.`
-          : 'Saved on this phone. It fills in your profile when you sign in to a conference.',
+          ? `Saved in ${names(delivered)}.`
+          : 'Saved. It fills in your profile when you open a conference.',
       );
     } catch (e) {
       setMessage((e as Error).message || 'Could not save. Try again.');
@@ -109,7 +110,7 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
   }
 
   function confirmSignOut() {
-    Alert.alert('Sign out everywhere?', `You will be signed out of ${names(signedIn)}.`, [
+    Alert.alert('Sign out everywhere?', 'This signs you out of your KGC account and every conference on this phone.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Sign out',
@@ -190,7 +191,7 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
             onPress={() => {}}
           />
           <Text variant="subhead" tone="secondary" style={{ textAlign: 'center' }}>
-            Kept on this phone and used for your profile in each conference you join.
+            Your KGC account profile. Each conference you open uses it.
           </Text>
         </View>
         {field('Name', name, setName, {
@@ -234,7 +235,7 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
           testID="my-profile-save"
         />
         {signedIn.length ? (
-          <Pressable onPress={confirmSignOut} accessibilityRole="button" style={{ paddingVertical: 12 }}>
+          <Pressable testID="my-profile-signout" onPress={confirmSignOut} accessibilityRole="button" style={{ paddingVertical: 12 }}>
             <Text variant="body" tone="danger" style={{ textAlign: 'center' }}>
               Sign out everywhere
             </Text>

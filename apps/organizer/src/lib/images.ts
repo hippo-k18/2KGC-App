@@ -4,10 +4,12 @@ import {
   COLLECTIONS,
   EVENT_ID,
   type ExhibitorDoc,
+  type RegistrationDoc,
   type SpeakerDoc,
   type SponsorDoc,
   type UserDoc,
 } from '@kgc/shared';
+import { attendeeProfiles } from './attendees-core';
 import { recordError } from './errors';
 import { db } from './firestore';
 
@@ -117,16 +119,24 @@ export async function imageCensus(): Promise<ImageCensus> {
   const sources: ImageSource[] = [];
 
   try {
-    const [speakerSnap, sponsorSnap, userSnap, exhibitorSnap] = await Promise.all([
+    const [speakerSnap, sponsorSnap, userSnap, exhibitorSnap, regSnap] = await Promise.all([
       db().collection(COLLECTIONS.speakers).where('eventId', '==', EVENT_ID).get(),
       db().collection(COLLECTIONS.sponsors).where('eventId', '==', EVENT_ID).get(),
       db().collection(COLLECTIONS.users).where('eventId', '==', EVENT_ID).get(),
       db().collection(COLLECTIONS.exhibitors).where('eventId', '==', EVENT_ID).get(),
+      db().collection(COLLECTIONS.registrations).where('eventId', '==', EVENT_ID).select('email', 'altEmails').get(),
     ]);
 
     const speakers = speakerSnap.docs.map((d) => (d.data() as SpeakerDoc).photoURL);
     const sponsors = sponsorSnap.docs.map((d) => (d.data() as SponsorDoc).logoURL);
-    const users = userSnap.docs.map((d) => (d.data() as UserDoc).photoURL);
+    // Attendee profiles only: an app account with no ticket (T477) is not an
+    // attendee, and Profile Photo Frames divides this by attendees who have
+    // signed in, which would otherwise pass 100%.
+    const attendeeUsers = attendeeProfiles(
+      userSnap.docs.map((d) => ({ data: d.data() as UserDoc })),
+      regSnap.docs.map((d) => ({ data: d.data() as RegistrationDoc })),
+    );
+    const users = attendeeUsers.map((u) => u.data.photoURL);
     const exhibitors = exhibitorSnap.docs.map((d) => (d.data() as ExhibitorDoc).logoURL);
 
     const s = tally(speakers);
@@ -169,7 +179,7 @@ export async function imageCensus(): Promise<ImageCensus> {
       {
         label: 'Attendee profile photos',
         field: 'users.photoURL',
-        total: userSnap.size,
+        total: attendeeUsers.length,
         withImage: u.n,
         hosts: u.hosts,
         // Not editable from the dashboard at all — the attendee sets it, and

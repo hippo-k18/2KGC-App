@@ -16,10 +16,9 @@ import { Redirect } from 'expo-router';
 import { signInWithEmailAndPassword } from 'firebase/auth';
 
 import { EVENT } from '@/config/event';
-import { DEMO_CONFERENCE_NAME } from '@kgc/shared';
 import { useEventSettings } from '@/lib/data/event-settings';
-import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { useConference } from '@/lib/conference/conference-gate';
+import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { DECORATIVE } from '@/components/a11y';
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
@@ -144,8 +143,7 @@ export default function LoginScreen() {
   const scheme = useScheme();
   const insets = useSafeAreaInsets();
   const { event, branding } = useEventSettings();
-  const { conference, switchConference } = useConference();
-  const isDemo = conference === 'demo';
+  const { hideDemo } = useConference();
   const { user, loading } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -429,7 +427,7 @@ export default function LoginScreen() {
             </View>
             <View style={{ gap: 6 }}>
               <Text variant="title" accessibilityRole="header" style={{ fontSize: 28 }}>
-                {isDemo ? `Sign in to the ${DEMO_CONFERENCE_NAME}` : `Sign in to ${event.shortName} ${event.year}`}
+                Sign in to {event.shortName}
               </Text>
               {branding.tagline ? (
                 <Text variant="callout" tone="secondary">
@@ -440,9 +438,8 @@ export default function LoginScreen() {
                 <Text variant="paragraph" tone="secondary" style={{ lineHeight: 22 }}>
                   {/* "3 to 7 May 2027", as the design writes the range, not "3–7". */}
                   {event.datesLong.replace(/\s*[–-]\s*/, ' to ')}, {event.venue}.{' '}
-                  {isDemo
-                    ? 'A demo event with sample people and sessions. Sign in with any email and try everything.'
-                    : 'If you have a ticket, use the email on it.'}
+                  If you have a ticket, use the email on it.
+                  {hideDemo ? '' : ' No ticket yet? Sign in anyway and try the Demo Conference.'}
                 </Text>
               ) : null}
             </View>
@@ -703,16 +700,6 @@ export default function LoginScreen() {
             <Text variant="subhead" tone="tint">
               {contactAddress(branding.supportEmail)}
             </Text>
-          </Text>
-        </Pressable>
-        {/* Back to the conference picker (T522). */}
-        <Pressable
-          testID="login-switch-conference"
-          onPress={switchConference}
-          accessibilityRole="button"
-          style={textLink}>
-          <Text variant="subhead" tone="tint" style={{ textAlign: 'center' }}>
-            {isDemo ? 'Switch to KGC 2027' : 'Switch conference'}
           </Text>
         </Pressable>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20 }}>

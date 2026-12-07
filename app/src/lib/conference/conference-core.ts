@@ -167,11 +167,13 @@ export function pickerCards(hideDemo: boolean): ConferenceId[] {
 }
 
 /**
- * A stored choice of the demo is dropped once the demo is hidden, so a kill
- * switch also moves people already in it back to the picker.
+ * A stored choice of the demo becomes KGC 2027 once the demo is hidden (T524
+ * finding 3): the kill switch moves people in it to the one conference left,
+ * and the gate stores that, so the demo is not reopened from memory when the
+ * switch is turned off again.
  */
 export function effectiveChoice(stored: ConferenceId | null, hideDemo: boolean): ConferenceId | null {
-  if (stored === 'demo' && hideDemo) return null;
+  if (stored === 'demo' && hideDemo) return 'kgc-2027';
   return stored;
 }
 
@@ -190,3 +192,47 @@ export function demoHiddenFromRest(json: unknown): boolean {
   )?.mapValue?.fields;
   return values?.hideDemoConference?.booleanValue === true;
 }
+
+/*
+ * The entry order (T522 addendum 2): sign in to the KGC account, then on the
+ * first run the profile and a short tutorial, then the picker, then the
+ * chosen conference. The KGC account is the live project's Auth.
+ */
+
+/**
+ * Which conference tree to mount, and whether it is the entry (sign-in,
+ * first-run steps, picker) rather than a chosen conference. Signed out of the
+ * KGC account means the entry, whatever was remembered: nothing opens without
+ * that one sign-in.
+ */
+export function entryState(input: { liveSignedIn: boolean; choice: ConferenceId | null }): {
+  entry: boolean;
+  tree: ConferenceId;
+} {
+  if (!input.liveSignedIn || !input.choice) return { entry: true, tree: 'kgc-2027' };
+  return { entry: false, tree: input.choice };
+}
+
+/** What the entry shows once the sign-in screen is behind the person. */
+export type EntryStep = 'wait' | 'app' | 'tutorial' | 'picker';
+
+/**
+ * Signed out, or still on the temporary password or the profile setup: the
+ * app's own screens ('app'). Then the tutorial once, then the picker.
+ * `welcome` and `tutorialSeen` are undefined while they load.
+ */
+export function entryStep(input: {
+  signedIn: boolean;
+  mustChange: boolean;
+  welcome: boolean | undefined;
+  tutorialSeen: boolean | undefined;
+}): EntryStep {
+  if (!input.signedIn || input.mustChange) return 'app';
+  if (input.welcome === undefined) return 'wait';
+  if (input.welcome) return 'app';
+  if (input.tutorialSeen === undefined) return 'wait';
+  return input.tutorialSeen ? 'picker' : 'tutorial';
+}
+
+/** Per person on this phone, not per conference: the tutorial is about the app. */
+export const tutorialStorageKey = (uid: string) => `kgc.tutorial.seen.${uid}`;

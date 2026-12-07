@@ -11,11 +11,16 @@ import {
   demoHiddenFromRest,
   DEMO_APP_NAME,
   effectiveChoice,
+  entryState,
+  entryStep,
   LIVE_APP_NAME,
   parseConferenceChoice,
   pickerCards,
   scopedStorageKey,
+  tutorialStorageKey,
 } from './conference-core';
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 
 const require = createRequire(import.meta.url);
 const { conferenceEnvProblems, assertConferenceEnv } = require('../../../config-guard.js') as {
@@ -122,8 +127,8 @@ describe('picker and kill switch', () => {
     expect(pickerCards(true)).toEqual(['kgc-2027']);
   });
 
-  it('sends a remembered demo choice back to the picker once the demo is hidden', () => {
-    expect(effectiveChoice('demo', true)).toBeNull();
+  it('moves a remembered demo choice to KGC 2027 once the demo is hidden', () => {
+    expect(effectiveChoice('demo', true)).toBe('kgc-2027');
     expect(effectiveChoice('demo', false)).toBe('demo');
     expect(effectiveChoice('kgc-2027', true)).toBe('kgc-2027');
   });
@@ -169,5 +174,54 @@ describe('app.config.js guard', () => {
         EXPO_PUBLIC_DEMO_FIREBASE_PROJECT_ID: LIVE_PROJECT_ID,
       }),
     ).toThrow();
+  });
+});
+
+describe('entry order (addendum 2): KGC account, first-run steps, picker, conference', () => {
+  it('signed out of the KGC account is always the entry, on the KGC tree, whatever was remembered', () => {
+    expect(entryState({ liveSignedIn: false, choice: null })).toEqual({ entry: true, tree: 'kgc-2027' });
+    expect(entryState({ liveSignedIn: false, choice: 'demo' })).toEqual({ entry: true, tree: 'kgc-2027' });
+    expect(entryState({ liveSignedIn: false, choice: 'kgc-2027' })).toEqual({ entry: true, tree: 'kgc-2027' });
+  });
+
+  it('signed in with no choice is the entry; with a remembered choice it opens straight there', () => {
+    expect(entryState({ liveSignedIn: true, choice: null })).toEqual({ entry: true, tree: 'kgc-2027' });
+    expect(entryState({ liveSignedIn: true, choice: 'demo' })).toEqual({ entry: false, tree: 'demo' });
+    expect(entryState({ liveSignedIn: true, choice: 'kgc-2027' })).toEqual({ entry: false, tree: 'kgc-2027' });
+  });
+
+  const base = { signedIn: true, mustChange: false, welcome: false, tutorialSeen: true };
+  it('sign-in, then the temporary password, then the profile, are the app own screens', () => {
+    expect(entryStep({ ...base, signedIn: false })).toBe('app');
+    expect(entryStep({ ...base, mustChange: true, welcome: true, tutorialSeen: false })).toBe('app');
+    expect(entryStep({ ...base, welcome: true, tutorialSeen: false })).toBe('app');
+  });
+
+  it('then the tutorial once, then the picker', () => {
+    expect(entryStep({ ...base, tutorialSeen: false })).toBe('tutorial');
+    expect(entryStep(base)).toBe('picker');
+  });
+
+  it('waits rather than flashing a step while an answer loads', () => {
+    expect(entryStep({ ...base, welcome: undefined })).toBe('wait');
+    expect(entryStep({ ...base, tutorialSeen: undefined })).toBe('wait');
+  });
+
+  it('the tutorial flag is per person, not per conference', () => {
+    expect(tutorialStorageKey('u1')).toBe('kgc.tutorial.seen.u1');
+    expect(tutorialStorageKey('u1')).not.toBe(tutorialStorageKey('u2'));
+  });
+});
+
+describe('the demo is entered with the KGC account, one way', () => {
+  const src = readFileSync(path.join(__dirname, 'demo-entry.ts'), 'utf8');
+  it('posts only to the demo exchange route and signs in only to the demo app', () => {
+    expect(src).toContain('${DEMO_AUTH_PATH}/exchange');
+    expect(src).not.toMatch(/LIVE_AUTH_PATH|\/api\/auth\//);
+    expect(src).toMatch(/signInWithCustomToken\(getFirebaseAuth\(conferences\.demo\)/);
+    expect(src.match(/signInWithCustomToken\(/g)).toHaveLength(1);
+  });
+  it('sends only the address (inside the ID token) and the typed name, title and company', () => {
+    expect(src).toMatch(/profile = my \? \{ name: my\.name, title: my\.title \?\? '', company: my\.company \?\? '' \}/);
   });
 });

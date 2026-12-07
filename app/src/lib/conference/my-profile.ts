@@ -15,9 +15,12 @@ import {
   parseMyProfile,
   parsePending,
   pendingAfterChange,
+  serializeMyProfile,
+  storedMyProfileFor,
   shouldApplyOnSignIn,
   type MyProfile,
   type MyProfileEdits,
+  type StoredProfileLike,
 } from '@/lib/conference/my-profile-core';
 import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 import { saveProfile } from '@/lib/profile/save-profile';
@@ -29,20 +32,60 @@ import { saveProfile } from '@/lib/profile/save-profile';
  */
 
 let current: MyProfile | null | undefined;
+/** The KGC account `current` was read for. */
+let currentOwner: string | null | undefined;
 const listeners = new Set<() => void>();
 const emit = () => listeners.forEach((l) => l());
 
+/** The signed-in KGC account (the live project's Auth), after its session has loaded. */
+async function kgcUid(): Promise<string | null> {
+  const auth = getFirebaseAuth(allConferences()['kgc-2027']);
+  await auth.authStateReady().catch(() => {});
+  return auth.currentUser?.uid ?? null;
+}
+
 async function load(): Promise<MyProfile | null> {
-  if (current !== undefined) return current;
-  current = parseMyProfile(await AsyncStorage.getItem(MY_PROFILE_KEY).catch(() => null));
+  const owner = await kgcUid();
+  if (current !== undefined && currentOwner === owner) return current;
+  current = storedMyProfileFor(await AsyncStorage.getItem(MY_PROFILE_KEY).catch(() => null), owner);
+  currentOwner = owner;
   emit();
   return current;
 }
 
-async function store(next: MyProfile | null): Promise<void> {
-  current = next;
+/** Forget My profile on this phone: on Sign out, it must not outlive the session. */
+async function forget(): Promise<void> {
+  current = null;
+  currentOwner = null;
   emit();
-  if (next) await AsyncStorage.setItem(MY_PROFILE_KEY, JSON.stringify(next)).catch(() => {});
+  await AsyncStorage.multiRemove([MY_PROFILE_KEY, MY_PROFILE_PENDING_KEY]).catch(() => {});
+}
+
+/** My profile as stored on this phone, once read. */
+export const loadMyProfile = load;
+
+/**
+ * The KGC account's profile is the source of My profile (T522 addendum 2).
+ * On a phone that has none yet, a KGC profile the person already set up (on
+ * another phone, or before this version) becomes it, and the demo waits for it.
+ */
+export async function adoptKgcProfile(profile: (StoredProfileLike & { onboarded?: unknown }) | null): Promise<void> {
+  if (activeConference().id !== 'kgc-2027' || !profile || profile.onboarded !== true) return;
+  if (await load()) return;
+  const next = myProfileFrom({}, profile, Date.now());
+  if (!next) return;
+  await store(next);
+  await writePending(pendingAfterChange(CONFERENCE_IDS, ['kgc-2027']));
+}
+
+async function store(next: MyProfile | null): Promise<void> {
+  const owner = await kgcUid();
+  // Never kept without a KGC account to belong to.
+  if (!owner) return;
+  current = next;
+  currentOwner = owner;
+  emit();
+  if (next) await AsyncStorage.setItem(MY_PROFILE_KEY, serializeMyProfile(next, owner)).catch(() => {});
 }
 
 async function readPending(): Promise<ConferenceId[]> {
@@ -127,13 +170,14 @@ export async function signedInConferences(): Promise<ConferenceId[]> {
   return out;
 }
 
-/** "Sign out everywhere", from the picker's profile screen. */
+/** "Sign out everywhere": every conference account on this phone, the KGC account included. */
 export async function signOutEverywhere(): Promise<void> {
   for (const id of CONFERENCE_IDS) {
     const auth = getFirebaseAuth(allConferences()[id]);
     await auth.authStateReady().catch(() => {});
     if (auth.currentUser) await signOut(auth).catch(() => {});
   }
+  await forget();
 }
 
 /**

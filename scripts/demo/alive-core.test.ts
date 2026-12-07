@@ -3,8 +3,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AUTO_REPLY_LABEL,
   MAX_DM_REPLIES,
+  articleFor,
   closingLine,
   dmReplyText,
+  introSentence,
   isFakeUid,
   planDm,
   planPost,
@@ -64,6 +66,39 @@ describe('DM replies', () => {
         expect(t).not.toMatch(/—/);
       }
     }
+  });
+});
+
+describe('DM intro grammar', () => {
+  it('puts a or an before the job title', () => {
+    expect(introSentence('Data Scientist', 'Fernway Mutual')).toBe("I'm a Data Scientist at Fernway Mutual");
+    expect(introSentence('Ontologist', 'Orchard Semantics')).toBe("I'm an Ontologist at Orchard Semantics");
+    expect(introSentence('Enterprise Architect', 'Graphwell')).toBe("I'm an Enterprise Architect at Graphwell");
+    expect(articleFor('AI Engineer')).toBe('an');
+    expect(articleFor('ML Researcher')).toBe('an');
+    expect(articleFor('CIO')).toBe('a');
+    expect(articleFor('Head of Data')).toBe('');
+    expect(introSentence('Head of Data', 'Pinecrest Media')).toBe("I'm Head of Data at Pinecrest Media");
+  });
+
+  it('reads naturally when the title or company is missing', () => {
+    expect(introSentence('', 'Quillmesh')).toBe('I work at Quillmesh');
+    expect(introSentence('  ', '')).toBe("I'm an attendee");
+    expect(introSentence('Founder', '')).toBe("I'm a Founder");
+  });
+
+  it('never sends a bare "I\'m <Title> at" or a dangling comma', () => {
+    const blank: FakePerson = { uid: 'dx-x', name: 'Sam Lee', title: '', company: '', role: 'attendee', interests: [], talks: [] };
+    for (const p of [...plan.people.filter((x) => x.role === 'attendee'), blank]) {
+      for (let s = 0; s < 6; s++) {
+        const t = dmReplyText(p, 0, `${p.uid}-${s}`);
+        expect(t).not.toMatch(/ ,|here, \.| at \.|at ,/);
+        if (p.title && !/^head of/i.test(p.title)) expect(t).not.toContain(`I'm ${p.title}`);
+      }
+    }
+    const ds = plan.people.find((x) => x.title === 'Data Scientist')!;
+    const firsts = Array.from({ length: 20 }, (_, i) => dmReplyText(ds, 0, `seed${i}`));
+    expect(firsts.some((t) => t.includes(`I'm a Data Scientist at ${ds.company}`))).toBe(true);
   });
 });
 

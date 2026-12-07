@@ -59,6 +59,43 @@ export function closingLine(): string {
   );
 }
 
+/** Letters whose spoken name starts with a vowel sound, for acronyms like "ML". */
+const VOWEL_SOUND_LETTERS = 'AEFHILMNORSX';
+
+/**
+ * "a" or "an" for a job title, or "" when it takes no article ("Head of
+ * Data"). A first word in capitals is read letter by letter ("an ML
+ * Researcher", "a CIO"); otherwise a vowel start gives "an".
+ */
+export function articleFor(title: string): '' | 'a' | 'an' {
+  const t = title.trim();
+  if (!t || /^head of\b/i.test(t)) return '';
+  const word = t.split(/\s+/)[0];
+  if (word.length > 1 && word === word.toUpperCase() && /^[A-Z]/.test(word)) {
+    return VOWEL_SOUND_LETTERS.includes(word[0]) ? 'an' : 'a';
+  }
+  return /^[aeiou]/i.test(t) ? 'an' : 'a';
+}
+
+/** "I'm a Data Scientist at Fernway", with whatever parts the profile has. */
+export function introSentence(title: string, company: string): string {
+  const t = title.trim();
+  const c = company.trim();
+  if (!t) return c ? `I work at ${c}` : "I'm an attendee";
+  const article = articleFor(t);
+  const role = article ? `${article} ${t}` : t;
+  return c ? `I'm ${role} at ${c}` : `I'm ${role}`;
+}
+
+/** ", Data Scientist at Fernway" after a name, or less when parts are missing. */
+function nameTag(title: string, company: string): string {
+  const t = title.trim();
+  const c = company.trim();
+  if (t && c) return `, ${t} at ${c}`;
+  if (t) return `, ${t}`;
+  return c ? ` from ${c}` : '';
+}
+
 /** The n-th (0-based) canned DM reply from a sample person. */
 export function dmReplyText(p: FakePerson, n: number, seed: string): string {
   const first = p.name.split(' ')[0];
@@ -76,8 +113,8 @@ export function dmReplyText(p: FakePerson, n: number, seed: string): string {
   const lines = [
     choose(
       [
-        `Hi! Nice to meet you. I'm ${p.title} at ${p.company}, mostly here for ${topic}. Which sessions are you going to?`,
-        `Hello! ${first} here, ${p.title} at ${p.company}. I'm spending most of the week in ${topic}. What brings you to the conference?`,
+        `Hi! Nice to meet you. ${introSentence(p.title, p.company)}, mostly here for ${topic}. Which sessions are you going to?`,
+        `Hello! ${first} here${nameTag(p.title, p.company)}. I'm spending most of the week in ${topic}. What brings you to the conference?`,
       ],
       seed,
     ),

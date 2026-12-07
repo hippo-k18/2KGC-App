@@ -167,3 +167,29 @@ export function initialsOf(name: string | undefined): string {
   const last = parts.length > 1 ? (parts[parts.length - 1][0] ?? '') : '';
   return (first + last).toUpperCase();
 }
+
+/*
+ * My profile belongs to one KGC account (T524 finding 1). It is stored with
+ * the uid it was saved under and read back only for that same uid, and Sign
+ * out removes it, so it can never be written into somebody else's account.
+ */
+
+/** The stored form: the profile and the KGC account it belongs to. */
+export function serializeMyProfile(p: MyProfile, ownerUid: string): string {
+  return JSON.stringify({ ...p, ownerUid });
+}
+
+/** My profile from storage, only when it was saved under this signed-in KGC account. */
+export function storedMyProfileFor(raw: unknown, uid: string | null | undefined): MyProfile | null {
+  if (!uid) return null;
+  let v: unknown = raw;
+  if (typeof raw === 'string') {
+    try {
+      v = JSON.parse(raw);
+    } catch {
+      return null;
+    }
+  }
+  if (!v || typeof v !== 'object' || (v as { ownerUid?: unknown }).ownerUid !== uid) return null;
+  return parseMyProfile(v);
+}

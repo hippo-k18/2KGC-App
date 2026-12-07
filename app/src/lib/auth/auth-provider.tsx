@@ -8,7 +8,9 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+
+import { signOutEverywhere } from '@/lib/conference/my-profile';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
 import { COLLECTIONS, EVENT_ID, type UserDoc, type WithId } from '@kgc/shared';
@@ -271,6 +273,11 @@ export function useAuth() {
   return use(AuthContext);
 }
 
+/**
+ * Sign out. One KGC account signs in to everything (T522 addendum 2), so this
+ * signs out of every conference on the phone and the gate returns to the
+ * sign-in screen.
+ */
 export async function logout() {
-  await signOut(getFirebaseAuth());
+  await signOutEverywhere();
 }

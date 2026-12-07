@@ -11,9 +11,11 @@ import { NextRequest } from '../../apps/web/node_modules/next/server.js';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => {
+  const demoGet = vi.fn(async () => ({ exists: false, get: (_f: string) => undefined as unknown, data: () => undefined }));
+  const demoSet = vi.fn(async () => undefined);
   const demoStore = {
     tag: 'demo-store',
-    collection: vi.fn(() => ({ doc: () => ({ get: async () => ({ exists: false }) }) })),
+    collection: vi.fn(() => ({ doc: () => ({ get: demoGet, set: demoSet }) })),
   };
   const demoAuthObj = {
     tag: 'demo-auth',
@@ -22,8 +24,12 @@ const m = vi.hoisted(() => {
     verifyIdToken: vi.fn(async () => ({ uid: 'u-demo' })),
   };
   return {
+    demoGet,
+    demoSet,
     demoStore,
     demoAuthObj,
+    takeAllowance: vi.fn(async () => true),
+    liveCalls: [] as string[],
     liveDb: vi.fn(() => {
       throw new Error('live db() reached from a demo route');
     }),
@@ -63,6 +69,10 @@ vi.mock('@kgc/scripts/src/lib/app-sign-in', () => ({
   ensureAppAccount: m.ensureAppAccount,
   findActiveRegistration: m.findActiveRegistration,
 }));
+vi.mock('@kgc/scripts/src/lib/rate-limit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@kgc/scripts/src/lib/rate-limit')>()),
+  takeAllowance: m.takeAllowance,
+}));
 vi.mock('@kgc/scripts/src/lib/fulfilment', () => ({ ensureRegistration: m.ensureRegistration }));
 vi.mock('@/lib/account-deletion-core', () => ({
   deleteAccountData: m.deleteAccountData,
@@ -83,6 +93,7 @@ const verifyCode = await import('@/app/api/demo/auth/verify-code/route');
 const google = await import('@/app/api/demo/auth/google/route');
 const devCode = await import('@/app/api/demo/auth/dev-code/route');
 const accountDelete = await import('@/app/api/demo/account/delete/route');
+const exchange = await import('@/app/api/demo/auth/exchange/route');
 
 function post(pathName: string, body: unknown, headers: Record<string, string> = {}) {
   return new NextRequest(`http://localhost:3200${pathName}`, {
@@ -204,14 +215,257 @@ describe('demo routes use the demo admin app', () => {
       google.POST(post('/api/demo/auth/google', { idToken: 'x' })),
       devCode.GET(new NextRequest('http://localhost:3200/api/demo/auth/dev-code?email=a@example.com')),
       accountDelete.POST(post('/api/demo/account/delete', {}, { authorization: 'Bearer abc' })),
+      exchange.POST(post('/api/demo/auth/exchange', { idToken: 'x' })),
     ]);
-    expect(responses.map((r) => r.status)).toEqual([503, 503, 503, 503, 503]);
+    expect(responses.map((r) => r.status)).toEqual([503, 503, 503, 503, 503, 503]);
+    expect(m.takeAllowance).not.toHaveBeenCalled();
     expect(m.demoDb).not.toHaveBeenCalled();
     expectDemoOnly();
   });
 
   it('loads no HubSpot, orders, Stripe, fulfilment-of-orders or live-audit module', () => {
     expect(m.forbidden).toEqual([]);
+  });
+});
+
+describe('exchange: a live ID token in, a demo custom token out', () => {
+  const LIVE = 'kgc-conference-app-and-website';
+  const DEMO = 'kgc-demo-event';
+  const good = {
+    uid: 'live-u',
+    aud: LIVE,
+    iss: `https://securetoken.google.com/${LIVE}`,
+    email: 'Live@Example.com',
+    email_verified: true,
+  };
+
+  /**
+   * The live Auth the route gets: verifyIdToken and getUser only. Any other
+   * method (createCustomToken, updateUser, setCustomUserClaims...) is recorded
+   * and throws, so a write to live fails the test that made it.
+   */
+  function useLiveAuth(verify: () => Promise<unknown>, user?: Record<string, unknown>) {
+    const allowed = {
+      verifyIdToken: vi.fn(verify),
+      getUser: vi.fn(async (uid: string) => ({ uid, email: 'live@example.com', disabled: false, ...user })),
+    };
+    const proxy = new Proxy(
+      {},
+      {
+        get(_t, prop) {
+          if (prop in allowed) return allowed[prop as keyof typeof allowed];
+          if (typeof prop !== 'string' || prop === 'then') return undefined;
+          m.liveCalls.push(prop);
+          throw new Error(`live auth.${prop} reached from the exchange`);
+        },
+      },
+    );
+    m.liveAuth.mockImplementation(() => proxy as never);
+    return allowed;
+  }
+
+  const send = (body: unknown, headers: Record<string, string> = {}) =>
+    exchange.POST(post('/api/demo/auth/exchange', body, headers));
+
+  const INVALID = { error: 'invalid-token', message: 'Sign in again to continue.' };
+
+  function expectNothingMade() {
+    expect(m.ensureAppAccount).not.toHaveBeenCalled();
+    expect(m.ensureRegistration).not.toHaveBeenCalled();
+    expect(m.demoAuthObj.createCustomToken).not.toHaveBeenCalled();
+    expect(m.demoSet).not.toHaveBeenCalled();
+  }
+
+  function expectNoLiveWrites() {
+    expect(m.liveDb).not.toHaveBeenCalled();
+    expect(m.liveCalls).toEqual([]);
+  }
+
+  beforeEach(() => {
+    m.liveCalls.length = 0;
+    m.liveAuth.mockReset();
+    m.liveAuth.mockImplementation(() => {
+      throw new Error('live adminAuth() reached from a demo route');
+    });
+    m.takeAllowance.mockReset();
+    m.takeAllowance.mockResolvedValue(true);
+    m.demoGet.mockReset();
+    m.demoGet.mockResolvedValue({ exists: false, get: () => undefined, data: () => undefined });
+  });
+
+  it('verifies against live with revocation on, then makes everything in the demo project', async () => {
+    const live = useLiveAuth(async () => good);
+    const res = await send({ idToken: 'live-token', profile: { name: 'Ada Lovelace' } }, { 'x-forwarded-for': '203.0.113.9' });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ token: 'token-for-u-code' });
+    expect(live.verifyIdToken).toHaveBeenCalledWith('live-token', true);
+    expect(live.getUser).not.toHaveBeenCalled();
+    expect(m.ensureRegistration).toHaveBeenCalledWith(m.demoStore, {
+      email: 'live@example.com',
+      name: 'Ada Lovelace',
+      ticketType: 'Demo pass',
+    });
+    expect(m.ensureAppAccount).toHaveBeenCalledWith(m.demoStore, m.demoAuthObj, {
+      email: 'live@example.com',
+      method: 'exchange',
+      name: 'Ada Lovelace',
+    });
+    expect(m.demoAuthObj.createCustomToken).toHaveBeenCalledWith('u-code');
+    // Both limiters ran against the demo store: the IP first, then the address.
+    expect(m.takeAllowance).toHaveBeenCalledTimes(2);
+    expect(m.takeAllowance.mock.calls.every((c) => c[0] === m.demoStore)).toBe(true);
+    const [ipCheck] = m.takeAllowance.mock.calls[0][1] as { id: string; kind: string }[];
+    expect(ipCheck.kind).toBe('demo-exchange-ip');
+    expect(ipCheck.id).toMatch(/^lim_demo-exchange_ip_/);
+    const [emailCheck] = m.takeAllowance.mock.calls[1][1] as { id: string; kind: string }[];
+    expect(emailCheck.kind).toBe('demo-exchange-email');
+    expectNoLiveWrites();
+  });
+
+  it('uses the no-password method, never code', async () => {
+    useLiveAuth(async () => good);
+    await send({ idToken: 'live-token' });
+    expect(m.ensureAppAccount.mock.calls[0][2]).toEqual({ email: 'live@example.com', method: 'exchange' });
+  });
+
+  it.each([
+    ['a forged token', Object.assign(new Error('invalid signature'), { code: 'auth/argument-error' })],
+    ['an expired token', Object.assign(new Error('expired'), { code: 'auth/id-token-expired' })],
+    ['a revoked token', Object.assign(new Error('revoked'), { code: 'auth/id-token-revoked' })],
+    ['a demo token (audience mismatch)', Object.assign(new Error(`Firebase ID token has incorrect "aud" claim. Expected "${LIVE}" but got "${DEMO}".`), { code: 'auth/argument-error' })],
+    ['a disabled account', Object.assign(new Error('disabled'), { code: 'auth/user-disabled' })],
+  ])('refuses %s with one answer, counted against the IP, making nothing', async (_name, err) => {
+    useLiveAuth(async () => {
+      throw err;
+    });
+    const res = await send({ idToken: 'bad' }, { 'x-forwarded-for': '203.0.113.9' });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual(INVALID);
+    expect(m.takeAllowance).toHaveBeenCalledTimes(1);
+    expect((m.takeAllowance.mock.calls[0][1] as { kind: string }[])[0].kind).toBe('demo-exchange-ip');
+    expectNothingMade();
+    expectNoLiveWrites();
+  });
+
+  it.each([
+    ['aud is the demo project', { ...good, aud: DEMO }],
+    ['iss is the demo project', { ...good, iss: `https://securetoken.google.com/${DEMO}` }],
+    ['both are the demo project', { ...good, aud: DEMO, iss: `https://securetoken.google.com/${DEMO}` }],
+    ['there is no email', { ...good, email: undefined }],
+    ['the email is unverified and the account is not server-made', { ...good, email_verified: false }],
+  ])('refuses a token that verifies but where %s', async (_name, decoded) => {
+    const live = useLiveAuth(async () => decoded);
+    const res = await send({ idToken: 'x' });
+    expect(res.status).toBe(401);
+    expect(await res.json()).toEqual(INVALID);
+    expect(live.getUser).not.toHaveBeenCalled();
+    expectNothingMade();
+    expectNoLiveWrites();
+  });
+
+  it('accepts a purchase-made account (registered claim, unverified flag) when live still holds the address', async () => {
+    const live = useLiveAuth(async () => ({ ...good, email_verified: false, registered: true }));
+    const res = await send({ idToken: 'x' });
+    expect(res.status).toBe(200);
+    expect(live.getUser).toHaveBeenCalledWith('live-u');
+    expectNoLiveWrites();
+  });
+
+  it.each([
+    ['the address has moved', { email: 'someone-else@example.com' }],
+    ['the account is disabled', { disabled: true }],
+  ])('refuses that fallback when %s', async (_name, user) => {
+    useLiveAuth(async () => ({ ...good, email_verified: false, registered: true }), user);
+    const res = await send({ idToken: 'x' });
+    expect(res.status).toBe(401);
+    expectNothingMade();
+  });
+
+  it('answers 429 before looking at the token when the IP is over its cap', async () => {
+    const live = useLiveAuth(async () => good);
+    m.takeAllowance.mockResolvedValueOnce(false);
+    const res = await send({ idToken: 'x' });
+    expect(res.status).toBe(429);
+    expect(await res.json()).toEqual({ error: 'resource-exhausted', message: 'Too many attempts. Try again later.' });
+    expect(live.verifyIdToken).not.toHaveBeenCalled();
+    expect(m.liveAuth).not.toHaveBeenCalled();
+    expectNothingMade();
+  });
+
+  it('answers 429 when the verified address is over its cap', async () => {
+    useLiveAuth(async () => good);
+    m.takeAllowance.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const res = await send({ idToken: 'x' });
+    expect(res.status).toBe(429);
+    expectNothingMade();
+  });
+
+  it('trims and caps profile fields and drops anything else', async () => {
+    useLiveAuth(async () => good);
+    const res = await send({
+      idToken: 'x',
+      profile: {
+        name: '  Ada  ',
+        title: `  ${'t'.repeat(300)}`,
+        company: ' Acme ',
+        roles: ['organizer'],
+        email: 'evil@example.com',
+        visibleInDirectory: true,
+      },
+      uid: 'someone-else',
+      method: 'code',
+    });
+    expect(res.status).toBe(200);
+    expect(m.ensureAppAccount.mock.calls[0][2]).toEqual({ email: 'live@example.com', method: 'exchange', name: 'Ada' });
+    expect(m.demoSet).toHaveBeenCalledTimes(1);
+    const [written, opts] = m.demoSet.mock.calls[0] as unknown as [Record<string, unknown>, unknown];
+    expect(opts).toEqual({ merge: true });
+    expect(Object.keys(written).sort()).toEqual(['company', 'title', 'updatedAt']);
+    expect(written.title).toBe('t'.repeat(120));
+    expect(written.company).toBe('Acme');
+  });
+
+  it('never writes over a title or company the person set in the demo', async () => {
+    useLiveAuth(async () => good);
+    m.demoGet.mockResolvedValue({
+      exists: true,
+      get: (f: string) => (f === 'title' ? 'My own title' : undefined),
+      data: () => ({ title: 'My own title' }),
+    });
+    await send({ idToken: 'x', profile: { title: 'Live title', company: 'Acme' } });
+    const [written] = m.demoSet.mock.calls[0] as unknown as [Record<string, unknown>];
+    expect(written.title).toBeUndefined();
+    expect(written.company).toBe('Acme');
+  });
+
+  it('writes no profile fields when there are none', async () => {
+    useLiveAuth(async () => good);
+    await send({ idToken: 'x', profile: { title: '   ', company: 42 } });
+    expect(m.demoSet).not.toHaveBeenCalled();
+  });
+
+  it('answers 400 to a body that is not JSON or has no token, touching nothing', async () => {
+    const notJson = new NextRequest('http://localhost:3200/api/demo/auth/exchange', {
+      method: 'POST',
+      body: '{nope',
+      headers: { 'content-type': 'application/json' },
+    });
+    const responses = [
+      await exchange.POST(notJson),
+      await send({}),
+      await send({ idToken: 42 }),
+      await send({ idToken: '' }),
+    ];
+    expect(responses.map((r) => r.status)).toEqual([400, 400, 400, 400]);
+    expect((await responses[0].json()).error).toBe('invalid-argument');
+    expect(m.takeAllowance).not.toHaveBeenCalled();
+    expect(m.liveAuth).not.toHaveBeenCalled();
+    expectNothingMade();
+  });
+
+  it('answers OPTIONS with 204', async () => {
+    const res = await exchange.OPTIONS(new NextRequest('http://localhost:3200/api/demo/auth/exchange', { method: 'OPTIONS' }));
+    expect(res.status).toBe(204);
   });
 });
 
@@ -227,8 +481,8 @@ describe('demo route sources', () => {
   };
   walk(dir);
 
-  it('finds all five routes', () => {
-    expect(files).toHaveLength(5);
+  it('finds all six routes', () => {
+    expect(files).toHaveLength(6);
   });
 
   it.each(files.map((f) => [path.relative(dir, f), f]))('%s never imports the live store', (_rel, file) => {
@@ -236,5 +490,23 @@ describe('demo route sources', () => {
     expect(src).not.toMatch(/from '@\/lib\/firestore'/);
     expect(src).not.toMatch(/hubspot|@\/lib\/errors|@\/lib\/registrations|fulfil-order|stripe/i);
     expect(src).toMatch(/from '@\/lib\/demo-firestore'/);
+    // The one live read is the exchange's token check, and only there.
+    if (!file.includes(`${path.sep}exchange${path.sep}`)) expect(src).not.toMatch(/live-id-token/);
+  });
+
+  it('the exchange mints only with the demo Auth, and no route takes a demo token to live', () => {
+    const src = readFileSync(path.join(dir, 'auth/exchange/route.ts'), 'utf8');
+    expect(src.match(/createCustomToken/g)).toHaveLength(1);
+    expect(src).toMatch(/const auth = demoAuth\(\);/);
+    expect(src).toMatch(/auth\.createCustomToken\(uid\)/);
+    for (const f of files) expect(readFileSync(f, 'utf8')).not.toMatch(/adminAuth|from '@\/lib\/firestore'/);
+  });
+
+  it('the live token check reads live Auth only: verifyIdToken and getUser, no store', () => {
+    const src = readFileSync(path.resolve(dir, '../../../lib/live-id-token.ts'), 'utf8');
+    expect(src).toMatch(/import \{ adminAuth \} from '.\/firestore'/);
+    expect(src).not.toMatch(/\bdb\(/);
+    const authCalls = [...src.matchAll(/auth\.(\w+)\(/g)].map((x) => x[1]);
+    expect(new Set(authCalls)).toEqual(new Set(['verifyIdToken', 'getUser']));
   });
 });

@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import * as SplashScreen from 'expo-splash-screen';
+import { onAuthStateChanged } from 'firebase/auth';
 import {
   createContext,
   Fragment,
@@ -11,39 +11,48 @@ import {
   type ReactNode,
 } from 'react';
 
-import { ConferencePicker } from '@/components/conference-picker';
-import { MyProfileScreen } from '@/components/my-profile-screen';
-import { useMyProfile } from '@/lib/conference/my-profile';
 import {
   CONFERENCE_CHOICE_KEY,
   demoHiddenFromRest,
   effectiveChoice,
+  entryState,
   parseConferenceChoice,
-  pickerCards,
   type ConferenceId,
 } from '@/lib/conference/conference-core';
-import { activeConference, allConferences, setActiveConference } from '@/lib/conference/conference';
-import { firestoreRestOrigin } from '@/lib/firebase/client';
+import { allConferences, setActiveConference } from '@/lib/conference/conference';
+import { firestoreRestOrigin, getFirebaseAuth } from '@/lib/firebase/client';
 
 /**
- * The conference picker at app entry (T522), and the scope everything else
- * runs in.
+ * The scope everything else runs in (T522), and the entry order of addendum 2:
+ * sign in to the KGC account, the first-run profile and tutorial, the picker,
+ * then the chosen conference.
  *
- * Until a conference is chosen nothing under the gate renders, so no Firebase
- * app is started. Once one is, `setActiveConference` runs before the children
- * render, and they render under a `key` of that conference: switching unmounts
- * the whole tree, which closes every listener of the old conference before a
- * single read goes to the new one.
+ * The KGC account is the live project's Auth, so the entry runs as the KGC
+ * 2027 tree: its own sign-in screen, temporary password and welcome sheet.
+ * The root navigator shows the tutorial and the picker once those are done.
+ * The tree renders under a `key` of its project: moving to or from the demo
+ * unmounts it, which closes every listener of the old project before a single
+ * read goes to the new one.
  */
 
 interface ConferenceContextValue {
+  /** The project the tree under the gate runs against. */
   conference: ConferenceId;
-  /** Back to the picker. The account of each conference stays signed in. */
+  /** True before a conference is open: sign-in, the first-run steps, the picker. */
+  entry: boolean;
+  /** The live kill switch: the Demo Conference card is hidden. */
+  hideDemo: boolean;
+  /** From the picker. */
+  pick: (id: ConferenceId) => void;
+  /** Back to the picker. Every account stays signed in. */
   switchConference: () => void;
 }
 
 const ConferenceContext = createContext<ConferenceContextValue>({
   conference: 'kgc-2027',
+  entry: true,
+  hideDemo: false,
+  pick: () => {},
   switchConference: () => {},
 });
 
@@ -87,8 +96,8 @@ export function ConferenceGate({ children }: { children: ReactNode }) {
   const [loaded, setLoaded] = useState(false);
   const [choice, setChoice] = useState<ConferenceId | null>(null);
   const [hideDemo, setHideDemo] = useState(false);
-  const [profileOpen, setProfileOpen] = useState(false);
-  const my = useMyProfile();
+  /** The KGC account (the live project's Auth); undefined until its session has loaded. */
+  const [liveSignedIn, setLiveSignedIn] = useState<boolean | undefined>(undefined);
 
   useEffect(() => {
     let live = true;
@@ -108,7 +117,10 @@ export function ConferenceGate({ children }: { children: ReactNode }) {
       const hidden = await readHideDemo();
       if (!live) return;
       setHideDemo(hidden);
-      setChoice(effectiveChoice(stored, hidden));
+      const next = effectiveChoice(stored, hidden);
+      // A hidden demo is forgotten, not just skipped (T524 finding 3).
+      if (next !== stored && next) void AsyncStorage.setItem(CONFERENCE_CHOICE_KEY, next).catch(() => {});
+      setChoice(next);
       setLoaded(true);
     })();
     return () => {
@@ -116,11 +128,28 @@ export function ConferenceGate({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // The picker draws its own first frame; the root navigator hides the splash
-  // once a conference is open.
+  // One sign-in for everything: the KGC account. Signed out of it (Sign out,
+  // Sign out everywhere, a deleted account) means back to the sign-in screen
+  // with nothing remembered, whichever conference was open.
+  useEffect(
+    () =>
+      onAuthStateChanged(getFirebaseAuth(allConferences()['kgc-2027']), (u) => {
+        setLiveSignedIn(Boolean(u));
+        if (!u) {
+          setChoice(null);
+          void AsyncStorage.removeItem(CONFERENCE_CHOICE_KEY).catch(() => {});
+        }
+      }),
+    [],
+  );
+
+  // The remembered choice can load after the signed-out answer: drop it too.
   useEffect(() => {
-    if (loaded && !choice) void SplashScreen.hideAsync();
-  }, [loaded, choice]);
+    if (liveSignedIn === false && choice) {
+      setChoice(null);
+      void AsyncStorage.removeItem(CONFERENCE_CHOICE_KEY).catch(() => {});
+    }
+  }, [liveSignedIn, choice]);
 
   const pick = useCallback((id: ConferenceId) => {
     setActiveConference(id);
@@ -134,32 +163,24 @@ export function ConferenceGate({ children }: { children: ReactNode }) {
     void readHideDemo().then(setHideDemo);
   }, []);
 
+  const { entry, tree } = entryState({ liveSignedIn: liveSignedIn === true, choice });
+
   const value = useMemo(
-    () => ({ conference: choice ?? 'kgc-2027', switchConference }),
-    [choice, switchConference],
+    () => ({ conference: tree, entry, hideDemo, pick, switchConference }),
+    [tree, entry, hideDemo, pick, switchConference],
   );
 
-  if (!loaded) return null;
-  if (!choice) {
-    if (profileOpen) return <MyProfileScreen my={my} onClose={() => setProfileOpen(false)} />;
-    return (
-      <ConferencePicker
-        cards={pickerCards(hideDemo)}
-        onPick={pick}
-        my={my}
-        onOpenProfile={() => setProfileOpen(true)}
-      />
-    );
-  }
+  if (!loaded || liveSignedIn === undefined) return null;
 
   // Set before the children render, so their first Firebase call already goes
-  // to the chosen conference. Idempotent, so a re-render is harmless.
-  setActiveConference(choice);
-  activeConference();
+  // to the right project. Idempotent, so a re-render is harmless.
+  setActiveConference(tree);
 
+  // Keyed by the project, not by the choice: picking KGC 2027 from the entry
+  // keeps the tree that signed in, and moving to or from the demo remounts it.
   return (
     <ConferenceContext value={value}>
-      <Fragment key={choice}>{children}</Fragment>
+      <Fragment key={tree}>{children}</Fragment>
     </ConferenceContext>
   );
 }
