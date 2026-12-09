@@ -3,7 +3,11 @@ import { collection, query, where } from 'firebase/firestore';
 
 import { COLLECTIONS, EVENT_ID, type SessionDoc, type WithId } from '@kgc/shared';
 
+import { FIXTURE_SESSIONS } from '@/data/demo/agenda';
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { useSourceModes } from '@/lib/data/app-content';
+import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useCollection } from '@/lib/data/use-collection';
 
 export type Session = WithId<SessionDoc>;
@@ -43,7 +47,8 @@ export type Session = WithId<SessionDoc>;
  * written — which is all of them.
  */
 export function useSessions() {
-  const { data, error, loading, retry } = useCollection<Session>(
+  const modes = useSourceModes();
+  const { data, error, loading, status, retry } = useCollection<Session>(
     () =>
       query(
         collection(getDb(), COLLECTIONS.sessions),
@@ -57,17 +62,25 @@ export function useSessions() {
     // without a start time would otherwise throw out of `localeCompare` and
     // cost the whole agenda, not just its own row.
     (a, b) => (a.startsAtLocal ?? '').localeCompare(b.startsAtLocal ?? ''),
+    // Drawn from the phone's last copy on a cold start (T539).
+    { snapshot: 'sessions' },
   );
 
   // `null` is preserved rather than collapsed to `[]`: every screen reading this
   // hook tells "nothing loaded" apart from "nothing to show", and filtering must
   // not turn the first into the second.
-  const sessions = useMemo(
-    () => (data ? data.filter((s) => !s.deletedAt) : null),
-    [data],
-  );
+  //
+  // In `sample` mode (the default until the 2027 programme is published) the
+  // sample programme is all there is, with no real session mixed in. In `auto`
+  // it stands in only once the server has said there are no published
+  // sessions at all (`fixture-fallback-core.ts`).
+  const { sessions, isFixture } = useMemo(() => {
+    const live = data ? data.filter((s) => !s.deletedAt) : null;
+    const chosen = withFallback('sessions', live, status, FIXTURE_SESSIONS, modes);
+    return { sessions: chosen.data, isFixture: chosen.isFixture };
+  }, [data, status, modes]);
 
-  return { sessions, error, loading, retry };
+  return { sessions, isFixture, error, loading: loading && !isFixture, retry };
 }
 
 /** Distinct days present in the agenda, in order. */
@@ -80,7 +93,11 @@ export function useDays(sessions: Session[] | null): string[] {
 
 export interface AgendaFilters {
   day: string | null;
-  trackId: string | null;
+  /**
+   * Tracks to show; a session in any one of them passes. Empty means every
+   * track, so "no filter" and "all ticked" never need telling apart.
+   */
+  trackIds: string[];
   search: string;
 }
 
@@ -122,14 +139,17 @@ export function isSearching(search: string): boolean {
  * query and the scope.
  *
  * The track filter still applies during a search, because the header carries the
- * active track's name the whole time and so that narrowing is never invisible.
+ * active tracks the whole time and so that narrowing is never invisible.
+ *
+ * Several tracks combine as "any of": somebody ticking Health Care and Finance
+ * wants both programmes, not the few sessions tagged with both.
  */
 export function filterSessions(sessions: Session[], f: AgendaFilters): Session[] {
   const needle = f.search.trim().toLowerCase();
   const day = needle ? null : f.day;
   return sessions.filter((s) => {
     if (day && s.day !== day) return false;
-    if (f.trackId && !(s.trackIds ?? []).includes(f.trackId)) return false;
+    if (f.trackIds.length && !(s.trackIds ?? []).some((t) => f.trackIds.includes(t))) return false;
     if (!needle) return true;
     return (
       s.title.toLowerCase().includes(needle) ||
@@ -137,6 +157,36 @@ export function filterSessions(sessions: Session[], f: AgendaFilters): Session[]
       (s.roomName ?? '').toLowerCase().includes(needle)
     );
   });
+}
+
+/**
+ * How many sessions each track holds, for the counts in the Tracks sheet.
+ *
+ * Counted over what the screen is showing apart from the track filter itself:
+ * the selected day, or the whole agenda while a search is active (the same
+ * scope `filterSessions` uses). So "Health Care (4)" means ticking it adds four
+ * rows to the list in front of you. Counting the whole programme instead would
+ * promise twelve and show four. A session in two tracks counts in both.
+ */
+export function countSessionsByTrack(
+  sessions: Session[],
+  scope: Pick<AgendaFilters, 'day' | 'search'>,
+): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const s of filterSessions(sessions, { ...scope, trackIds: [] })) {
+    for (const t of new Set(s.trackIds ?? [])) counts.set(t, (counts.get(t) ?? 0) + 1);
+  }
+  return counts;
+}
+
+/**
+ * What the header and empty states call the track selection: the one name, or
+ * "2 tracks". `null` when no track is selected.
+ */
+export function tracksLabel(names: string[]): string | null {
+  if (names.length === 0) return null;
+  if (names.length === 1) return names[0];
+  return `${names.length} tracks`;
 }
 
 /**
@@ -160,6 +210,67 @@ export function formatDayTab(day: string): string {
   return `${weekday} ${d} ${month}`;
 }
 
+/** `2027-05-05` → `Wednesday 5 May`, or `''` when malformed. */
+export function formatDayLong(day: string): string {
+  const [y, m, d] = (day ?? '').split('-').map(Number);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return '';
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (Number.isNaN(date.getTime())) return '';
+  const weekday = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][
+    date.getUTCDay()
+  ];
+  const month = [
+    'January', 'February', 'March', 'April', 'May', 'June',
+    'July', 'August', 'September', 'October', 'November', 'December',
+  ][m - 1];
+  if (!weekday || !month) return '';
+  return `${weekday} ${d} ${month}`;
+}
+
+/** Minutes past midnight of a `YYYY-MM-DDTHH:mm` wall clock, or null. */
+function minutesOf(local: string): number | null {
+  const time = (local ?? '').split('T')[1];
+  if (!time) return null;
+  const [h, min] = time.split(':').map(Number);
+  if (!Number.isFinite(h) || !Number.isFinite(min)) return null;
+  return h * 60 + min;
+}
+
+/** `2027-05-04T14:30` → `2:30`, the time column on a session row. */
+export function formatClock(local: string): string {
+  const m = minutesOf(local);
+  if (m === null) return '';
+  const h = Math.floor(m / 60);
+  const hour = h % 12 === 0 ? 12 : h % 12;
+  return `${hour}:${String(m % 60).padStart(2, '0')}`;
+}
+
+/** `45 min`, `1 hr`, `1 hr 30 min`; `''` when either end is missing or the range is not positive. */
+export function formatDuration(startLocal: string, endLocal: string): string {
+  const a = minutesOf(startLocal);
+  const b = minutesOf(endLocal);
+  if (a === null || b === null || b <= a) return '';
+  const total = b - a;
+  const h = Math.floor(total / 60);
+  const min = total % 60;
+  if (!h) return `${min} min`;
+  return min ? `${h} hr ${min} min` : `${h} hr`;
+}
+
+/**
+ * `8:30 to 9:15 AM`, or `11:30 AM to 12:15 PM` across noon. Falls back to the
+ * start alone when the end is missing.
+ */
+export function formatTimeRange(startLocal: string, endLocal: string): string {
+  const start = formatTime(startLocal);
+  const end = formatTime(endLocal);
+  if (!start) return '';
+  if (!end) return start;
+  const [startClock, startSuffix] = start.split(' ');
+  const [, endSuffix] = end.split(' ');
+  return startSuffix === endSuffix ? `${startClock} to ${end}` : `${start} to ${end}`;
+}
+
 /** `2027-05-04T14:30` → `2:30 PM`, or `''` when the wall clock is missing. */
 export function formatTime(local: string): string {
   const time = (local ?? '').split('T')[1];
@@ -169,4 +280,9 @@ export function formatTime(local: string): string {
   const suffix = h < 12 ? 'AM' : 'PM';
   const hour = h % 12 === 0 ? 12 : h % 12;
   return `${hour}:${String(min).padStart(2, '0')} ${suffix}`;
+}
+
+/** A sample session by id, for the detail screen. `null` for real ids. */
+export function fixtureSession(id: string | undefined): Session | null {
+  return isFixtureId(id) ? (FIXTURE_SESSIONS.find((s) => s.id === id) ?? null) : null;
 }

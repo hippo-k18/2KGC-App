@@ -1,16 +1,11 @@
 import { Redirect } from 'expo-router';
-import MaterialIcons from '@expo/vector-icons/MaterialIcons';
 import { Platform } from 'react-native';
-import {
-  Icon,
-  Label,
-  NativeTabs,
-  VectorIcon,
-} from 'expo-router/unstable-native-tabs';
+import { NativeTabs } from 'expo-router/unstable-native-tabs';
 
-import { Colors } from '@/constants/theme';
-import { useScheme } from '@/hooks/use-theme';
+import type { ThemeColors } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { LiveActivityController } from '@/lib/live-activity/controller';
 
 /**
  * Make the browser preview's tab bar fit a phone.
@@ -61,7 +56,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
        * down the whole screen.
        *
        * Second, and worse: **the web build renders no icons at all.** The
-       * "<Icon sf=… androidSrc=… />" children are read by the native tab bars and
+       * "<NativeTabs.Trigger.Icon sf=… md=… />" children are read by the native tab bars and
        * dropped by "NativeTabsView.web", which emits a Radix tab list of bare
        * text labels in a floating pill. That is not a small cosmetic gap; it is a
        * different control. The icons below are the same Material glyphs the
@@ -94,6 +89,20 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
         overflow: visible;
       }
 
+      /*
+       * Reserve the strip the bar covers. The bar is "position: fixed", so it
+       * takes no space of its own and each tab's panel ran the full height of
+       * the window underneath it: the last row of every list, and the Reply box
+       * on a community topic, sat behind the tabs. The panels are the tab list's
+       * siblings, so one rule covers every screen inside the tabs, pushed ones
+       * included. 55px is the bar: 7 + 25 glyph + 3 + 12 label + 7, and the
+       * hairline. The safe-area term matches the bar's own padding.
+       */
+      [role='tablist'][aria-label='Main'] ~ [role='tabpanel'] {
+        box-sizing: border-box;
+        padding-bottom: calc(55px + env(safe-area-inset-bottom, 0px));
+      }
+
       [role='tablist'][aria-label='Main'] > button {
         flex: 1 1 0;
         min-width: 0;
@@ -106,7 +115,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
         padding: 0 2px;
         background: none;
         border-radius: 0;
-        color: #8e8e93;
+        color: #5f6a7a;
       }
 
       /* The glyph the web build never renders. */
@@ -135,7 +144,7 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
       }
 
       [role='tablist'][aria-label='Main'] > button[aria-selected='true'] {
-        color: #1d5fbf;
+        color: #1f3a6e;
       }
 
       /* The pill highlight the web build draws behind the active tab. */
@@ -171,31 +180,37 @@ if (Platform.OS === 'web' && typeof document !== 'undefined') {
 /**
  * Tab-bar appearance, iOS and Android only.
  *
- * On iOS 26 `NativeTabs` renders the new floating capsule, which is why a
- * side-by-side against Whova reads as "the nav bar is not the same and too big":
- * Whova draws a classic full-width UITabBar with a hairline above it, and ours
- * draws a translucent pill with a large rounded highlight behind the selected
- * tab. The pill's *shape* belongs to the OS and cannot be turned off from here.
- * What can be set is everything that makes it look heavier than it needs to:
- * `blurEffect: 'none'` and `disableTransparentOnScrollEdge` stop content showing
- * through it, `minimizeBehavior: 'never'` keeps it from resizing as the page
- * scrolls, and a 10pt label matches Whova's caption-sized ones.
+ * The redesign's bar: accent for the selected tab, `textTertiary` for the
+ * rest, a translucent system material over the page and a hairline on top.
+ * `minimizeBehavior: 'never'` keeps it one fixed object as the page scrolls,
+ * and the labels are 10pt. On iOS 26+ the bar's capsule shape belongs to the
+ * OS and cannot be changed from here.
  *
  * **Spread empty on web, and that is not a tidiness point.** The web build
  * renders a Radix tab list from `NativeTabsView.web`, which reads `labelStyle`
- * and ignores the rest — and passing them anyway took the whole preview down to
- * a blank root div that never recovered. These describe a UITabBar; there is no
- * UITabBar on web.
+ * and ignores the rest, and passing them anyway took the whole preview down to
+ * a blank root div. These describe a UITabBar; there is no UITabBar on web.
  */
-const TAB_BAR_APPEARANCE =
-  Platform.OS === 'web'
-    ? {}
-    : ({
-        blurEffect: 'none',
-        minimizeBehavior: 'never',
-        disableTransparentOnScrollEdge: true,
-        labelStyle: { fontSize: 10 },
-      } as const);
+function tabBarAppearance(colors: ThemeColors) {
+  if (Platform.OS === 'web') return {};
+  return {
+    tintColor: colors.tint,
+    iconColor: { default: colors.textTertiary, selected: colors.tint },
+    labelStyle: {
+      default: { fontSize: 10, fontWeight: '500' as const, color: colors.textTertiary },
+      selected: { fontSize: 10, fontWeight: '500' as const, color: colors.tint },
+    },
+    shadowColor: colors.hairline,
+    minimizeBehavior: 'never' as const,
+    ...(Platform.OS === 'ios'
+      ? { blurEffect: 'systemChromeMaterial' as const }
+      : {
+          backgroundColor: colors.surface,
+          indicatorColor: colors.accentSoft,
+          rippleColor: colors.surfacePressed,
+        }),
+  };
+}
 
 /**
  * Native tab bar: Home, Agenda, People, Community, Me.
@@ -211,12 +226,12 @@ const TAB_BAR_APPEARANCE =
  * Each icon is given twice because the platforms use different icon systems:
  *   sf         SF Symbols, iOS only. Typed against a union of valid names,
  *              so a typo is a compile error rather than a blank icon.
- *   androidSrc anything renderable; here a Material icon via VectorIcon.
+ *   md         a Material Symbols name, Android only.
  *
  * Supplying only `sf` leaves Android with labels and no icons at all.
  */
 export default function TabLayout() {
-  const colors = Colors[useScheme()];
+  const colors = useTheme();
   const { user, loading } = useAuth();
 
   /*
@@ -233,68 +248,53 @@ export default function TabLayout() {
   if (!user) return <Redirect href="/login" />;
 
   return (
-    /*
-     * Pinned, opaque and small-labelled — as close to Whova's flat bar as the
-     * native control allows.
-     *
-     * On iOS 26 `NativeTabs` renders the new floating capsule, which is why a
-     * side-by-side against Whova reads as "the nav bar is not the same and too
-     * big": Whova draws a classic full-width UITabBar with a hairline above it,
-     * and ours draws a translucent pill with a large rounded highlight behind
-     * the selected tab. The pill's *shape* is the OS's and cannot be turned off
-     * from here. What can be set is everything that makes it look bulkier than
-     * it needs to:
-     *
-     * - `blurEffect="none"` plus `disableTransparentOnScrollEdge` stops content
-     *   showing through it, which is most of the visual weight.
-     * - `minimizeBehavior="never"` keeps it from resizing as the page scrolls,
-     *   so it is one fixed object rather than two.
-     * - `labelStyle` at 10pt matches Whova's caption-sized labels; the default
-     *   is the system body size, which is what makes five labels feel crowded.
-     */
-    <NativeTabs tintColor={colors.tint} backgroundColor={colors.surface} {...TAB_BAR_APPEARANCE}>
-      <NativeTabs.Trigger name="home">
-        <Icon
-          sf={{ default: 'house', selected: 'house.fill' }}
-          androidSrc={<VectorIcon family={MaterialIcons} name="home" />}
-        />
-        <Label>Home</Label>
-      </NativeTabs.Trigger>
+    <>
+      {/* The Lock Screen "Today at KGC" activity (T528); renders nothing. */}
+      <LiveActivityController />
+      <NativeTabs {...tabBarAppearance(colors)}>
+        <NativeTabs.Trigger name="home">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'house', selected: 'house.fill' }}
+            md="home"
+          />
+          <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="agenda">
-        <Icon
-          sf="calendar"
-          androidSrc={<VectorIcon family={MaterialIcons} name="event" />}
-        />
-        <Label>Agenda</Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="agenda">
+          <NativeTabs.Trigger.Icon
+            sf="calendar"
+            md="event"
+          />
+          <NativeTabs.Trigger.Label>Agenda</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="people">
-        <Icon
-          sf={{ default: 'person.2', selected: 'person.2.fill' }}
-          androidSrc={<VectorIcon family={MaterialIcons} name="people" />}
-        />
-        <Label>People</Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="people">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'person.2', selected: 'person.2.fill' }}
+            md="group"
+          />
+          <NativeTabs.Trigger.Label>People</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="community">
-        <Icon
-          sf={{
-            default: 'bubble.left.and.bubble.right',
-            selected: 'bubble.left.and.bubble.right.fill',
-          }}
-          androidSrc={<VectorIcon family={MaterialIcons} name="forum" />}
-        />
-        <Label>Community</Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="community">
+          <NativeTabs.Trigger.Icon
+            sf={{
+              default: 'bubble.left.and.bubble.right',
+              selected: 'bubble.left.and.bubble.right.fill',
+            }}
+            md="forum"
+          />
+          <NativeTabs.Trigger.Label>Community</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="me">
-        <Icon
-          sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }}
-          androidSrc={<VectorIcon family={MaterialIcons} name="account-circle" />}
-        />
-        <Label>Me</Label>
-      </NativeTabs.Trigger>
-    </NativeTabs>
+        <NativeTabs.Trigger name="me">
+          <NativeTabs.Trigger.Icon
+            sf={{ default: 'person.crop.circle', selected: 'person.crop.circle.fill' }}
+            md="account_circle"
+          />
+          <NativeTabs.Trigger.Label>Me</NativeTabs.Trigger.Label>
+        </NativeTabs.Trigger>
+      </NativeTabs>
+    </>
   );
 }

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import type { CallFormFieldDef } from '@kgc/shared';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAdmin } from '@/lib/auth';
 import { deleteCallField, moveCallField, saveCallField } from '@/lib/calls';
 import { recordError } from '@/lib/errors';
 import type { FormState } from '../../../form';
@@ -30,7 +30,7 @@ const KINDS: CallFormFieldDef['kind'][] = [
 ];
 
 export async function saveFieldAction(_prev: FormState, formData: FormData): Promise<FormState> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
 
   const callId = String(formData.get('callId') ?? '');
   if (!callId) return { error: 'No call was named.' };
@@ -64,6 +64,7 @@ export async function saveFieldAction(_prev: FormState, formData: FormData): Pro
       required: formData.get('required') === 'on',
       helpText: String(formData.get('helpText') ?? '') || undefined,
       maxLength,
+      sessionTypes: formData.getAll('sessionTypes').map(String),
       actor,
     });
 
@@ -78,7 +79,7 @@ export async function saveFieldAction(_prev: FormState, formData: FormData): Pro
 }
 
 export async function deleteFieldAction(formData: FormData): Promise<void> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   const id = String(formData.get('id') ?? '');
   if (!callId || !id) return;
@@ -89,7 +90,7 @@ export async function deleteFieldAction(formData: FormData): Promise<void> {
 }
 
 export async function moveFieldAction(formData: FormData): Promise<void> {
-  const actor = await requireOrganizer();
+  const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   const id = String(formData.get('id') ?? '');
   const direction = String(formData.get('direction') ?? '');

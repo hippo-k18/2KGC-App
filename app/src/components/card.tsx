@@ -28,9 +28,9 @@ export function Card({ children, onPress, style }: CardProps) {
 
   const base: ViewStyle = {
     backgroundColor: colors.surface,
-    borderRadius: Radius.md,
+    borderRadius: Radius.lg,
     borderWidth: HAIRLINE,
-    borderColor: colors.border,
+    borderColor: colors.hairline,
     padding: Spacing.md,
     gap: Spacing.xs,
     ...style,

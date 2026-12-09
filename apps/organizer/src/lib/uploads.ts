@@ -3,7 +3,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 import { getStorage } from 'firebase-admin/storage';
 import { db } from './firestore';
-import { IMAGE_EXTENSIONS, MAX_UPLOAD_BYTES, type AcceptedImageType } from './upload-limits';
+import { IMAGE_EXTENSIONS, MAX_UPLOAD_BYTES, sniffImageType, type AcceptedImageType } from './upload-limits';
 
 /**
  * The one path by which a file enters this project.
@@ -175,32 +175,6 @@ function looksLikeMissingBucket(err: unknown): boolean {
   return /bucket does not exist|specified bucket|notFound/i.test(message);
 }
 
-/**
- * What the file really is, from its first bytes rather than its label.
- *
- * `File.type` is whatever the browser guessed from the extension and is
- * trivially spoofed. This decides the stored content type — which is also the
- * content type Firebase serves the object back with — so it must come from the
- * bytes.
- */
-function sniffImageType(bytes: Uint8Array): AcceptedImageType | undefined {
-  const at = (i: number) => bytes[i];
-  const ascii = (start: number, end: number) =>
-    String.fromCharCode(...bytes.slice(start, end));
-
-  if (
-    bytes.length > 8 &&
-    at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47 &&
-    at(4) === 0x0d && at(5) === 0x0a && at(6) === 0x1a && at(7) === 0x0a
-  ) {
-    return 'image/png';
-  }
-  if (bytes.length > 3 && at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return 'image/jpeg';
-  if (bytes.length > 6 && (ascii(0, 6) === 'GIF87a' || ascii(0, 6) === 'GIF89a')) return 'image/gif';
-  if (bytes.length > 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return 'image/webp';
-  return undefined;
-}
-
 /** Rejects traversal and anything that would make a Firestore path unreadable. */
 function assertSafeTarget(target: UploadTarget): void {
   const ok = /^[a-zA-Z0-9][a-zA-Z0-9._/-]*$/;
@@ -210,6 +184,21 @@ function assertSafeTarget(target: UploadTarget): void {
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(target.name)) {
     throw new UploadRejected(`"${target.name}" is not a usable file name.`);
   }
+}
+
+/**
+ * Delete every profile photo an attendee uploaded (`avatars/<uid>/…`), for a
+ * reported photo an organizer takes down (T496). Returns how many files went.
+ * A uid outside the id alphabet deletes nothing, so a crafted key can never
+ * widen the prefix to the whole folder.
+ */
+export async function deleteAvatarFiles(uid: string): Promise<number> {
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return 0;
+  assertStorageReachable();
+  const prefix = `avatars/${uid}/`;
+  const [files] = await bucket().getFiles({ prefix });
+  await Promise.all(files.map((f) => f.delete({ ignoreNotFound: true })));
+  return files.length;
 }
 
 function bucket() {
@@ -254,25 +243,43 @@ function downloadUrl(path: string, token: string): string {
  * few kilobytes, and failing the whole save because a *previous* file could not
  * be deleted would be the worse trade.
  */
-export async function uploadImage(file: File, target: UploadTarget): Promise<UploadedImage> {
+/**
+ * Limits other than the dashboard's own, for a caller with a different body
+ * cap: the speaker photo route (T379) is a route handler rather than a Server
+ * Action, so the 1 MB action cap does not apply to it.
+ */
+export interface UploadLimits {
+  maxBytes?: number;
+  types?: readonly AcceptedImageType[];
+  /** Said when the file is not one of `types`. */
+  typeMessage?: string;
+}
+
+export async function uploadImage(file: File, target: UploadTarget, limits: UploadLimits = {}): Promise<UploadedImage> {
   assertSafeTarget(target);
   assertStorageReachable();
 
+  const maxBytes = limits.maxBytes ?? MAX_UPLOAD_BYTES;
   if (file.size === 0) throw new UploadRejected('That file is empty.');
-  if (file.size > MAX_UPLOAD_BYTES) {
+  if (file.size > maxBytes) {
     throw new UploadRejected(
-      `That image is ${Math.round(file.size / 1024)} KB. The limit is ` +
-        `${Math.round(MAX_UPLOAD_BYTES / 1024)} KB. Pick a smaller one, or let the ` +
-        'picker resize it for you.',
+      maxBytes === MAX_UPLOAD_BYTES
+        ? `That image is ${Math.round(file.size / 1024)} KB. The limit is ` +
+            `${Math.round(MAX_UPLOAD_BYTES / 1024)} KB. Pick a smaller one, or let the ` +
+            'picker resize it for you.'
+        : `That image is ${(file.size / 1024 / 1024).toFixed(1)} MB. The limit is ` +
+            `${Math.round(maxBytes / 1024 / 1024)} MB.`,
     );
   }
 
   const bytes = new Uint8Array(await file.arrayBuffer());
-  const contentType = sniffImageType(bytes);
+  const sniffed = sniffImageType(bytes);
+  const contentType = sniffed && (!limits.types || limits.types.includes(sniffed)) ? sniffed : undefined;
   if (!contentType) {
     throw new UploadRejected(
-      'That file is not a PNG, JPEG, WebP or GIF image. (SVG is not accepted: it can ' +
-        'carry scripts.)',
+      limits.typeMessage ??
+        'That file is not a PNG, JPEG, WebP or GIF image. (SVG is not accepted: it can ' +
+          'carry scripts.)',
     );
   }
 
@@ -335,4 +342,93 @@ export function isUploadedImageUrl(url: string | undefined): boolean {
   } catch {
     return false;
   }
+}
+
+/**
+ * Store bytes the server has already checked, with NO download token (T428).
+ *
+ * `uploadImage` stamps a token so the URL can sit on a public document. A
+ * change request's screenshot must never be public: it can show anything on
+ * the sender's screen. Without a token the object has no URL that works
+ * outside the Admin SDK, and `storage.rules` refuses every client, so the only
+ * way to see it is the dashboard's signed-in screenshot route.
+ */
+export async function storePrivateImage(path: string, bytes: Uint8Array, contentType: AcceptedImageType): Promise<void> {
+  assertSafeTarget({ folder: path.slice(0, path.lastIndexOf('/')), name: path.slice(path.lastIndexOf('/') + 1) });
+  assertStorageReachable();
+  try {
+    await bucket().file(path).save(Buffer.from(bytes), {
+      contentType,
+      resumable: false,
+      metadata: { cacheControl: 'private, no-store' },
+    });
+    // Firebase mints a download token for some writes on its own (the
+    // emulator does it on every one), and a token URL skips the rules. Clear
+    // it, so the object has no public URL at all.
+    await bucket().file(path).setMetadata({ metadata: { firebaseStorageDownloadTokens: null } });
+  } catch (err) {
+    if (looksLikeMissingBucket(err)) throw bucketMissing(storageBucketName());
+    throw err;
+  }
+}
+
+/** The bytes of one stored object, for an authed route to stream. Null when it is gone. */
+export async function readPrivateObject(path: string): Promise<Buffer | null> {
+  try {
+    const [buf] = await bucket().file(path).download();
+    return buf;
+  } catch (err) {
+    if ((err as { code?: unknown })?.code === 404) return null;
+    throw err;
+  }
+}
+
+/** Delete every object under a folder, best effort. */
+export async function removeFolder(folder: string): Promise<void> {
+  try {
+    await bucket().deleteFiles({ prefix: `${folder}/` });
+  } catch {
+    // An orphan costs a few kilobytes; see `uploadImage`.
+  }
+}
+
+/**
+ * Copy an already-stored image to a new place, re-checking its bytes, and
+ * return a fresh download URL (T523: approving a sponsor's onboarding form
+ * copies `sponsorInvites/{id}/logo.*` to `sponsors/{sponsorId}/logo.*`).
+ *
+ * A copy, not a move: the draft keeps its own file, so the record of what the
+ * sponsor sent survives the approval. Re-sniffed rather than trusted, because
+ * the draft was written by the website from a stranger's upload. Null when the
+ * draft has no logo.
+ */
+export async function copyStoredImage(from: UploadTarget, to: UploadTarget): Promise<UploadedImage | null> {
+  assertSafeTarget(from);
+  assertSafeTarget(to);
+  assertStorageReachable();
+  const b = bucket();
+  const [found] = await b.getFiles({ prefix: `${from.folder}/${from.name}.` });
+  const source = found[0];
+  if (!source) return null;
+  const [buf] = await source.download();
+  const bytes = new Uint8Array(buf);
+  if (bytes.length === 0 || bytes.length > MAX_UPLOAD_BYTES * 4) return null;
+  const contentType = sniffImageType(bytes);
+  if (!contentType) return null;
+  const path = `${to.folder}/${to.name}.${IMAGE_EXTENSIONS[contentType]}`;
+  const token = randomUUID();
+  await b.file(path).save(Buffer.from(bytes), {
+    contentType,
+    metadata: {
+      cacheControl: 'public, max-age=31536000, immutable',
+      metadata: { firebaseStorageDownloadTokens: token },
+    },
+  });
+  try {
+    const [siblings] = await b.getFiles({ prefix: `${to.folder}/${to.name}.` });
+    await Promise.all(siblings.filter((f) => f.name !== path).map((f) => f.delete()));
+  } catch {
+    // An orphan is cheaper than a failed approval; see `uploadImage`.
+  }
+  return { url: downloadUrl(path, token), path, bytes: bytes.length, contentType };
 }

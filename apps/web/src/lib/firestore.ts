@@ -27,7 +27,11 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
  * rather than a credential in a bundle.
  */
 export function db(): Firestore {
-  if (!getApps().length) {
+  // The DEFAULT app specifically, not "any app": the Demo Conference routes
+  // make a second, named app (`demo-firestore.ts`), and if one of those ran
+  // first a plain `getApps().length` would skip this and leave `getFirestore()`
+  // with no default app to return.
+  if (!getApps().some((a) => a.name === '[DEFAULT]')) {
     const emulator = process.env.FIRESTORE_EMULATOR_HOST;
     const projectId = process.env.GCLOUD_PROJECT ?? 'kgc-conference-app-and-website';
 

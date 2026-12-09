@@ -2,11 +2,12 @@
 
 import { revalidatePath } from 'next/cache';
 import { FieldValue } from 'firebase-admin/firestore';
-import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
-import type { SponsorTier } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, parseLinkLines, parseStaffLines } from '@kgc/shared';
 import { appendAudit } from '@/lib/audit';
 import { requireOrganizer } from '@/lib/auth';
-import { getSponsor, TIER_ORDER } from '@/lib/data';
+import { getSponsor } from '@/lib/data';
+import { saveSponsorContacts } from '@/lib/sponsor-admin';
+import { sponsorTiers } from '@/lib/event';
 import { db } from '@/lib/firestore';
 import { recordError } from '@/lib/errors';
 import { removeImage, uploadImage, UploadRejected, UploadUnavailable } from '@/lib/uploads';
@@ -21,29 +22,21 @@ import { EMAIL, normaliseWebsite, parseOffers, sponsorSlug } from './sponsor-fie
  * audit trail, validation, id collision and no-delete. The differences are the
  * ones the data model forces, and they are worth naming:
  *
- * - **`tier` is the field with a contract behind it.** It is a closed union in
- *   `@kgc/shared`, and it decides logo size on the public site (`TIER_SIZE`) and
- *   position in the app's directory (`useSponsors`' comparator). So it is a
- *   `<select>` over `TIER_ORDER` and it is re-checked here, because a tier that
- *   is not in the union sorts to the end of every one of those three surfaces
- *   and renders under no heading at all.
+ * - **`tier` is the field with a contract behind it.** It is the id of one
+ *   entry in the saved tier list (Sponsor Tiering), and it decides logo size on
+ *   the public site and position in the app's directory. So it is a `<select>`
+ *   over that list and it is re-checked here, because a tier that is not in the
+ *   list sorts to the end of every one of those three surfaces.
  *
- * ── There is no delete, and no retire either ────────────────────────────────
+ * ── There is no delete; there is archive (T523) ──────────────────────────────
  *
  * No delete, for the house reason: `sponsors/{id}/leads` is keyed by sponsor id
  * and the public site keys its self-hosted logo files by name, so removing the
  * document turns both into dangling pointers weeks after anyone would connect
- * the two.
- *
- * The exhibitor pattern retires instead — `status: 'cancelled'` — and that is
- * **not** available here: `SponsorDoc` has no status field, and neither
- * `apps/web/src/lib/data.ts:listSponsors` nor `app/src/lib/data/directory.ts:useSponsors`
- * filters on one. A "Retire" button added now would set a field nothing reads,
- * leave the sponsor on the public sponsor page and in the app directory, and
- * tell the organizer it had been taken down. That is the exact defect class
- * `AGENTS.md` counts fourteen instances of, so the button is absent and the
- * screen says why rather than implying a capability that stops at this
- * database. What it would take is written down in the gap note on `page.tsx`.
+ * the two. Archive (`archivedAt`, `area-actions.ts`) takes a sponsor off the
+ * app and the website instead, because both readers now filter through
+ * `isSponsorListed()` in `@kgc/shared`; "Show in the app and on the website"
+ * on this form is the lighter `hidden` flag.
  */
 
 const ROUTE = '/content/sponsor-center/sponsor-manager';
@@ -55,10 +48,6 @@ const ROUTE = '/content/sponsor-center/sponsor-manager';
  */
 function logoTarget(docId: string) {
   return { folder: `${COLLECTIONS.sponsors}/${docId}`, name: 'logo' };
-}
-
-function isTier(value: string): value is SponsorTier {
-  return (TIER_ORDER as string[]).includes(value);
 }
 
 export async function saveSponsorAction(
@@ -76,11 +65,18 @@ export async function saveSponsorAction(
   const contactName = String(formData.get('contactName') ?? '').trim();
   const contactEmail = String(formData.get('contactEmail') ?? '').trim();
   const offersRaw = String(formData.get('offers') ?? '');
+  // T523. The form always posts these three, so their absence means an older
+  // form (the CSV importer's path never comes through here).
+  const exhibitor = formData.get('exhibitor') === 'on';
+  const shown = formData.get('shown') === 'on';
+  const { links, error: linksError } = parseLinkLines(String(formData.get('links') ?? ''));
+  const staffPosted = formData.has('staff');
+  const { staff, error: staffError } = parseStaffLines(String(formData.get('staff') ?? ''));
 
   const fieldErrors: Record<string, string> = {};
 
   if (name.length < 2) fieldErrors.name = 'Enter the sponsoring company’s name.';
-  if (!isTier(tier)) {
+  if (!(await sponsorTiers()).some((t) => t.id === tier)) {
     fieldErrors.tier = 'Choose a tier. This is what the sponsor bought, and it decides their logo size on the public site.';
   }
   if (contactEmail && !EMAIL.test(contactEmail)) {
@@ -94,6 +90,8 @@ export async function saveSponsorAction(
 
   const { offers, error: offersError } = parseOffers(offersRaw);
   if (offersError) fieldErrors.offers = offersError;
+  if (linksError) fieldErrors.links = linksError;
+  if (staffError) fieldErrors.staff = staffError;
 
   if (Object.keys(fieldErrors).length > 0) {
     return { error: 'Some fields need attention.', fieldErrors };
@@ -101,7 +99,7 @@ export async function saveSponsorAction(
 
   const docId = id || sponsorSlug(name);
   if (!docId) {
-    return { error: 'That name produces an empty id. Use some letters or numbers.', fieldErrors: { name: 'Use some letters or numbers.' } };
+    return { error: 'That name has no letters or numbers. Use some.', fieldErrors: { name: 'Use some letters or numbers.' } };
   }
 
   const existing = id ? await getSponsor(id) : null;
@@ -109,7 +107,7 @@ export async function saveSponsorAction(
     const clash = await getSponsor(docId);
     if (clash) {
       return {
-        error: `“${clash.name}” already uses the id “${docId}”. Edit that record instead of creating a second one. The app and the website both key sponsors by this id.`,
+        error: `A sponsor called “${clash.name}” is already on the list. Edit that one instead of adding a second.`,
       };
     }
   }
@@ -170,6 +168,10 @@ export async function saveSponsorAction(
         // clear the array, and `[]` is falsy-enough for every reader
         // (`s.offers?.length`) while still being a value Firestore stores.
         offers,
+        // T523. Written every time, so unticking really unticks.
+        exhibitor,
+        hidden: shown ? FieldValue.delete() : true,
+        links,
         ...(existing ? {} : { createdAt: new Date() }),
         updatedAt: new Date(),
       },
@@ -187,17 +189,25 @@ export async function saveSponsorAction(
             tier: existing.tier,
             boothLocation: existing.boothLocation ?? null,
             logoURL: existing.logoURL ?? null,
+            exhibitor: existing.exhibitor ?? null,
+            hidden: existing.hidden ?? false,
+            links: existing.links ?? [],
           }
         : {},
       after: {
         name,
         tier,
         boothLocation: boothLocation || null,
+        exhibitor,
+        hidden: !shown,
+        links,
         // Only when it moved — an audit row claiming a logo changed on every
         // description edit makes the trail useless for the one time it matters.
         ...(typeof logoURL === 'string' ? { logoURL } : clearLogo ? { logoURL: null } : {}),
       },
     });
+
+    if (staffPosted) await saveSponsorContacts(actor, docId, staff);
 
     revalidatePath(ROUTE);
     revalidatePath('/content/sponsor-center/sponsor-tiering');
@@ -208,7 +218,9 @@ export async function saveSponsorAction(
       ok: true,
       message: existing
         ? `Saved ${name}.`
-        : `Added ${name} as ${docId}. They are on the public sponsor page and in the app now.`,
+        : shown
+          ? `Added ${name}. They are on the public sponsor page and in the app now.`
+          : `Added ${name}. Hidden for now: tick "Show in the app and on the website" when they are ready.`,
     };
   } catch (err) {
     recordError('sponsor.save', err);

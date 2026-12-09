@@ -50,8 +50,6 @@ export const verifyOtp = onCall<{ email?: unknown; code?: unknown }>(
         throw new HttpsError('resource-exhausted', 'Too many incorrect attempts. Request a new code.');
       case 'resource-exhausted':
         throw new HttpsError('resource-exhausted', 'Too many attempts. Try again later.');
-      case 'no-registration':
-        throw new HttpsError('permission-denied', 'No active registration found for this email.');
       default: {
         // Exhaustiveness check: a new reason with no case above fails the build
         // here instead of falling through to a token.

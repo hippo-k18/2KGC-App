@@ -121,3 +121,31 @@ export function tallyState(poll: Poll, myVote: Vote | null | undefined): TallySt
   const talliedAt = poll.talliesUpdatedAt.toMillis?.() ?? 0;
   return talliedAt >= votedAt ? 'current' : 'lagging';
 }
+
+/**
+ * A question the reader asked on this screen, kept on the device until the
+ * moderated list carries it.
+ *
+ * The rules let an attendee `get` their own pending question but `list` only
+ * approved and answered ones, so the room's listener can never return it. A
+ * new question that vanishes until a moderator acts reads as lost, and the
+ * asker types it again. Keeping it locally needs no rules change.
+ */
+export interface OwnPendingQuestion {
+  id: string;
+  body: string;
+  askedAtMs: number;
+}
+
+/**
+ * The reader's own questions still awaiting approval: those not yet in the
+ * listed (approved or answered) set, newest first. Once a moderator approves
+ * one, the listener carries it and it drops out of here by id.
+ */
+export function ownPendingQuestions(
+  listed: readonly Pick<Question, 'id'>[] | null | undefined,
+  pending: readonly OwnPendingQuestion[],
+): OwnPendingQuestion[] {
+  const shown = new Set((listed ?? []).map((q) => q.id));
+  return pending.filter((p) => !shown.has(p.id)).sort((a, b) => b.askedAtMs - a.askedAtMs || a.id.localeCompare(b.id));
+}

@@ -9,10 +9,20 @@ import {
   type SpeakerDoc,
   type SponsorDoc,
   type WithId,
+  groupSponsorsByTier,
+  isSponsorListed,
+  migrateInterests,
 } from '@kgc/shared';
 
+import { FIXTURE_SPEAKERS } from '@/data/demo/agenda';
+import { FIXTURE_ATTENDEES } from '@/data/demo/attendees';
+import { FIXTURE_SPONSORS } from '@/data/demo/sponsors';
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { useSourceModes } from '@/lib/data/app-content';
+import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useEventSettings } from '@/lib/data/event-settings';
 import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
 
@@ -40,13 +50,37 @@ export type Sponsor = WithId<SponsorDoc>;
  * reaches the device, which is a stronger guarantee than any client-side filter.
  */
 export function useDirectory() {
-  const { data, error, loading, retry } = useCollection<DirectoryEntry>(
+  const modes = useSourceModes();
+  const { data, error, loading, status, retry } = useCollection<DirectoryEntry>(
     () => query(collection(getDb(), COLLECTIONS.directory), where('eventId', '==', EVENT_ID)),
     [],
-    (id, d) => ({ id, ...d }) as DirectoryEntry,
+    // Interests in today's labels (T498): a listing saved before the list
+    // changed still files under the right filter.
+    (id, d) => {
+      const entry = { id, ...d } as DirectoryEntry;
+      return { ...entry, interests: migrateInterests(entry.interests) };
+    },
     (a, b) => a.name.localeCompare(b.name),
+    { snapshot: 'directory' },
   );
-  return { people: data, error, loading, retry };
+  const chosen = useMemo(
+    () =>
+      withFallback(
+        'directory',
+        data,
+        status,
+        [...FIXTURE_ATTENDEES].sort((a, b) => a.name.localeCompare(b.name)),
+        modes,
+      ),
+    [data, status, modes],
+  );
+  return {
+    people: chosen.data,
+    isFixture: chosen.isFixture,
+    error,
+    loading: loading && !chosen.isFixture,
+    retry,
+  };
 }
 
 /**
@@ -87,28 +121,82 @@ export function useInterests(people: DirectoryEntry[] | null): string[] {
 }
 
 export function useSpeakers() {
-  const { data, error, loading, retry } = useCollection<Speaker>(
-    () => query(collection(getDb(), COLLECTIONS.speakers), where('eventId', '==', EVENT_ID)),
+  const modes = useSourceModes();
+  const { data, error, loading, status, retry } = useCollection<Speaker>(
+    /*
+     * `unlisted == false` is required by the rules (T252): a speaker accepted
+     * through the call for papers and not announced yet is not readable here
+     * at all. Two equality filters, so no composite index is needed.
+     */
+    () =>
+      query(
+        collection(getDb(), COLLECTIONS.speakers),
+        where('eventId', '==', EVENT_ID),
+        where('unlisted', '==', false),
+      ),
     [],
     (id, d) => ({ id, ...d }) as Speaker,
     (a, b) => a.name.localeCompare(b.name),
+    { snapshot: 'speakers' },
   );
-  return { speakers: data, error, loading, retry };
+  const chosen = useMemo(
+    () =>
+      withFallback(
+        'speakers',
+        data,
+        status,
+        [...FIXTURE_SPEAKERS].sort((a, b) => a.name.localeCompare(b.name)),
+        modes,
+      ),
+    [data, status, modes],
+  );
+  return {
+    speakers: chosen.data,
+    isFixture: chosen.isFixture,
+    error,
+    loading: loading && !chosen.isFixture,
+    retry,
+  };
 }
 
-const TIER_ORDER = ['platinum', 'gold', 'silver', 'bronze'];
-
+/**
+ * Sponsors in tier order, with the tier groups the People tab draws bands from.
+ *
+ * Tier order is a commercial commitment, not alphabetical. The order and the
+ * tier names are the list the organizer keeps on the dashboard's Sponsor
+ * Tiering (`useEventSettings().tiers`), grouped by the same
+ * `groupSponsorsByTier` the website uses. Sorted here rather than in the
+ * listener's comparator so a reordered tier list re-sorts without a new read.
+ */
 export function useSponsors() {
-  const { data, error, loading, retry } = useCollection<Sponsor>(
+  const modes = useSourceModes();
+  const { tiers } = useEventSettings();
+  const { data: real, error, loading, status, retry } = useCollection<Sponsor>(
     () => query(collection(getDb(), COLLECTIONS.sponsors), where('eventId', '==', EVENT_ID)),
     [],
     (id, d) => ({ id, ...d }) as Sponsor,
-    // Tier order is a commercial commitment, not alphabetical.
-    (a, b) =>
-      TIER_ORDER.indexOf(a.tier) - TIER_ORDER.indexOf(b.tier) ||
-      a.name.localeCompare(b.name),
+    undefined,
+    { snapshot: 'sponsors' },
   );
-  return { sponsors: data, error, loading, retry };
+  const chosen = useMemo(
+    () => withFallback('sponsors', real, status, FIXTURE_SPONSORS, modes),
+    [real, status, modes],
+  );
+  const data = useMemo(() => chosen.data?.filter(isSponsorListed) ?? null, [chosen.data]);
+  const groups = useMemo(() => groupSponsorsByTier(tiers, data ?? []), [tiers, data]);
+  const sponsors = useMemo(() => (data ? groups.flatMap((g) => g.sponsors) : data), [data, groups]);
+  // For the "Sponsored by" chips: one map per screen, looked up per row.
+  const byId = useMemo(() => new Map((data ?? []).map((s) => [s.id, s])), [data]);
+  return {
+    sponsors,
+    groups,
+    byId,
+    tiers,
+    isFixture: chosen.isFixture,
+    error,
+    loading: loading && !chosen.isFixture,
+    retry,
+  };
 }
 
 /**
@@ -143,6 +231,11 @@ export function useSavedContacts() {
   const toggle = useCallback(
     async (contactUid: string): Promise<WriteResult> => {
       if (!user) return { ok: false, error: new Error('Not signed in') };
+      // A sample person (T503) is never written to Firestore; the profile
+      // screen does not offer the star for one, and this is the second lock.
+      if (isFixtureId(contactUid)) {
+        return { ok: false, error: new Error('Sample people cannot be bookmarked.') };
+      }
       const ref = doc(
         getDb(),
         COLLECTIONS.users,
@@ -162,11 +255,13 @@ export function useSavedContacts() {
   return { saved, error, toggle, isSaved: (uid: string) => saved.has(uid) };
 }
 
-/** Initials for the avatar fallback. Storage may not be provisioned on Spark. */
-export function initials(name: string): string {
-  return name
-    .split(/\s+/)
-    .slice(0, 2)
-    .map((w) => w[0]?.toUpperCase() ?? '')
-    .join('');
+/** A sample sponsor, speaker or attendee by id, for the detail screens. */
+export function fixtureSponsor(id: string | undefined): Sponsor | null {
+  return isFixtureId(id) ? (FIXTURE_SPONSORS.find((s) => s.id === id) ?? null) : null;
+}
+export function fixtureSpeaker(id: string | undefined): Speaker | null {
+  return isFixtureId(id) ? (FIXTURE_SPEAKERS.find((s) => s.id === id) ?? null) : null;
+}
+export function fixtureAttendee(uid: string | undefined): DirectoryEntry | null {
+  return isFixtureId(uid) ? (FIXTURE_ATTENDEES.find((p) => p.id === uid) ?? null) : null;
 }

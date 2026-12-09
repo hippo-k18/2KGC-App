@@ -1,0 +1,36 @@
+# In-app feedback (T481): open the editor, mark the screenshot, comment, send.
+# Needs a preview build made with EXPO_PUBLIC_FEEDBACK_TEST_LINK=1 (the link
+# stands in for Me > Send feedback; the three-finger gesture is gone since
+# T539), and a signed-in account without the demo claim (PREVIEW_WRITABLE=1
+# emulator.sh).
+appId: tech.knowledgegraph.kgc.preview
+---
+- openLink: "kgc://agenda?feedbackTest=1"
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible: "Draw on it to mark the problem."
+    timeout: 20000
+- waitForAnimationToEnd
+- takeScreenshot: ios-01-editor-empty
+# A rough circle round the day tabs, in four strokes, plus an underline.
+- swipe: { start: "35%, 22%", end: "65%, 20%", duration: 500 }
+- swipe: { start: "65%, 20%", end: "68%, 30%", duration: 400 }
+- swipe: { start: "68%, 30%", end: "35%, 31%", duration: 500 }
+- swipe: { start: "35%, 31%", end: "34%, 22%", duration: 400 }
+- swipe: { start: "30%, 45%", end: "70%, 47%", duration: 500 }
+- tapOn: "Undo"
+- swipe: { start: "30%, 50%", end: "70%, 52%", duration: 500 }
+- tapOn:
+    point: "50%, 92%"
+- inputText: "The day tabs are too close to the header."
+- tapOn: "Feedback"
+- waitForAnimationToEnd
+- takeScreenshot: ios-02-editor-marked
+- tapOn: "Send"
+- extendedWaitUntil:
+    visible: "Feedback sent"
+    timeout: 30000
+- takeScreenshot: ios-04-sent
+- tapOn: "OK"

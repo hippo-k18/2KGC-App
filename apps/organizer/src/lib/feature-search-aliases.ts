@@ -42,6 +42,10 @@ export const ALIASES: Record<string, string[]> = {
   'tickets/ticket-setup/1-1-create-tickets': [
     'price', 'pricing', 'cost', 'ticket price', 'tiers', 'early bird', 'new ticket',
   ],
+  'tickets/ticket-setup/ticket-add-ons': [
+    'merch', 'merch sales', 'merch sold', 'merchandise', 't-shirt', 't-shirt sizes', 'tshirt', 'socks',
+    'pickup list', 'swag',
+  ],
   'tickets/ticket-setup/1-2-question-forms': [
     'registration questions', 'custom questions', 'dietary', 'accessibility', 'form',
   ],
@@ -89,6 +93,7 @@ export const ALIASES: Record<string, string[]> = {
   'content/speaker-center/message-speakers': ['email speakers', 'contact speakers'],
   'content/call-for-speakers-abstracts': ['cfp', 'call for papers', 'submissions', 'proposals'],
   'content/documents-and-videos/documents': ['handout', 'handouts', 'slides', 'pdf', 'materials', 'upload files'],
+  'content/branding-center/customize-resources': ['custom page', 'pages', 'wifi', 'wi-fi', 'faq', 'venue info', 'write a page'],
   'content/documents-and-videos/video-hosting': ['recording', 'recordings', 'videos'],
   'content/logistics-center': ['logistics', 'shuttle', 'hotel', 'travel', 'parking', 'directions'],
 
@@ -128,6 +133,7 @@ export const ALIASES: Record<string, string[]> = {
   // ── Running it ─────────────────────────────────────────────────────────
   'tools/report': ['report', 'reports', 'stats', 'statistics', 'analytics', 'metrics', 'numbers'],
   'tools/moderator-tools/community-board': ['moderate', 'moderation', 'flagged', 'abuse', 'spam'],
+  'tools/moderator-tools/app-feedback': ['bug', 'bug report', 'app bug', 'screenshot', 'app issue'],
   'tools/admin-control/code-access-control': ['access code', 'invite code', 'join code', 'private event'],
   'tools/app-adoption/app-download-button': ['download app', 'app link', 'get the app'],
   'content/project-management/projects-and-checklists': ['project', 'tasks', 'planning'],

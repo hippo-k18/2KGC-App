@@ -1,7 +1,10 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
+import { TIME_ZONE } from '@kgc/shared';
 import { fieldsAtVersion, type FormFieldDef } from '@kgc/scripts/src/lib/question-forms';
-import { requireOrganizer } from '@/lib/auth';
+import { requireCfpAccess } from '@/lib/auth';
+import { canMoveTrack, canOpen, inCfpScope } from '@/lib/team-core';
+import { MoveTrackForm } from '../move-track';
 import { getCall } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import {
@@ -10,12 +13,21 @@ import {
   submissionLink,
   submissionLinksAvailable,
 } from '@/lib/submissions';
+import { listReviewers } from '@/lib/reviewers';
 import { ROUTES } from '@/lib/nav';
 import { Banner, NotInputted, PageHeader, Panel, Table, Tag } from '../../../../ui';
 import { ConfirmButton } from '../../../../form';
 import { CFA_BASE } from '../../routes';
 import { DecisionPanel } from '../decision-panel';
-import { undoDecisionAction } from '../actions';
+import { liftExclusionAction, undoDecisionAction } from '../actions';
+import { ExcludeReviewerForm } from '../exclude-form';
+import { AssignHereForm, UnassignButton } from '../assign-here';
+import { getCfpCall, getCfpDetail, listContactMessages, type CfpDetail, type ContactMessage } from '@/lib/cfp';
+import { ContactAuthor } from '../../cfp-dialogs';
+import { cfpStatus, formatDay, dateIn, leftThisPass, sessionTypeLine, trackLabel, typeLabel } from '@kgc/scripts/src/lib/cfp-core';
+import { cfpStatusReplyText } from '@kgc/scripts/src/lib/email';
+import { CfpStatusTag } from '../../cfp-ui';
+import { CopyBlock } from '../../rolling-review/forms';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,22 +57,40 @@ export default async function SubmissionDetailPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ undo?: string }>;
 }) {
-  await requireOrganizer();
+  const { access, scope } = await requireCfpAccess();
+  const open = (path: string) => canOpen(access.roles, path);
   const { id } = await params;
   const { undo } = await searchParams;
 
   const submission = await getSubmission(id);
-  if (!submission) notFound();
+  // Another track's submission is not found, the same as one that does not
+  // exist, so its id tells a track owner nothing (T444).
+  if (!submission || !inCfpScope(scope, submission)) notFound();
 
-  const [call, reviews, tracks] = await Promise.all([
+  const [call, reviews, tracks, committee, cfpCall, cfp, messages] = await Promise.all([
     getCall(submission.callId),
     listReviews(id),
     listTrackOptions(),
+    listReviewers(),
+    getCfpCall(submission.callId),
+    getCfpDetail(id),
+    listContactMessages(id),
   ]);
+  const rolling = Boolean(cfpCall?.enabled);
 
-  const trackName = submission.trackId
-    ? (tracks.find((t) => t.id === submission.trackId)?.name ?? submission.trackId)
-    : undefined;
+  const reviewerName = new Map(committee.map((r) => [r.id, r.name]));
+  const rubric = call?.rubric ?? [];
+  const off = new Set(reviews.filter((r) => r.conflict || r.status === 'declined').map((r) => r.reviewerId));
+  // Reviewers who could be given this one here (T446): on the committee, and
+  // neither holding it nor kept off it already.
+  const assignable = committee
+    .filter((r) => r.status === 'accepted' && !reviews.some((v) => v.reviewerId === r.id))
+    .map((r) => ({ id: r.id, name: r.name, assignedCount: r.assignedCount, maxAssignments: r.maxAssignments }));
+  const excludable = committee
+    .filter((r) => r.status !== 'removed' && !off.has(r.id))
+    .map((r) => ({ id: r.id, name: r.name, holds: reviews.some((v) => v.reviewerId === r.id) }));
+
+  const trackName = trackLabel(submission, (id) => tracks.find((t) => t.id === id)?.name ?? id);
 
   /*
    * `priorVersions` holds `CallFormFieldDef[]`, which is `FormFieldDef` minus
@@ -87,10 +117,14 @@ export default async function SubmissionDetailPage({
           <Link key="l" href={`${CFA_BASE}/submissions?call=${submission.callId}`}>
             All submissions
           </Link>,
-          <Link key="c" href={CFA_BASE}>
-            Call setup
-          </Link>,
-          ...(submission.sessionId
+          ...(open(CFA_BASE.slice(1))
+            ? [
+                <Link key="c" href={CFA_BASE}>
+                  Call setup
+                </Link>,
+              ]
+            : []),
+          ...(submission.sessionId && open(ROUTES.sessionManager)
             ? [
                 <Link key="s" href={`${ROUTES.sessionManager}/${submission.sessionId}`}>
                   Its session
@@ -119,19 +153,23 @@ export default async function SubmissionDetailPage({
          * help centre corrects it — see `promoteSubmission`.
          */
         <Banner kind="warning">
-          <strong>Accepted, and not on the agenda.</strong> Acceptance is not scheduling. A
-          session needs a day, a time and a room, and none of those has been decided. Put it on the
+          <strong>Accepted, and not on the agenda.</strong> It still needs a day, a time and a room.
+          Put it on the
           agenda from{' '}
-          <Link href={`${ROUTES.sessionManager}/from-accepted`}>
-            Session Manager → From accepted submissions
-          </Link>
+          {open(ROUTES.sessionManager) ? (
+            <Link href={`${ROUTES.sessionManager}/from-accepted`}>
+              Session Manager → From accepted submissions
+            </Link>
+          ) : (
+            'Session Manager → From accepted submissions'
+          )}
           .
         </Banner>
       )}
 
       <Panel>
         <h2 className="section-header" style={{ marginTop: 0 }}>
-          The abstract
+          Session Description
         </h2>
         {submission.abstract ? (
           submission.abstract
@@ -144,13 +182,49 @@ export default async function SubmissionDetailPage({
               </p>
             ))
         ) : (
-          <NotInputted what="abstract text" compact />
+          <NotInputted what="session description" compact />
         )}
 
         <dl className="gap-grid" style={{ marginTop: 18 }}>
           <Row label="Call">{call?.title ?? submission.callId}</Row>
-          <Row label="Track">{trackName ?? <span className="muted">none chosen</span>}</Row>
-          <Row label="Session type">{submission.sessionType ?? <span className="muted">none chosen</span>}</Row>
+          {/* No Track row when the call does not ask and none was given (T276). */}
+          {(trackName || call?.askTrack) && (
+            <Row label="Track">
+              {trackName ?? <span className="muted">none chosen</span>}
+              {/* The program chair and owners move a submission between tracks (T444). */}
+              {canMoveTrack(access.roles) && call && call.askTrack && (
+                <MoveTrackForm
+                  submissionId={submission.id}
+                  current={submission.trackId}
+                  tracks={(call.askTrack && call.trackIds.length ? call.trackIds : tracks.map((t) => t.id)).map((tid) => ({
+                    id: tid,
+                    name: tracks.find((t) => t.id === tid)?.name ?? tid,
+                  }))}
+                />
+              )}
+            </Row>
+          )}
+          <Row label="Session Type & Format">
+            {submission.sessionType ? typeLabel(submission.sessionType) : <span className="muted">none chosen</span>}
+            {/* On a call with no tracks the session type is the track, and the
+                program chair moves it between types (T446). */}
+            {canMoveTrack(access.roles) && call && !call.askTrack && (
+              <MoveTrackForm
+                submissionId={submission.id}
+                current={submission.sessionType}
+                field="sessionType"
+                tracks={call.sessionTypes.map((t) => ({ id: t, name: typeLabel(t) }))}
+              />
+            )}
+          </Row>
+          {submission.durationMinutes ? <Row label="Talk length">{submission.durationMinutes} minutes</Row> : null}
+          {submission.resourceLink && (
+            <Row label="Additional resources">
+              <a href={submission.resourceLink} rel="noopener noreferrer nofollow" target="_blank" style={{ wordBreak: 'break-all' }}>
+                {submission.resourceLink}
+              </a>
+            </Row>
+          )}
           <Row label="Submitted">
             {submission.submittedAtMs
               ? new Date(submission.submittedAtMs).toLocaleString('en-GB')
@@ -177,11 +251,16 @@ export default async function SubmissionDetailPage({
               <Row label="Email">
                 <a href={`mailto:${submission.author.email}`}>{submission.author.email}</a>
               </Row>
-              <Row label="Affiliation">
+              <Row label="Organization">
                 {submission.author.affiliation ?? <span className="muted">not given</span>}
               </Row>
+              {submission.author.phone && (
+                <Row label="Phone">
+                  <a href={`tel:${submission.author.phone.replace(/[^0-9+]/g, '')}`}>{submission.author.phone}</a>
+                </Row>
+              )}
               {submission.author.coAuthors.length > 0 && (
-                <Row label="Co-authors">
+                <Row label="Co-Speakers or Co-Authors">
                   {submission.author.coAuthors
                     .map((c) => (c.affiliation ? `${c.name} (${c.affiliation})` : c.name))
                     .join(', ')}
@@ -189,17 +268,20 @@ export default async function SubmissionDetailPage({
               )}
               {submission.author.bio && <Row label="Bio">{submission.author.bio}</Row>}
             </dl>
+            <div style={{ margin: '12px 0' }}>
+              <ContactAuthor submissionId={submission.id} small />
+            </div>
             {linkable && (
               <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
-                Their own link back to this submission. Send it if they have lost theirs. It opens
-                this submission and nothing else, and re-sending does not kill the old one:{' '}
+                Their own link back to this submission. Send it if they have lost theirs. The
+                old link keeps working:{' '}
                 <code style={{ wordBreak: 'break-all' }}>{submissionLink(submission.id)}</code>
               </p>
             )}
             {!linkable && (
               <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
-                No link can be minted on this deployment. Neither <code>WEB_SUBMISSION_SECRET</code>{' '}
-                nor <code>WEB_ORDER_SECRET</code> is set.
+                Author links are not set up for this event. Ask your administrator to finish the
+                setup.
               </p>
             )}
           </>
@@ -207,12 +289,13 @@ export default async function SubmissionDetailPage({
           <>
             <NotInputted what="author record" compact />
             <p className="body-2" style={{ marginBottom: 0 }}>
-              An abstract is always written with an identity document beside it, so a submission
-              without one was not created by the portal. There is nobody to email about it.
+              This submission has no author on file, so there is nobody to email about it.
             </p>
           </>
         )}
       </Panel>
+
+      {messages.length > 0 && <MessagesSent messages={messages} timeZone={cfpCall?.timeZone} />}
 
       {fields.length > 0 && (
         <Panel style={{ marginTop: 16 }}>
@@ -248,44 +331,161 @@ export default async function SubmissionDetailPage({
           <>
             <NotInputted what="reviews" compact />
             <p className="body-2" style={{ marginBottom: 0 }}>
-              Nobody has been assigned this submission. Assign reviewers from{' '}
-              <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link>.
+              Nobody has been assigned this submission.{' '}
+              {open(`${CFA_BASE}/reviewers`) ? (
+                <>
+                  Assign reviewers below, or for the whole call from{' '}
+                  <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link>.
+                </>
+              ) : (
+                'You can assign a reviewer below. You do not have to: the program chair also assigns reviewers.'
+              )}
             </p>
           </>
         ) : (
-          <Table
-            cols={[
-              { key: 'r', label: 'Reviewer', className: 'cell-md' },
-              { key: 's', label: 'Status', className: 'cell-sm' },
-              { key: 'o', label: 'Overall', className: 'cell-sm' },
-              { key: 'c', label: 'Comments' },
-            ]}
-            rows={reviews.map((r) => [
-              <span key="r">
-                {r.reviewerId}
-                {r.assignedBy ? (
-                  <span className="muted" style={{ display: 'block', fontSize: 12 }}>
-                    assigned {r.assignedBy}
-                  </span>
-                ) : null}
-              </span>,
-              <span key="s">
-                <Tag color={r.status === 'submitted' ? 'green' : r.conflict ? 'red' : 'orange'}>
-                  {r.conflict ? 'conflict' : r.status}
-                </Tag>
-              </span>,
-              <span key="o">{r.overall !== undefined ? r.overall.toFixed(1) : '—'}</span>,
-              <span key="c">
-                {r.commentsToCommittee ? (
-                  <span>{r.commentsToCommittee}</span>
-                ) : (
-                  <span className="muted">not entered yet</span>
-                )}
-              </span>,
-            ])}
-          />
+          <>
+            {submission.scoreAverage !== undefined && (
+              <p className="body-2">
+                Mean score <strong>{submission.scoreAverage.toFixed(2)}</strong> of 10, from{' '}
+                {submission.reviewsSubmitted} review{submission.reviewsSubmitted === 1 ? '' : 's'}.
+                Reviews under a conflict of interest are not counted.
+              </p>
+            )}
+            <Table
+              stackSm
+              cols={[
+                { key: 'r', label: 'Reviewer', className: 'cell-md' },
+                { key: 's', label: 'Status', className: 'cell-sm' },
+                { key: 'o', label: 'Scores', className: 'cell-md' },
+                { key: 'c', label: 'Comments' },
+              ]}
+              rows={reviews.map((r) => {
+                const gone = r.conflict || r.status === 'declined';
+                return [
+                  <span key="r">
+                    {reviewerName.get(r.reviewerId) ?? r.reviewerId}
+                    {r.assignedBy ? (
+                      <span className="muted" style={{ display: 'block', fontSize: 12 }}>
+                        assigned {r.assignedBy === 'topic' ? 'by track' : r.assignedBy}
+                      </span>
+                    ) : null}
+                  </span>,
+                  <span key="s">
+                    <Tag color={gone ? 'red' : r.status === 'submitted' ? 'green' : 'orange'}>
+                      {gone ? (r.excludedBy ? 'excluded' : 'conflict') : r.status}
+                    </Tag>
+                    {gone && r.conflictNote ? (
+                      <span className="muted" style={{ display: 'block', fontSize: 12 }}>
+                        {r.conflictNote}
+                      </span>
+                    ) : null}
+                    {!gone && r.status === 'assigned' && !r.started ? (
+                      <UnassignButton submissionId={submission.id} reviewerId={r.reviewerId} />
+                    ) : null}
+                    {gone && r.liftable ? (
+                      <form action={liftExclusionAction}>
+                        <input type="hidden" name="submissionId" value={submission.id} />
+                        <input type="hidden" name="reviewerId" value={r.reviewerId} />
+                        <button type="submit" className="linkish">
+                          Lift exclusion
+                        </button>
+                      </form>
+                    ) : null}
+                  </span>,
+                  <span key="o">
+                    {gone ? (
+                      <span className="muted">not counted</span>
+                    ) : r.overall !== undefined ? (
+                      <>
+                        <strong>{r.overall.toFixed(2)}</strong>
+                        {r.confidence ? (
+                          <span className="muted"> · confidence {r.confidence}/5</span>
+                        ) : null}
+                        {rubric.map((c) =>
+                          r.scores[c.id] !== undefined ? (
+                            <span className="muted" key={c.id} style={{ display: 'block', fontSize: 12 }}>
+                              {c.label}: {r.scores[c.id]}/{c.max}
+                            </span>
+                          ) : null,
+                        )}
+                      </>
+                    ) : (
+                      <span className="muted">not entered yet</span>
+                    )}
+                  </span>,
+                  <span key="c">
+                    {gone ? null : (
+                      <>
+                        {rubric.map((c) =>
+                          r.criterionComments[c.id] ? (
+                            <span key={c.id} style={{ display: 'block', marginBottom: 6 }}>
+                              <strong>{c.label}.</strong> {r.criterionComments[c.id]}
+                            </span>
+                          ) : null,
+                        )}
+                        {r.commentsToCommittee ? (
+                          <span style={{ display: 'block', marginBottom: 6 }}>
+                            <strong>To the committee.</strong> {r.commentsToCommittee}
+                          </span>
+                        ) : null}
+                        {r.commentsToAuthors ? (
+                          <span style={{ display: 'block' }}>
+                            <strong>For the author.</strong> {r.commentsToAuthors}
+                          </span>
+                        ) : null}
+                        {!r.commentsToCommittee &&
+                        !r.commentsToAuthors &&
+                        Object.keys(r.criterionComments).length === 0 ? (
+                          <span className="muted">none</span>
+                        ) : null}
+                      </>
+                    )}
+                  </span>,
+                ];
+              })}
+            />
+          </>
         )}
       </Panel>
+
+      {assignable.length > 0 && (
+        <Panel style={{ marginTop: 16 }} id="assign-reviewer">
+          <h2 className="section-header" style={{ marginTop: 0 }}>
+            Assign a reviewer
+          </h2>
+          <p className="body-2">
+            Give this submission to someone on the review committee. The numbers are how many
+            submissions they have and how many they said they would take.
+          </p>
+          <AssignHereForm submissionId={submission.id} reviewers={assignable} />
+        </Panel>
+      )}
+
+      {excludable.length > 0 && (
+        <Panel style={{ marginTop: 16 }}>
+          <h2 className="section-header" style={{ marginTop: 0 }}>
+            Conflict of interest
+          </h2>
+          <p className="body-2">
+            Exclude a reviewer who should not read this submission. They lose access to it, any
+            scores they gave stop counting, and assignment skips them. Reviewers can also declare
+            a conflict themselves from their review page.
+          </p>
+          <ExcludeReviewerForm submissionId={submission.id} reviewers={excludable} />
+        </Panel>
+      )}
+
+      {rolling && cfp && cfpCall && (
+        <RollingPanel
+          detail={cfp}
+          status={cfpStatus({ status: submission.status, detailsReceivedAtMs: cfp.details?.receivedAtMs })}
+          typeLine={sessionTypeLine(submission.sessionType, cfp.durationMinutes)}
+          authorName={submission.author?.name}
+          decisionDay={formatDay(cfpCall.cfp.decisionDate)}
+          timeZone={cfpCall.timeZone}
+          leftThisPass={leftThisPass({ leftAtMs: cfp.reviewLeft?.atMs }, cfpCall.cfp.lastPassAtMs)}
+        />
+      )}
 
       <Panel style={{ marginTop: 16 }}>
         <h2 className="section-header" style={{ marginTop: 0 }}>
@@ -295,7 +495,12 @@ export default async function SubmissionDetailPage({
         {submission.decision && (
           <Banner kind={submission.status === 'accepted' ? 'success' : 'info'}>
             <strong>
-              {submission.status === 'accepted' ? 'Accepted' : 'Rejected'} by{' '}
+              {submission.status === 'accepted'
+                ? 'Accepted'
+                : submission.status === 'waitlisted'
+                  ? 'Waitlisted'
+                  : 'Rejected'}{' '}
+              by{' '}
               {submission.decision.by}
             </strong>{' '}
             on {new Date(submission.decision.atMs).toLocaleString('en-GB')}, round{' '}
@@ -305,20 +510,26 @@ export default async function SubmissionDetailPage({
 
         {submission.status === 'draft' ? (
           <p className="body-2" style={{ marginBottom: 0 }}>
-            This is still a draft. Its author has not finished it, so there is nothing to decide
-            on. Deciding on an unfinished abstract would be deciding on something nobody offered.
+            This is still a draft. It can be decided once the author submits it.
           </p>
         ) : submission.status === 'withdrawn' ? (
           <p className="body-2" style={{ marginBottom: 0 }}>
-            The author withdrew this. A withdrawal is theirs to make, and a decision on top of it
-            would put a rejection into the acceptance rate for a paper nobody was judging.
+            The author withdrew this, so it cannot be decided.
           </p>
         ) : (
           <>
             <DecisionPanel
               id={submission.id}
               decided={Boolean(submission.decision)}
+              rolling={rolling}
               authorEmail={submission.author?.email}
+              accepted={
+                rolling &&
+                (submission.status === 'accepted' ||
+                  ((Boolean(cfp?.acceptance?.e2SentAtMs) || cfp?.closeDecision?.version === 'accepted') &&
+                    !cfp?.acceptance?.withdrawnAtMs))
+              }
+              told={Boolean(cfp?.acceptance?.e2SentAtMs) || cfp?.closeDecision?.version === 'accepted'}
             />
             {submission.decision && (
               <div style={{ marginTop: 16 }}>
@@ -329,9 +540,8 @@ export default async function SubmissionDetailPage({
                   confirmLabel="Remove the decision"
                 >
                   The submission goes back to <strong>under review</strong> and the decision is
-                  deleted rather than flagged as reversed. ⚠️ If the author has already been
-                  emailed, that message stands. Nothing here can recall it, and they will still
-                  believe whatever it said until somebody writes to them.
+                  deleted. ⚠️ If the author has already been emailed, that message cannot be
+                  recalled. Write to them yourself.
                 </ConfirmButton>
               </div>
             )}
@@ -339,6 +549,58 @@ export default async function SubmissionDetailPage({
         )}
       </Panel>
     </>
+  );
+}
+
+/**
+ * What organizers have written to the author from "Contact the author"
+ * (T378), newest first. Replies go to the contact@ inbox, not here.
+ */
+function MessagesSent({ messages, timeZone }: { messages: ContactMessage[]; timeZone?: string }) {
+  const when = (atMs: number) =>
+    new Date(atMs).toLocaleString('en-GB', {
+      timeZone: timeZone ?? TIME_ZONE,
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  return (
+    <Panel style={{ marginTop: 16 }}>
+      <h2 className="section-header" style={{ marginTop: 0 }}>
+        Messages sent
+      </h2>
+      <p className="muted" style={{ fontSize: 12, marginTop: 0 }}>
+        Written from Contact the author. Replies arrive in the contact@ inbox.
+      </p>
+      <ol style={{ listStyle: 'none', margin: 0, padding: 0 }} data-messages-sent>
+        {messages.map((m) => (
+          <li key={m.id} style={{ borderTop: '1px solid var(--hairline)', padding: '12px 0' }}>
+            <div className="muted" style={{ fontSize: 12 }}>
+              {when(m.atMs)} · {m.by} to {m.to}
+              {m.broadcast ? ' · to every speaker in the track' : ''}
+              {m.outcome !== 'sent' ? (
+                <>
+                  {' '}
+                  <Tag color={m.outcome === 'sending' ? 'orange' : 'red'} small>
+                    {m.outcome === 'skipped'
+                      ? 'not sent, email is off'
+                      : m.outcome === 'sending'
+                        ? 'not confirmed as sent'
+                        : 'refused, not delivered'}
+                  </Tag>
+                </>
+              ) : null}
+            </div>
+            <strong style={{ display: 'block', margin: '4px 0' }}>{m.subject}</strong>
+            <p className="body-2" style={{ whiteSpace: 'pre-wrap', margin: 0 }}>
+              {m.text}
+            </p>
+          </li>
+        ))}
+      </ol>
+    </Panel>
   );
 }
 
@@ -351,8 +613,9 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
   );
 }
 
-function tagColour(status: string): 'green' | 'red' | 'orange' | 'grey' {
+function tagColour(status: string): 'green' | 'red' | 'orange' | 'grey' | 'blue' {
   if (status === 'accepted') return 'green';
+  if (status === 'waitlisted') return 'blue';
   if (status === 'rejected' || status === 'withdrawn') return 'red';
   if (status === 'draft') return 'grey';
   return 'orange';
@@ -370,4 +633,131 @@ function formatAnswer(value: string | string[] | boolean | undefined): React.Rea
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (Array.isArray(value)) return value.length ? value.join(', ') : <span className="muted">not answered</span>;
   return <span style={{ whiteSpace: 'pre-wrap' }}>{value}</span>;
+}
+
+/**
+ * Where this submission stands in the rolling review (T249): the status the
+ * inbox quotes, what has been sent, and what the speaker sent back.
+ */
+function RollingPanel({
+  detail,
+  status,
+  typeLine,
+  authorName,
+  decisionDay,
+  timeZone,
+  leftThisPass: left,
+}: {
+  leftThisPass?: boolean;
+  detail: CfpDetail;
+  status: ReturnType<typeof cfpStatus>;
+  typeLine: string;
+  authorName?: string;
+  decisionDay?: string;
+  timeZone: string;
+}) {
+  const day = (msValue?: number) => (msValue ? formatDay(dateIn(msValue, timeZone)) : undefined);
+  const a = detail.acceptance;
+  return (
+    <Panel style={{ marginTop: 16 }}>
+      <h2 className="section-header" style={{ marginTop: 0 }}>
+        Rolling review <CfpStatusTag status={status} />
+      </h2>
+      <dl style={{ display: 'grid', gridTemplateColumns: 'minmax(120px, 200px) 1fr', gap: '6px 12px', margin: 0 }}>
+        <dt className="muted">Session</dt>
+        <dd style={{ margin: 0 }}>{typeLine}</dd>
+        {left && detail.reviewLeft && status === 'open' ? (
+          <>
+            <dt className="muted">Weekly review</dt>
+            <dd style={{ margin: 0 }}>
+              Left by {detail.reviewLeft.by}
+              {detail.reviewLeft.atMs ? ` on ${day(detail.reviewLeft.atMs)}` : ''}. It comes back on the list
+              after the next pass.
+            </dd>
+          </>
+        ) : null}
+        {a && (
+          <>
+            <dt className="muted">Acceptance email</dt>
+            <dd style={{ margin: 0 }}>
+              {a.e2SentAtMs
+                ? `Sent ${day(a.e2SentAtMs)}. Details due ${day(a.detailsDueAtMs)}.`
+                : a.e2Owed
+                  ? 'Did not go. It is retried every hour until it does.'
+                  : a.e2HeldForE4
+                    ? 'Held: accepted after the close, so it goes with the decision send.'
+                    : 'Not sent.'}
+              {a.withdrawnAtMs
+                ? ` Acceptance withdrawn ${day(a.withdrawnAtMs)}. They do not get the “not accepted” email.`
+                : ''}
+            </dd>
+            <dt className="muted">Nudge</dt>
+            <dd style={{ margin: 0 }}>
+              {a.nudgedAtMs ? `Sent ${day(a.nudgedAtMs)}.` : 'Not sent. Goes five days after the acceptance if nothing has arrived.'}
+            </dd>
+          </>
+        )}
+        {detail.closeDecision && (
+          <>
+            <dt className="muted">Decision email</dt>
+            <dd style={{ margin: 0 }}>
+              {detail.closeDecision.version === 'accepted' ? 'Accepted' : 'Not accepted'} version sent{' '}
+              {day(detail.closeDecision.sentAtMs)}.
+              {detail.closeDecision.reason ? ` Reason: ${detail.closeDecision.reason}` : ''}
+            </dd>
+          </>
+        )}
+        {!detail.closeDecision && status === 'rejected' && (
+          <>
+            <dt className="muted">Not told yet</dt>
+            <dd style={{ margin: 0 }}>
+              The author is told only when someone presses Send on Dates and emails.
+              {detail.declineReason ? ` Their line: ${detail.declineReason}` : ' No reason line yet.'}
+            </dd>
+          </>
+        )}
+        {detail.stillOpenSentAtMs && (
+          <>
+            <dt className="muted">Mid-point note</dt>
+            <dd style={{ margin: 0 }}>Sent {day(detail.stillOpenSentAtMs)}.</dd>
+          </>
+        )}
+      </dl>
+
+      {detail.details && (
+        <>
+          <h3 style={{ fontSize: 14, marginBottom: 6 }}>
+            Details from the speaker, received {day(detail.details.receivedAtMs)}
+          </h3>
+          <dl style={{ margin: 0 }}>
+            <dt className="muted">Final title</dt>
+            <dd style={{ margin: '0 0 8px' }}>{detail.details.title}</dd>
+            <dt className="muted">Session description</dt>
+            <dd style={{ margin: '0 0 8px', whiteSpace: 'pre-wrap' }}>{detail.details.description}</dd>
+            {detail.details.outline !== undefined && (
+              <>
+                <dt className="muted">Workshop outline</dt>
+                <dd style={{ margin: '0 0 8px', whiteSpace: 'pre-wrap' }}>{detail.details.outline}</dd>
+                <dt className="muted">Attendees must install or bring</dt>
+                <dd style={{ margin: 0, whiteSpace: 'pre-wrap' }}>{detail.details.install}</dd>
+              </>
+            )}
+          </dl>
+        </>
+      )}
+
+      {status === 'open' && (
+        <>
+          <h3 style={{ fontSize: 14, marginBottom: 6 }}>S1, if they ask where it stands</h3>
+          <CopyBlock label="S1 reply" text={cfpStatusReplyText({ name: authorName, decisionDay })} />
+        </>
+      )}
+      {status === 'rejected' && !detail.closeDecision && (
+        <p className="body-2" style={{ marginTop: 12 }}>
+          If they ask before the decision email, reply by hand. S1 says a submission has not been
+          turned down, which is not true of this one.
+        </p>
+      )}
+    </Panel>
+  );
 }

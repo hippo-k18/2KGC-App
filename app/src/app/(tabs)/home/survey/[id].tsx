@@ -5,13 +5,16 @@ import { useLocalSearchParams } from 'expo-router';
 import type { SurveyDoc } from '@kgc/shared';
 
 import { DataError } from '@/components/data-error';
+import { Button } from '@/components/button';
 import { EmptyState } from '@/components/empty-state';
+import { Icon } from '@/components/icon';
 import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { BUTTON_HEIGHT, HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useAuth } from '@/lib/auth/auth-provider';
 import { failureCode } from '@/lib/data/errors';
 import {
   answeredCount,
@@ -29,9 +32,12 @@ import {
 
 type Question = SurveyDoc['questions'][number];
 
-const BUTTON_HEIGHT = 50;
 const COMMENT_MIN_HEIGHT = 88;
 const COMMENT_MAX_LENGTH = 1000;
+/** Option and rating targets: past the 44pt minimum, as on a poll. */
+const OPTION_MIN_HEIGHT = 48;
+/** `Screen` pads at the 16pt card gutter; text adds this to sit on the 20pt title gutter. */
+const TEXT_INSET = Layout.titleGutter - Layout.cardGutter;
 
 /**
  * Answering one survey.
@@ -86,7 +92,7 @@ export default function SurveyScreen() {
             // Unpublishing is what removes a survey from the app — the rules
             // stop serving anything but `published` — so "withdrawn" is the
             // honest word rather than "deleted".
-            message="This survey is no longer open, or it has been withdrawn."
+            message="This survey is no longer open."
           />
         </Screen>
       </>
@@ -100,11 +106,11 @@ export default function SurveyScreen() {
         <Screen grouped>
           <SkeletonScreen
             label="this survey"
-            slowNotice="Still loading. The app cannot reach the server.">
+            slowNotice="Still loading. Check your connection.">
             <SkeletonBlock width="60%" height={26} />
             <SkeletonBlock height={70} radius={Radius.lg} />
             <SkeletonBlock height={70} radius={Radius.lg} />
-            <SkeletonBlock height={BUTTON_HEIGHT} radius={Radius.md} />
+            <SkeletonBlock height={BUTTON_HEIGHT} radius={Radius.button} />
           </SkeletonScreen>
         </Screen>
       </>
@@ -123,6 +129,7 @@ function SurveyForm({ survey }: { survey: Survey }) {
   const colors = useTheme();
   const { response, error: responseError } = useMySurveyResponse(survey.id);
   const submit = useSubmitSurveyResponse(survey);
+  const { isDemo } = useAuth();
 
   const [answers, setAnswers] = useState<Answers>({});
   const [busy, setBusy] = useState(false);
@@ -166,20 +173,23 @@ function SurveyForm({ survey }: { survey: Survey }) {
       setSubmitted(true);
       return;
     }
-    // `permission-denied` here has one likely cause and it is not a bug: the
-    // response document already exists and `update` is closed. Naming it beats
-    // "could not save", which sends somebody to the help desk over an answer
-    // that is already recorded.
+    // `permission-denied` usually means the response already exists and
+    // `update` is closed, but it is also what a survey closed mid-answer
+    // returns, so the line says "probably" rather than claiming it.
     setFailure(
-      failureCode(result.error) === 'permission-denied'
-        ? 'This survey would not take a second set of answers. Yours are probably already recorded.'
-        : 'Could not send your answers. Try again.',
+      isDemo
+        ? "The demo account can't send survey answers."
+        : failureCode(result.error) === 'permission-denied'
+          ? 'Not sent. You may have answered this survey already.'
+          : 'Could not send your answers. Try again.',
     );
   }
 
   return (
-    <Screen grouped>
-      <View style={{ gap: Spacing.xs }}>
+    <Screen grouped avoidKeyboard contentStyle={{ paddingBottom: Spacing.xxl }}>
+      {/* The screen pads at the card gutter; text blocks add the difference so
+          the title and prompts sit on the 20pt title gutter. */}
+      <View style={{ gap: 6, paddingHorizontal: TEXT_INSET, paddingTop: 6 }}>
         <Text variant="title" accessibilityRole="header">
           {survey.title}
         </Text>
@@ -193,30 +203,34 @@ function SurveyForm({ survey }: { survey: Survey }) {
       {done ? (
         <View
           style={{
-            backgroundColor: colors.tintSoft,
-            borderRadius: Radius.md,
+            backgroundColor: colors.accentSoft,
+            borderRadius: Radius.lg,
             padding: Spacing.md,
+            gap: 2,
           }}>
           <Text variant="heading">Answered</Text>
           <Text variant="subhead" tone="secondary">
-            Your answers are below and cannot be changed.
+            Answers cannot be changed.
           </Text>
         </View>
       ) : !open ? (
         <View
           style={{
             backgroundColor: colors.surface,
-            borderRadius: Radius.md,
+            borderRadius: Radius.lg,
+            borderWidth: HAIRLINE,
+            borderColor: colors.hairline,
             padding: Spacing.md,
+            gap: 2,
           }}>
           <Text variant="heading">Closed</Text>
           <Text variant="subhead" tone="secondary">
-            This survey is no longer taking answers. The questions are below.
+            This survey is no longer taking answers.
           </Text>
         </View>
       ) : null}
 
-      <View style={{ gap: Spacing.md }}>
+      <View style={{ gap: Spacing.lg, paddingTop: Spacing.sm }}>
         {questions.map((q, i) => (
           <QuestionBlock
             key={q.id}
@@ -229,45 +243,43 @@ function SurveyForm({ survey }: { survey: Survey }) {
         ))}
       </View>
 
-      {!done && open ? (
+      {!done && open && isDemo ? (
+        // The rules refuse every survey answer from the shared demo login, so
+        // say so up front rather than after a refused send (T483 finding 2).
+        <Text variant="subhead" tone="secondary" style={{ paddingHorizontal: TEXT_INSET }}>
+          The demo account can't send survey answers.
+        </Text>
+      ) : !done && open ? (
         <>
-          <Pressable
+          <Button
+            label={busy ? 'Sending…' : 'Send my answers'}
             onPress={send}
             disabled={busy || !sendable}
-            accessibilityRole="button"
             accessibilityLabel={`Send my answers to ${survey.title}`}
-            accessibilityState={{ disabled: busy || !sendable }}
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: busy || !sendable ? 0.4 : pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              height: BUTTON_HEIGHT,
-              alignItems: 'center',
-              justifyContent: 'center',
-            })}>
-            <Text variant="heading" tone="onAccent">
-              {busy ? 'Sending…' : 'Send my answers'}
-            </Text>
-          </Pressable>
+            style={{ marginTop: Spacing.sm }}
+          />
 
           {/* The count is the only thing on screen that says a partly-filled
               form is allowed. Every question the console writes is optional, so
               without it the button reads as refusing an incomplete form — and
               the sentence has to change again at zero, where the button really
               is refusing. */}
-          <Text variant="caption" tone="tertiary">
+          <Text variant="caption" tone="tertiary" style={{ paddingHorizontal: TEXT_INSET }}>
             {missing.length
               ? `${missing.length} required question${missing.length === 1 ? '' : 's'} still to answer.`
               : answered === 0
-                ? 'Answer at least one question. You cannot change it afterwards.'
-                : `${answered} of ${questions.length} answered. You can send it as it is, ` +
-                  'and you cannot change it afterwards.'}
+                ? 'Answer at least one question.'
+                : `${answered} of ${questions.length} answered. Answers cannot be changed after sending.`}
           </Text>
         </>
       ) : null}
 
       {failure ? (
-        <Text variant="caption" tone="danger" accessibilityLiveRegion="polite">
+        <Text
+          variant="caption"
+          tone="danger"
+          accessibilityLiveRegion="polite"
+          style={{ paddingHorizontal: TEXT_INSET }}>
           {failure}
         </Text>
       ) : null}
@@ -276,10 +288,13 @@ function SurveyForm({ survey }: { survey: Survey }) {
           is known, so a refusal has to be said out loud rather than silently
           re-offering the form. */}
       {responseError ? (
-        <Text variant="caption" tone="danger" accessibilityLiveRegion="polite">
+        <Text
+          variant="caption"
+          tone="danger"
+          accessibilityLiveRegion="polite"
+          style={{ paddingHorizontal: TEXT_INSET }}>
           Could not check whether you have already answered this (
-          {failureCode(responseError) || 'unknown'}). If sending is refused, your
-          answers are probably already recorded.
+          {failureCode(responseError) || 'unknown'}).
         </Text>
       ) : null}
     </Screen>
@@ -302,8 +317,8 @@ function QuestionBlock({
   const colors = useTheme();
 
   return (
-    <View style={{ gap: Spacing.sm }}>
-      <Text variant="heading">
+    <View style={{ gap: 10 }}>
+      <Text variant="heading" style={{ paddingHorizontal: TEXT_INSET }}>
         {index}. {question.prompt}
         {question.required ? ' *' : ''}
       </Text>
@@ -312,7 +327,7 @@ function QuestionBlock({
         <Rating value={typeof value === 'number' ? value : undefined} readOnly={readOnly} onChange={onChange} />
       ) : question.kind === 'text' ? (
         readOnly ? (
-          <Text tone={value ? 'primary' : 'tertiary'}>
+          <Text tone={value ? 'primary' : 'tertiary'} style={{ paddingHorizontal: TEXT_INSET }}>
             {typeof value === 'string' && value ? value : 'No answer'}
           </Text>
         ) : (
@@ -326,11 +341,13 @@ function QuestionBlock({
             maxLength={COMMENT_MAX_LENGTH}
             style={{
               backgroundColor: colors.surface,
-              borderRadius: Radius.md,
-              paddingHorizontal: 12,
-              paddingVertical: 10,
+              borderRadius: Radius.button,
+              borderWidth: HAIRLINE,
+              borderColor: colors.border,
+              paddingHorizontal: 14,
+              paddingVertical: 12,
               minHeight: COMMENT_MIN_HEIGHT,
-              fontSize: 17,
+              fontSize: 16,
               color: colors.text,
               textAlignVertical: 'top',
             }}
@@ -376,7 +393,7 @@ function Rating({
             accessibilityLabel={`${n} out of ${RATING_MAX}`}
             style={({ pressed }) => ({
               flex: 1,
-              minHeight: HIT_TARGET,
+              minHeight: OPTION_MIN_HEIGHT,
               alignItems: 'center',
               justifyContent: 'center',
               borderRadius: Radius.md,
@@ -435,41 +452,41 @@ function Choices({
   }
 
   return (
-    <View style={{ borderRadius: Radius.lg, overflow: 'hidden' }}>
-      {options.map((option, i) => {
+    <View style={{ gap: Spacing.sm }}>
+      {options.map((option) => {
         const on = chosen.has(option);
         return (
-          <View key={option} style={{ backgroundColor: colors.surface }}>
-            <Pressable
-              onPress={() => toggle(option)}
-              disabled={readOnly}
-              accessibilityRole={multi ? 'checkbox' : 'radio'}
-              accessibilityState={{ checked: on, selected: on, disabled: readOnly }}
-              accessibilityLabel={option}
-              style={({ pressed }) => ({
-                flexDirection: 'row',
-                alignItems: 'center',
-                gap: Spacing.sm,
-                padding: Spacing.md,
-                minHeight: HIT_TARGET,
-                backgroundColor: pressed && !readOnly ? colors.surfacePressed : 'transparent',
-                opacity: readOnly && !on ? 0.5 : 1,
-              })}>
-              <Text tone={on ? 'tint' : 'primary'} style={{ flex: 1 }}>
-                {on ? '✓ ' : ''}
-                {option}
-              </Text>
-            </Pressable>
-            {i < options.length - 1 ? (
-              <View
-                style={{
-                  height: HAIRLINE,
-                  backgroundColor: colors.separator,
-                  marginHorizontal: Spacing.md,
-                }}
-              />
-            ) : null}
-          </View>
+          <Pressable
+            key={option}
+            onPress={() => toggle(option)}
+            disabled={readOnly}
+            accessibilityRole={multi ? 'checkbox' : 'radio'}
+            accessibilityState={{ checked: on, selected: on, disabled: readOnly }}
+            accessibilityLabel={option}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: Spacing.sm,
+              paddingHorizontal: Spacing.md,
+              paddingVertical: 12,
+              minHeight: OPTION_MIN_HEIGHT,
+              borderRadius: Radius.md,
+              borderWidth: HAIRLINE,
+              borderColor: on ? colors.accent : colors.border,
+              backgroundColor: on
+                ? colors.accentSoft
+                : pressed && !readOnly
+                  ? colors.surfacePressed
+                  : colors.surface,
+              opacity: readOnly && !on ? 0.5 : 1,
+            })}>
+            <Text tone={on ? 'tint' : 'primary'} style={{ flex: 1, fontWeight: on ? '600' : '400' }}>
+              {option}
+            </Text>
+            {/* The tick repeats the selected state the fill already shows; the
+                role's checked state is what a screen reader hears. */}
+            {on ? <Icon name="checkmark" size={16} color={colors.tint} /> : null}
+          </Pressable>
         );
       })}
     </View>

@@ -1,5 +1,9 @@
-import { useCallback, useEffect, useState } from 'react';
-import { onSnapshot, type Query } from 'firebase/firestore';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Timestamp, onSnapshot, type Query } from 'firebase/firestore';
+
+import { scopedKey } from '@/lib/conference/conference';
+import { parseSnapshot, serialiseSnapshot, snapshotKey } from '@/lib/data/snapshot-cache-core';
 
 import { useAuth } from '@/lib/auth/auth-provider';
 import { refreshCredentials, type DataStatus } from '@/lib/data/errors';
@@ -68,10 +72,21 @@ export interface CollectionResult<T> {
  * `use-document.ts` is the single-document sibling.
  */
 export function useCollection<T>(
-  buildQuery: () => Query,
+  buildQuery: () => Query | null,
   deps: unknown[],
-  map: (id: string, data: any) => T,
+  map: (id: string, data: any, meta: { pending: boolean }) => T,
   sort?: (a: T, b: T) => number,
+  /**
+   * `snapshot`: a name to keep the last delivered list under on this phone,
+   * so the next cold start draws it at once (T539, `snapshot-cache-core.ts`).
+   * Only for lists every screen needs first.
+   *
+   * `pendingWrites`: re-deliver when only a document's pending state changes
+   * (T541), so a row drawn as "Sending" turns into an ordinary row once the
+   * server has it. Off by default: every other list would re-render for
+   * nothing.
+   */
+  options?: { snapshot?: string; pendingWrites?: boolean },
 ): CollectionResult<T> {
   const { user, loading: authLoading } = useAuth();
   const [state, setState] = useState<{
@@ -82,6 +97,9 @@ export function useCollection<T>(
   // Bumped by `retry`, and a dep of the effect below, so a retry is an ordinary
   // resubscribe rather than a second code path that can drift from the first.
   const [attempt, setAttempt] = useState(0);
+  /** The deps the last subscription ran with: a retry keeps what is on screen. */
+  const lastDeps = useRef<string | null>(null);
+  const snapshotName = options?.snapshot;
 
   const retry = useCallback(() => {
     setState((prev) => ({ ...prev, status: 'loading', error: null }));
@@ -95,7 +113,12 @@ export function useCollection<T>(
     // Cleared on every resubscribe, not only when signed out. Leaving the
     // previous query's rows in place reported "loaded" while the screen was
     // still showing the old category's posts under the new category's heading.
-    setState({ data: null, status: 'loading', error: null });
+    // A pull to refresh (`retry`) re-subscribes with the SAME deps, though, and
+    // keeps the list on screen until the new delivery replaces it (T539).
+    const depsKey = JSON.stringify([user?.uid ?? null, authLoading, ...deps.map((d) => String(d))]);
+    const sameDeps = lastDeps.current === depsKey;
+    lastDeps.current = depsKey;
+    if (!sameDeps) setState({ data: null, status: 'loading', error: null });
     if (authLoading || !user) {
       // Not an error state — just nothing to listen to yet. Holding off until
       // `user` exists avoids opening a listener that would be denied outright and
@@ -103,8 +126,30 @@ export function useCollection<T>(
       // life. See point 2 above for what this is *not* claiming.
       return;
     }
+    // `null` is "nothing to listen to yet", the same gate `useDocument` gives
+    // its callers: the hook stays in `loading` and opens no listener. Use it
+    // rather than a query built around a sentinel value, which does open one.
+    const q = buildQuery();
+    if (!q) return;
+
+    // The last good copy first, if this list keeps one, until the live
+    // delivery arrives (T539).
+    let live = true;
+    let delivered = false;
+    const key = snapshotName ? scopedKey(snapshotKey(user.uid, snapshotName)) : null;
+    if (key && !sameDeps) {
+      void AsyncStorage.getItem(key)
+        .then((raw) => {
+          if (!live || delivered) return;
+          const cached = parseSnapshot<T>(raw, (sec, ns) => new Timestamp(sec, ns));
+          if (cached) setState((prev) => (prev.data ? prev : { data: cached.rows, status: 'ready', error: null }));
+        })
+        .catch(() => undefined);
+    }
+
     const unsub = onSnapshot(
-      buildQuery(),
+      q,
+      { includeMetadataChanges: !!options?.pendingWrites },
       (snap) => {
         try {
           // An *empty* snapshot served `fromCache` is not an answer.
@@ -125,9 +170,14 @@ export function useCollection<T>(
           // beats a spinner, and that is the whole point of the cache. It is only
           // the empty one that has to wait for the server to confirm it.
           if (snap.empty && snap.metadata.fromCache) return;
-          const rows = snap.docs.map((d) => map(d.id, d.data()));
+          const rows = snap.docs.map((d) => map(d.id, d.data(), { pending: d.metadata.hasPendingWrites }));
           if (sort) rows.sort(sort);
+          delivered = true;
           setState({ data: rows, status: 'ready', error: null });
+          if (key && !snap.metadata.fromCache) {
+            const text = serialiseSnapshot(rows, Date.now());
+            if (text) void AsyncStorage.setItem(key, text).catch(() => undefined);
+          }
         } catch (e) {
           // `map` and `sort` run inside the snapshot callback, which the error
           // observer below does not cover: a throw from here escapes the SDK
@@ -153,7 +203,10 @@ export function useCollection<T>(
         setState((prev) => ({ data: prev.data, status: 'error', error: e as Error }));
       },
     );
-    return unsub;
+    return () => {
+      live = false;
+      unsub();
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [user, authLoading, attempt, ...deps]);
 

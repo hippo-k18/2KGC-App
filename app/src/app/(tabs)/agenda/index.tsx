@@ -1,67 +1,65 @@
-import { useMemo, useState } from 'react';
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  SectionList,
-  useWindowDimensions,
-  View,
-} from 'react-native';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Pressable, SectionList, View } from 'react-native';
+import Animated, {
+  interpolate,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
+import { TIME_ZONE } from '@kgc/shared';
+import { wallClock } from '@/components/home/home-core';
+import { now } from '@/lib/clock';
+
+import { isGated, sessionSponsor, type SponsorDoc, type WithId } from '@kgc/shared';
 
 import { DECORATIVE } from '@/components/a11y';
 import { DataError, DataErrorBanner } from '@/components/data-error';
+import { DropdownFilter } from '@/components/dropdown-filter';
 import { EmptyState } from '@/components/empty-state';
-import { FilterChip } from '@/components/filter-chip';
 import { Icon } from '@/components/icon';
+import { SponsoredChip } from '@/components/sponsors/sponsored-chip';
+import { groupEdge } from '@/components/list-row';
+import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
+import { TrackFilter } from '@/components/track-filter';
+import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
+import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { Text } from '@/components/text';
-import { WhovaHeader } from '@/components/whova-header';
-import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useAuth } from '@/lib/auth/auth-provider';
+import { foldFrame, planHideUnadded, hiddenSummary, type RowPlan } from '@/lib/data/agenda-view-core';
 import { useCommunityPosts } from '@/lib/data/community';
+import { useSponsors } from '@/lib/data/directory';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import {
+  countSessionsByTrack,
   filterSessions,
+  formatClock,
+  formatDayLong,
   formatDayTab,
   formatTime,
   isSearching,
+  tracksLabel,
   useDays,
   useSessions,
   type Session,
 } from '@/lib/data/sessions';
 import { useTracks } from '@/lib/data/tracks';
 
-/**
- * Width of the row's time column at 1× Dynamic Type — fits "12:30 PM" in
- * tabular figures with nothing to spare, which is the point. It was 76 with a
- * `Spacing.sm` gap after it; both were paid for out of the title, which ended
- * up 185pt wide against Whova's 203–228 and wrapped three-line titles that
- * Whova fits on two. There is no gap now: the column's own trailing space is
- * the gap.
- */
-const TIME_COLUMN = 70;
-/**
- * Width of the "Add to Agenda" control at 1×. Grows with the font scale.
- *
- * 60, not 72. The label wraps to "Add to / Agenda" at either width, so the extra
- * 12pt bought nothing and cost the title column the same 12.
- */
-const ADD_COLUMN = 60;
-/**
- * Font scale past which the two-column row stops paying for itself, and the row
- * stacks instead. The same threshold `session-card.tsx` uses, for the same
- * reason — at 1.35× the time column would want more than half the screen.
- */
-const STACK_ABOVE = 1.35;
-/** Track-colour swatch beside a title. */
-const TRACK_DOT = 6;
-/** Thickness of the underline under the selected day. */
-const DAY_UNDERLINE = 3;
-/** Minimum tap width of one day in the strip. */
-const DAY_WIDTH = 54;
-/** "Add to Agenda" glyph. Whova draws it noticeably larger than a metadata icon. */
-const ADD_GLYPH = 26;
+/** Height of a day chip. */
+/** Height of one day segment; the track adds its padding around it. */
+const DAY_SEGMENT = 46;
+const DAY_TRACK_PAD = 3;
+/** More days than this no longer fit a phone's width; the picker becomes a dropdown. */
+const MAX_DAY_SEGMENTS = 6;
+/** Row folds: quick, with a little give. */
+const FOLD_SPRING = { damping: 22, stiffness: 340, mass: 0.7 } as const;
+/** The day strip's sliding highlight. */
+const DAY_SPRING = { damping: 20, stiffness: 380, mass: 0.6 } as const;
+/** The round add button on a row. `hitSlop` takes it to HIT_TARGET. */
+const ADD_SIZE = 36;
+const DOT = 7;
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 const WEEKDAYS_LONG = [
@@ -89,125 +87,153 @@ const MONTHS = [
 ];
 
 /**
- * The agenda — the screen the app is judged on. Almost every attendee opens it
+ * The agenda: the screen the app is judged on. Almost every attendee opens it
  * several times a day, often while walking between buildings.
  *
- * The chrome is Whova's, deliberately: the blue header with an in-header search
- * field and a Full Agenda / My Agenda segmented control, a day strip below it,
- * sticky time-group headers, and a row whose left edge is a time column and
- * whose right edge is an explicit "Add to Agenda" control. Returning attendees
- * used that layout last year and it is worth being the same app.
+ * Layout (T491): a large title, a search field, a compact strip of day chips
+ * (one per day the programme actually has), then one row with the Tracks
+ * dropdown and the "Only my sessions" switch, then the sessions under
+ * time-slot labels, each slot one grouped card. A row is the title, "Room,
+ * Speakers", the track as a 7pt dot and its name, and a round add button.
  *
- * ## The three departures, all deliberate
+ * The Full / Mine segmented control is gone: the owner saw nobody use it.
+ * The switch that replaced it folds the sessions you have not added away in
+ * place, on a spring, so you never lose your spot in the day.
  *
- * 1. **The track filter is persistent — but it is not a permanent chip row.**
- *    Whova puts tracks behind a "Filter by tracks" button in the nav bar and
- *    resets the selection every time you change day. The reset is one of the
- *    top-ten complaints about the app, because the one thing you want on a
- *    five-track day is to hold a track across all five days; the *placement* is
- *    correct, and copying it costs nothing.
+ * Decisions kept from the earlier build:
  *
- *    So the placement is Whova's and the behaviour is not. The control lives in
- *    the header title, where it takes zero vertical points, and the chips it
- *    opens live in a sheet. **The persistence is deliberate and the sheet keeps
- *    it**: `trackId` is screen state that `setDay` never touches, so changing
- *    day holds the track, and the header carries the active track's name so a
- *    filter can never be silently on. The chip row this replaces cost 60pt of a
- *    852pt screen — more than a whole session row — for a control most attendees
- *    touch once a day.
+ * 1. **The track filter persists across days.** `trackIds` is screen state that
+ *    choosing a day never touches, so an attendee can hold their tracks all
+ *    week. The Tracks button shows which filter is on, and several tracks can
+ *    be ticked at once in its sheet (`components/track-filter.tsx`).
  *
- * 2. **No engagement strip.** Whova shows person-check / heart / comment counts
- *    under every row. Nothing in this data model counts any of the three, so the
- *    choice was inventing numbers or rendering three zeros that say "nobody is
- *    interested in this session" under a session nobody has opened yet. Both are
- *    worse than the absence. `StatRow` is ready for the day the aggregate
- *    triggers exist (`AGENTS.md`, "Known gaps").
+ * 2. **No engagement strip.** Nothing in this data model counts check-ins,
+ *    likes or comments per session, so none are drawn.
  *
- * 3. **No stream badge.** `SessionDoc` carries no livestream field, so the green
- *    dot, the video glyph and "Stream has ended" have nothing to render from.
- *
- * 4. **Search spans the whole programme, and says so.** A query drops the day
- *    filter (`filterSessions`), so typing "Vasquez" on Monday finds Wednesday's
- *    panel. That is worthless without the second half: results regroup under day
- *    headers instead of time headers, and the day strip — which no longer
- *    constrains anything — is replaced by a line stating how many results across
- *    how many days, and which track, if one is set. A cross-day list under time
- *    headers reading "9:00 AM" three times is its own bug.
+ * 3. **Search spans the whole programme, and says so.** A query drops the day
+ *    filter (`filterSessions`), results regroup under day labels instead of
+ *    time labels, and the day picker gives way to a line stating how many
+ *    results across how many days, and which narrowing is still in force.
  */
+/** The section list on Reanimated, so its scroll offset reaches the header on the UI thread. */
+const AnimatedSectionList = Animated.createAnimatedComponent(
+  SectionList<Session, { title: string; hidden: boolean; rows: Map<string, RowPlan> }>,
+);
+
 export default function AgendaScreen() {
+  const collapse = useCollapsingTitle();
   const colors = useTheme();
   const router = useRouter();
-  const { profile } = useAuth();
-  const { sessions, error, loading, retry } = useSessions();
-  const { tracks, error: tracksError } = useTracks();
+  const { sessions, isFixture: sampleAgenda, error, loading, retry } = useSessions();
+  const { tracks, error: tracksError, retry: retryTracks } = useTracks();
   const days = useDays(sessions);
   const { saved, toggle, error: savedError, retry: retrySaved } = useSavedSessions();
   const { posts: meetups } = useCommunityPosts('meetup');
+  // One sponsors listener for the whole list; each row looks its sponsor up.
+  const { byId: sponsorsById } = useSponsors();
+  const { refreshControl } = usePullToRefresh([retry, retryTracks, retrySaved]);
 
-  // `trackId` is deliberately independent of `day`: nothing in `setDay` clears
-  // it, so changing day holds the track. That persistence is the whole point of
-  // departure 1 above and the sheet below must not undo it — it edits this
-  // state, it does not own it.
   const [day, setDay] = useState<string | null>(null);
-  const [trackId, setTrackId] = useState<string | null>(null);
+  const [pickedTrackIds, setTrackIds] = useState<string[]>([]);
   const [search, setSearch] = useState('');
+  // "Only my sessions": sessions you have not added fold away in place.
   const [mine, setMine] = useState(false);
-  const [filtering, setFiltering] = useState(false);
 
-  const activeDay = day ?? days[0] ?? null;
-  const activeTrack = tracks.find((t) => t.id === trackId) ?? null;
-  // The predicate's own answer, not a second guess at it — see `isSearching`.
+  // Open on today when the conference is on, by the venue's clock; otherwise
+  // on the first day.
+  const todayKey = wallClock(now(), TIME_ZONE).slice(0, 10);
+  const activeDay = day ?? (days.includes(todayKey) ? todayKey : days[0]) ?? null;
+  // A ticked track the organizers have since deleted would narrow the list
+  // with nothing on screen naming it, so only listed tracks count.
+  const trackIds = useMemo(
+    () => pickedTrackIds.filter((id) => tracks.some((t) => t.id === id)),
+    [pickedTrackIds, tracks],
+  );
+  const trackLabel = tracksLabel(
+    tracks.filter((t) => trackIds.includes(t.id)).map((t) => t.name),
+  );
   const searching = isSearching(search);
 
   const visible = useMemo(() => {
     if (!sessions) return [];
-    const matched = filterSessions(sessions, { day: activeDay, trackId, search });
-    return mine ? matched.filter((s) => saved.has(s.id)) : matched;
-  }, [sessions, activeDay, trackId, search, mine, saved]);
+    return filterSessions(sessions, { day: activeDay, trackIds, search });
+  }, [sessions, activeDay, trackIds, search]);
 
-  // Days that actually returned something, not the days of the programme: "12
-  // results across 3 days" has to be countable off the list below it.
-  const matchedDays = useMemo(() => new Set(visible.map((s) => s.day)).size, [visible]);
-
-  const sections = useMemo(
-    () => (searching ? groupByDay(visible) : groupByStartTime(visible)),
-    [visible, searching],
+  // Counted over the selected day (the whole agenda while searching), so the
+  // number beside a track is what ticking it adds to this list. See
+  // `countSessionsByTrack`.
+  const trackCounts = useMemo(
+    () => countSessionsByTrack(sessions ?? [], { day: activeDay, search }),
+    [sessions, activeDay, search],
   );
 
+  const matchedDays = useMemo(
+    () => new Set(visible.filter((s) => !mine || saved.has(s.id)).map((s) => s.day)).size,
+    [visible, mine, saved],
+  );
+
+  // Every matching session stays in the list; the switch only folds rows.
+  const plan = useMemo(
+    () => planHideUnadded(searching ? groupByDay(visible) : groupByStartTime(visible), saved, mine),
+    [visible, searching, saved, mine],
+  );
+  const sections = plan.slots;
+  const foldedAll = mine && plan.total > 0 && plan.shown === 0;
+
   const header = (
-    <WhovaHeader
-      title="Filter by tracks"
-      userName={profile?.name ?? 'You'}
-      userPhotoURL={profile?.photoURL}
-      onProfilePress={() => router.push('/me/profile')}
-      titleAction={{
-        icon: 'slider.horizontal.3',
-        onPress: () => setFiltering(true),
-        // The active track's name, not a count: with one selectable track at a
-        // time a "1" would say a filter is on without saying which, and the
-        // whole complaint this screen answers is filters you forget are set.
-        badge: activeTrack?.name,
-        hint: 'Opens the track filter',
-      }}
+    <TabHeader
+      collapse={collapse}
+      title="Agenda"
+      note={sampleAgenda ? SAMPLE_NOTE : undefined}
       search={{
         value: search,
         onChangeText: setSearch,
-        placeholder: 'Search by session, location or speaker',
-      }}
-      segments={{
-        options: ['Full Agenda', 'My Agenda'],
-        value: mine ? 1 : 0,
-        onChange: (next) => setMine(next === 1),
-      }}
-    />
+        placeholder: 'Sessions, rooms, speakers',
+      }}>
+      {searching ? (
+        <SearchScope
+          results={plan.shown}
+          days={matchedDays}
+          trackName={trackLabel ?? undefined}
+          mine={mine}
+          onClear={() => setSearch('')}
+        />
+      ) : (
+        <DayPicker days={days} active={activeDay} onSelect={setDay} />
+      )}
+      {tracksError ? <DataErrorBanner error={tracksError} subject="the track list" /> : null}
+      <View
+        style={{
+          flexDirection: 'row',
+          alignItems: 'center',
+          gap: Spacing.sm,
+          paddingHorizontal: Layout.cardGutter,
+          paddingTop: 12,
+          paddingBottom: 2,
+        }}>
+        {tracks.length ? (
+          <View style={{ flexShrink: 1 }}>
+            <TrackFilter
+              tracks={tracks}
+              selected={trackIds}
+              counts={trackCounts}
+              countScope={
+                searching
+                  ? 'Sessions in your search'
+                  : activeDay
+                    ? `Sessions on ${formatDayLong(activeDay)}`
+                    : 'Sessions'
+              }
+              onChange={setTrackIds}
+            />
+          </View>
+        ) : null}
+        <View style={{ flex: 1 }} />
+        <MineSwitch on={mine} onChange={setMine} summary={hiddenSummary(plan.shown, plan.total, mine)} />
+      </View>
+    </TabHeader>
   );
 
-  // This used to be an `EmptyState` reading "Could not load the agenda — is the
-  // emulator running? Try npm run dev:emulators", which is a developer's guess
-  // shown to an attendee: it says the same thing to a `permission-denied` (their
-  // token is stale, and signing in again fixes it), to `unavailable` (their wifi
-  // dropped, and nothing needs fixing) and to `failed-precondition` (an index is
-  // missing and only the organizers can do anything). `DataError` reads the code.
   if (error) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -220,77 +246,77 @@ export default function AgendaScreen() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       {header}
-
-      {/* Whova leaves 9pt of grey between the blue chrome and the day strip; we
-          left none, which is what fused header, strip and chip row into one
-          slab. `Spacing.sm` is the scale's nearest value. */}
-      <View style={{ height: Spacing.sm }} {...DECORATIVE} />
-
-      {/* The agenda itself loaded, so the list is worth keeping — but every "Add
-          to Agenda" control on it is drawn from `saved`, and a refused read of
-          that subcollection makes all of them read "not added". Silently, that
-          invites an attendee to rebuild a personal agenda they already have. */}
       {savedError ? (
-        <DataErrorBanner
-          error={savedError}
-          subject="your saved sessions"
-          onRetry={retrySaved}
-        />
+        <DataErrorBanner error={savedError} subject="your saved sessions" onRetry={retrySaved} />
       ) : null}
-
-      {/* The day strip is not merely dimmed while a query is active — it is
-          taken away, because a control that is visible and inert is read as a
-          control that works. What replaces it says what the search covered. */}
-      {searching ? (
-        <SearchScope
-          results={visible.length}
-          days={matchedDays}
-          trackName={activeTrack?.name}
-          mine={mine}
-          onClear={() => setSearch('')}
-        />
-      ) : (
-        <DayStrip days={days} active={activeDay} onSelect={setDay} />
-      )}
-
-      <SectionList
+      {/*
+        Automatic insets, explicitly: iOS only adjusts the first scroll view
+        under the tab bar, and here that is the chip row (T456).
+      */}
+      <AnimatedSectionList
+        {...collapse.scrollProps}
         sections={sections}
         keyExtractor={(s) => s.id}
-        // On iOS this is the default and on Android it is not, so it is spelled
-        // out — the sticky "8:00 AM" band is the thing that makes a dense
-        // programme scannable while you are walking.
         stickySectionHeadersEnabled
-        // `flexGrow`, so an empty agenda's `EmptyState` centres itself in the
-        // list's own height instead of hanging from the top of it.
+        refreshControl={refreshControl}
+        contentInsetAdjustmentBehavior="automatic"
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={
-          // Dropped while searching. An amber promo wedged between "9 results
-          // across 3 days" and the first day header breaks the one association
-          // that line exists to make, and a search is the moment an attendee is
-          // least interested in being sold a meet-up.
-          searching ? null : (
-            <MeetupBanner
-              count={meetups?.length ?? 0}
-              onPress={() => router.push('/community')}
-            />
-          )
+          <>
+            {searching ? null : (
+              <MeetupBanner count={meetups?.length ?? 0} onPress={() => router.push('/community')} />
+            )}
+            {foldedAll ? (
+              <EmptyState
+                icon="calendar.badge.plus"
+                title={
+                  searching
+                    ? 'None of your sessions match'
+                    : activeDay
+                      ? `Nothing added on ${formatDayLong(activeDay)}`
+                      : 'Nothing added yet'
+                }
+                message="Tap + on a session to add it, or turn off Only my sessions."
+              />
+            ) : null}
+          </>
         }
-        renderSectionHeader={({ section }) => <TimeHeader title={section.title} />}
-        renderItem={({ item, index, section }) => (
+        renderSectionHeader={({ section }) => (
+          <Fold hidden={section.hidden}>
+            <SlotLabel title={section.title} />
+          </Fold>
+        )}
+        renderItem={({ item, section }) => {
+          const row: RowPlan = section.rows.get(item.id) ?? { hidden: false, first: false, last: false };
+          return (
+          <Fold hidden={row.hidden}>
           <AgendaRow
             session={item}
+            sponsor={sessionSponsor(item, sponsorsById)}
             saved={saved.has(item.id)}
-            onToggleSaved={() => toggle(item.id)}
-            last={index === section.data.length - 1}
+            onToggleSaved={() => {
+              // A session behind a ticket type or a seat cap is not a
+              // one-tap add: its page explains the gate and holds the seat.
+              if (isGated(item) && !saved.has(item.id)) {
+                router.push({ pathname: '/agenda/[id]', params: { id: item.id } });
+                return;
+              }
+              void toggle(item.id, item);
+            }}
+            first={row.first}
+            last={row.last}
             onPress={() => router.push({ pathname: '/agenda/[id]', params: { id: item.id } })}
           />
-        )}
+          </Fold>
+          );
+        }}
         ListEmptyComponent={
           loading ? null : (
             <AgendaEmpty
-              mine={mine}
+              mine={false}
               search={search}
-              trackName={activeTrack?.name}
+              trackName={trackLabel ?? undefined}
+              trackCount={trackIds.length}
               programmeDays={days.length}
             />
           )
@@ -298,116 +324,7 @@ export default function AgendaScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       />
-
-      <TrackSheet
-        visible={filtering}
-        tracks={tracks}
-        tracksError={tracksError}
-        value={trackId}
-        onClose={() => setFiltering(false)}
-        onSelect={(next) => {
-          setTrackId(next);
-          setFiltering(false);
-        }}
-      />
     </View>
-  );
-}
-
-/**
- * The track chips, moved off the screen and into a sheet.
- *
- * **This does not make the filter non-persistent.** It writes `trackId` on the
- * screen and closes; nothing here clears it, and nothing in the day strip
- * clears it either. That is the deliberate improvement over Whova, whose own
- * version of this sheet resets on every day change, and it is why the header
- * button carries the selected track's name — a filter that persists must also
- * be visible, or it becomes the bug it was meant to fix.
- *
- * A `Modal` rather than a bottom-sheet library: the app has one already
- * (`SortSheet` on Community), it needs no gesture, and eleven chips fit.
- */
-function TrackSheet({
-  visible,
-  tracks,
-  tracksError,
-  value,
-  onClose,
-  onSelect,
-}: {
-  visible: boolean;
-  tracks: { id: string; name: string; color?: string }[];
-  /** A refused tracks read leaves this sheet holding only "All tracks". */
-  tracksError?: Error | null;
-  value: string | null;
-  onClose: () => void;
-  onSelect: (next: string | null) => void;
-}) {
-  const colors = useTheme();
-
-  return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close track filter"
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
-        <Pressable
-          // Swallows the backdrop's press without becoming a control itself.
-          onPress={() => {}}
-          accessible={false}
-          style={{
-            backgroundColor: colors.surface,
-            borderTopLeftRadius: Radius.lg,
-            borderTopRightRadius: Radius.lg,
-            paddingBottom: Spacing.xl,
-          }}>
-          <Text
-            variant="label"
-            tone="secondary"
-            accessibilityRole="header"
-            style={{ paddingHorizontal: Spacing.md, paddingTop: Spacing.md, paddingBottom: Spacing.sm }}>
-            FILTER BY TRACKS
-          </Text>
-
-          <Text
-            variant="caption"
-            tone="tertiary"
-            style={{ paddingHorizontal: Spacing.md, paddingBottom: Spacing.md }}>
-            Your choice is kept when you change day.
-          </Text>
-
-          {/* Without this the sheet holds a single "All tracks" chip and reads as
-              a one-track conference. */}
-          {tracksError ? (
-            <DataErrorBanner error={tracksError} subject="the track list" />
-          ) : null}
-
-          <ScrollView
-            contentContainerStyle={{
-              flexDirection: 'row',
-              flexWrap: 'wrap',
-              gap: Spacing.sm,
-              paddingHorizontal: Spacing.md,
-            }}>
-            <FilterChip
-              label="All tracks"
-              selected={value === null}
-              onPress={() => onSelect(null)}
-            />
-            {tracks.map((t) => (
-              <FilterChip
-                key={t.id}
-                label={t.name}
-                dotColor={t.color}
-                selected={value === t.id}
-                onPress={() => onSelect(value === t.id ? null : t.id)}
-              />
-            ))}
-          </ScrollView>
-        </Pressable>
-      </Pressable>
-    </Modal>
   );
 }
 
@@ -466,24 +383,25 @@ function dayParts(day: string) {
   return {
     weekday,
     number: String(d),
-    month: month.toUpperCase(),
+    monthShort: month.slice(0, 3),
     year: String(y),
     spoken: `${weekdayLong} ${d} ${month} ${y}`,
   };
 }
 
+
 /**
- * Whova's day strip: the year and month held on the left, then one column per
- * day — weekday over date, the selected one in brand blue under a thick rule.
+ * The day picker: one segment per programme day ("Mon" over "3 May") in a
+ * single track the width of the screen, with a filled highlight that springs
+ * from the old day to the new one. No sideways scrolling: past
+ * `MAX_DAY_SEGMENTS` days, which no longer fit a phone, it becomes the same
+ * anchored dropdown as the tracks.
  *
- * It is fixed under the header rather than scrolling with the list. A day strip
- * you have to scroll back up to reach is a day strip you stop using by Tuesday,
- * and it is the single most-tapped control on the screen.
+ * The days come from the sessions (`useDays`), never from a fixed count.
  *
- * The month block reads from the *selected* day, not the first one, so an event
- * that straddles a month boundary relabels itself instead of lying.
+ * A `tablist`, so a screen reader announces "Monday 3 May 2027, tab, 1 of 5".
  */
-function DayStrip({
+function DayPicker({
   days,
   active,
   onSelect,
@@ -493,107 +411,241 @@ function DayStrip({
   onSelect: (day: string) => void;
 }) {
   const colors = useTheme();
-  const stamp = dayParts(active ?? days[0] ?? '');
+  const reduce = useReducedMotion();
+  const [frames, setFrames] = useState<Record<string, { x: number; width: number }>>({});
+  const x = useSharedValue(0);
+  const width = useSharedValue(0);
+  const target = active ? frames[active] : undefined;
+
+  useEffect(() => {
+    if (!target) return;
+    const first = width.value === 0;
+    if (reduce || first) {
+      x.value = target.x;
+      width.value = target.width;
+    } else {
+      x.value = withSpring(target.x, DAY_SPRING);
+      width.value = withSpring(target.width, DAY_SPRING);
+    }
+  }, [target, reduce, x, width]);
+
+  const highlight = useAnimatedStyle(() => ({
+    opacity: width.value === 0 ? 0 : 1,
+    width: width.value,
+    transform: [{ translateX: x.value }],
+  }));
 
   if (!days.length) return null;
 
-  return (
-    <View
-      style={{
-        flexDirection: 'row',
-        alignItems: 'flex-end',
-        backgroundColor: colors.surface,
-        borderBottomWidth: HAIRLINE,
-        borderBottomColor: colors.border,
-      }}>
-      {stamp ? (
-        <View
-          style={{
-            paddingLeft: Spacing.md,
-            paddingRight: Spacing.sm,
-            paddingTop: Spacing.sm,
-            paddingBottom: Spacing.sm + DAY_UNDERLINE,
+  if (days.length > MAX_DAY_SEGMENTS) {
+    return (
+      <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12, flexDirection: 'row' }}>
+        <DropdownFilter
+          mode="single"
+          options={days.map((d) => ({ id: d, label: dayParts(d)?.spoken ?? d }))}
+          selected={active ? [active] : []}
+          onChange={(next) => {
+            if (next[0]) onSelect(next[0]);
           }}
-          {...DECORATIVE}>
-          <Text variant="caption" tone="secondary">
-            {stamp.year}
-          </Text>
-          <Text variant="title3" tone="secondary">
-            {stamp.month}
-          </Text>
-        </View>
-      ) : null}
+          allLabel="Choose a day"
+          noun="Day"
+          title="Day"
+          icon="calendar"
+        />
+      </View>
+    );
+  }
 
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={{ alignItems: 'flex-end' }}>
-        <View accessibilityRole="tablist" style={{ flexDirection: 'row' }}>
-          {days.map((d) => {
-            const parts = dayParts(d);
-            const selected = d === active;
-            return (
-              <Pressable
-                key={d}
-                onPress={() => onSelect(d)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected }}
-                accessibilityLabel={parts?.spoken ?? d}
-                style={({ pressed }) => ({
-                  alignItems: 'center',
-                  minWidth: DAY_WIDTH,
-                  minHeight: HIT_TARGET,
-                  paddingHorizontal: Spacing.sm,
-                  paddingTop: Spacing.sm,
-                  backgroundColor: pressed ? colors.surfacePressed : 'transparent',
-                })}>
-                <Text
-                  variant="caption"
-                  style={{
-                    color: selected ? colors.tint : colors.textSecondary,
-                    fontWeight: selected ? '600' : '400',
-                  }}>
-                  {parts?.weekday ?? ''}
-                </Text>
-                <Text
-                  variant="title3"
-                  style={{ color: selected ? colors.tint : colors.text }}>
-                  {parts?.number ?? d}
-                </Text>
-                {/* The underline is always laid out, so selecting a day does not
-                    shift the strip by 3pt. */}
-                <View
-                  style={{
-                    alignSelf: 'stretch',
-                    height: DAY_UNDERLINE,
-                    marginTop: Spacing.sm - Spacing.xs,
-                    backgroundColor: selected ? colors.tint : 'transparent',
-                  }}
-                  {...DECORATIVE}
-                />
-              </Pressable>
-            );
-          })}
-        </View>
-      </ScrollView>
+  return (
+    <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 12 }}>
+      <View
+        accessibilityRole="tablist"
+        style={{
+          flexDirection: 'row',
+          padding: DAY_TRACK_PAD,
+          borderRadius: (DAY_SEGMENT + DAY_TRACK_PAD * 2) / 2,
+          backgroundColor: colors.fill,
+        }}>
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            {
+              position: 'absolute',
+              left: 0,
+              top: DAY_TRACK_PAD,
+              height: DAY_SEGMENT,
+              borderRadius: DAY_SEGMENT / 2,
+              backgroundColor: colors.accent,
+            },
+            highlight,
+          ]}
+          {...DECORATIVE}
+        />
+        {days.map((d) => {
+          const parts = dayParts(d);
+          const selected = d === active;
+          return (
+            <Pressable
+              key={d}
+              onPress={() => onSelect(d)}
+              onLayout={(e) => {
+                const { x: fx, width: fw } = e.nativeEvent.layout;
+                setFrames((prev) =>
+                  prev[d]?.x === fx && prev[d]?.width === fw ? prev : { ...prev, [d]: { x: fx, width: fw } },
+                );
+              }}
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={parts?.spoken ?? d}
+              style={({ pressed }) => ({
+                flex: 1,
+                height: DAY_SEGMENT,
+                alignItems: 'center',
+                justifyContent: 'center',
+                borderRadius: DAY_SEGMENT / 2,
+                // The selected fill is the sliding highlight behind; before it
+                // has measured, the segment fills itself so nothing flashes empty.
+                backgroundColor:
+                  selected && !target ? colors.accent : !selected && pressed ? colors.surfacePressed : 'transparent',
+              })}>
+              <Text
+                variant="caption"
+                allowFontScaling={false}
+                style={{ fontWeight: '500', color: selected ? colors.onAccentMuted : colors.textSecondary }}>
+                {parts?.weekday ?? ''}
+              </Text>
+              <Text
+                variant="subhead"
+                allowFontScaling={false}
+                numberOfLines={1}
+                style={{ fontWeight: '700', color: selected ? colors.onAccent : colors.text }}>
+                {parts?.number ?? d}
+                {parts?.monthShort ? ` ${parts.monthShort}` : ''}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
     </View>
   );
 }
 
 /**
- * What a search actually covered, in the slot the day strip vacated.
- *
- * This exists because the fix it belongs to is only half a fix without it. A
- * search that quietly widens from one day to five is better than one that
- * quietly narrows, but both are quiet, and the app's problem has always been
- * scope the user cannot see. So the line is specific: a count, the number of days
- * those results are spread over, and the track if one is set — every narrowing
- * still in force, named. "12 results across 3 days" is checkable against the day
- * headers immediately below it.
- *
- * `Clear` restores the day strip and the day that was selected before the
- * search; `day` state is never touched by any of this, so the strip comes back
- * exactly where it was left.
+ * "Only my sessions": a pill with a small switch in it. On, every session
+ * you have not added folds away; the count of what is left sits under the
+ * pill for screen readers and in its label.
+ */
+function MineSwitch({
+  on,
+  onChange,
+  summary,
+}: {
+  on: boolean;
+  onChange: (next: boolean) => void;
+  summary: string | null;
+}) {
+  const colors = useTheme();
+  const reduce = useReducedMotion();
+  const knob = useSharedValue(on ? 1 : 0);
+  useEffect(() => {
+    knob.value = reduce ? (on ? 1 : 0) : withSpring(on ? 1 : 0, DAY_SPRING);
+  }, [on, reduce, knob]);
+  const knobStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: interpolate(knob.value, [0, 1], [0, 12]) }],
+  }));
+  const trackStyle = useAnimatedStyle(() => ({ opacity: interpolate(knob.value, [0, 1], [0.35, 1]) }));
+
+  return (
+    <Pressable
+      testID="only-mine"
+      onPress={() => onChange(!on)}
+      accessibilityRole="switch"
+      accessibilityState={{ checked: on }}
+      accessibilityLabel={`Only my sessions${summary ? `, ${summary}` : ''}`}
+      hitSlop={{ top: 5, bottom: 5 }}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 8,
+        minHeight: 34,
+        paddingLeft: 10,
+        paddingRight: 8,
+        borderRadius: Radius.pill,
+        borderWidth: HAIRLINE,
+        borderColor: on ? colors.accentSoft : colors.border,
+        backgroundColor: on ? colors.accentSoft : pressed ? colors.surfacePressed : colors.surface,
+      })}>
+      <Icon name={on ? 'eye.slash' : 'eye'} size={15} color={on ? colors.tint : colors.textSecondary} />
+      <Text variant="callout" style={{ fontSize: 14, fontWeight: '500', color: on ? colors.tint : colors.text }}>
+        Only my sessions
+      </Text>
+      <View
+        style={{ width: 28, height: 16, borderRadius: 8, justifyContent: 'center' }}
+        {...DECORATIVE}>
+        <Animated.View
+          style={[
+            { position: 'absolute', inset: 0, borderRadius: 8, backgroundColor: on ? colors.accent : colors.border },
+            trackStyle,
+          ]}
+        />
+        <Animated.View
+          style={[
+            {
+              width: 12,
+              height: 12,
+              marginLeft: 2,
+              borderRadius: 6,
+              backgroundColor: colors.surface,
+            },
+            knobStyle,
+          ]}
+        />
+      </View>
+    </Pressable>
+  );
+}
+
+/**
+ * Folds its child to nothing and back on a short spring: height, opacity and
+ * a slight scale. The natural height is measured from the child, so rows of
+ * any size fold. Reduce Motion: it hides and shows without moving. A row that
+ * mounted folded has no height yet; it opens at the spring's midpoint.
+ */
+function Fold({ hidden, children }: { hidden: boolean; children: ReactNode }) {
+  const reduce = useReducedMotion();
+  const progress = useSharedValue(hidden ? 0 : 1);
+  const natural = useSharedValue(0);
+
+  useEffect(() => {
+    const to = hidden ? 0 : 1;
+    progress.value = reduce ? to : withSpring(to, FOLD_SPRING);
+  }, [hidden, reduce, progress]);
+
+  // Every key on every frame; see `foldFrame` for why.
+  const style = useAnimatedStyle(() => foldFrame(progress.value, natural.value));
+
+  return (
+    <Animated.View
+      style={[{ overflow: 'hidden' }, style]}
+      importantForAccessibility={hidden ? 'no-hide-descendants' : 'auto'}
+      accessibilityElementsHidden={hidden}
+      pointerEvents={hidden ? 'none' : 'auto'}>
+      {/* Never shrunk by the folding parent, so this reads the natural height. */}
+      <View
+        style={{ flexShrink: 0 }}
+        onLayout={(e) => {
+          natural.value = e.nativeEvent.layout.height;
+        }}>
+        {children}
+      </View>
+    </Animated.View>
+  );
+}
+
+/**
+ * What a search actually covered, in the slot the day picker vacated: a count,
+ * the days those results span, and every narrowing still in force. "Clear"
+ * restores the picker on the day that was selected before.
  */
 function SearchScope({
   results,
@@ -609,17 +661,15 @@ function SearchScope({
   onClear: () => void;
 }) {
   const colors = useTheme();
-
-  // No count of days when nothing matched: "0 results across 0 days" is noise on
-  // top of a no-results state that already explains itself.
   const summary =
     results === 0
       ? 'No results'
       : `${results} ${results === 1 ? 'result' : 'results'} across ` +
         `${days} ${days === 1 ? 'day' : 'days'}`;
-  const scope = [mine ? 'in My Agenda' : null, trackName ? `in ${trackName}` : null]
+  // `trackName` is one track's name or "2 tracks"; both read after "in".
+  const scope = [mine ? 'in your agenda' : null, trackName ? `in ${trackName}` : null]
     .filter(Boolean)
-    .join(' · ');
+    .join(', ');
 
   return (
     <View
@@ -627,37 +677,37 @@ function SearchScope({
         flexDirection: 'row',
         alignItems: 'center',
         gap: Spacing.sm,
-        backgroundColor: colors.surface,
-        paddingHorizontal: Spacing.md,
+        marginHorizontal: Layout.cardGutter,
+        marginTop: 12,
+        paddingLeft: Spacing.md,
+        paddingRight: Spacing.xs,
         paddingVertical: Spacing.sm,
         minHeight: HIT_TARGET,
-        borderBottomWidth: HAIRLINE,
-        borderBottomColor: colors.border,
+        borderRadius: Radius.lg,
+        backgroundColor: colors.surface,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
       }}>
       <View style={{ flex: 1 }}>
         <Text variant="subhead" accessibilityRole="header" style={{ fontWeight: '600' }}>
           {summary}
         </Text>
-        {/* Said plainly rather than implied by an inert day strip: the whole
-            programme was searched, and this is what else is still narrowing it. */}
-        <Text variant="caption" tone="secondary">
+        <Text variant="caption" tone="secondary" style={{ fontWeight: '400' }}>
           Whole agenda searched{scope ? `, ${scope}` : ''}
         </Text>
       </View>
-
       <Pressable
         onPress={onClear}
         accessibilityRole="button"
-        accessibilityLabel="Clear the search and go back to the day you were on"
+        accessibilityLabel="Clear search"
         hitSlop={Spacing.sm}
         style={({ pressed }) => ({
           justifyContent: 'center',
           minHeight: HIT_TARGET,
           paddingHorizontal: Spacing.sm,
-          borderRadius: Radius.sm,
-          backgroundColor: pressed ? colors.surfacePressed : 'transparent',
+          opacity: pressed ? 0.5 : 1,
         })}>
-        <Text variant="callout" style={{ color: colors.tint }}>
+        <Text variant="callout" tone="tint" style={{ fontWeight: '500' }}>
           Clear
         </Text>
       </Pressable>
@@ -666,75 +716,56 @@ function SearchScope({
 }
 
 /**
- * Whova's amber promo strip.
- *
- * Whova hard-codes a marketing line here; this one carries a real count off the
- * community board and disappears when there is nothing to point at, because a
- * banner that is always present is a banner nobody reads. "Upcoming" is not
- * claimed — `CommunityPostDoc` has no date for the meet-up itself, only when the
- * post was written, and the strip is not worth a lie.
- *
- * The fill is Whova's own amber with near-black text rather than the white it
- * uses: white on `#F2B24A` is 1.87:1. See `theme.ts`.
+ * A pointer to the community's meet-ups, with a real count off the board. It
+ * disappears when there is nothing to point at, because a banner that is
+ * always present is a banner nobody reads.
  */
 function MeetupBanner({ count, onPress }: { count: number; onPress: () => void }) {
   const colors = useTheme();
   if (count <= 0) return null;
-
   return (
-    <View
-      // The rule that used to sit under the chip row. Without a boundary here
-      // the amber band runs straight into the first "8:00 AM" band and the
-      // stack of full-bleed bands reads as one object.
-      style={{ borderBottomWidth: HAIRLINE, borderBottomColor: colors.border }}>
-      <Pressable
-        onPress={onPress}
-        accessibilityRole="button"
-        accessibilityLabel={`See ${count} ${count === 1 ? 'meet-up' : 'meet-ups'} in the community`}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          gap: Spacing.sm,
-          paddingHorizontal: Spacing.md,
-          paddingVertical: Spacing.md - Spacing.xs,
-          minHeight: HIT_TARGET,
-          backgroundColor: colors.banner,
-          opacity: pressed ? 0.85 : 1,
-        })}>
-        <Text variant="heading" style={{ flex: 1, color: colors.onBanner }}>
-          See {count} {count === 1 ? 'meet-up' : 'meet-ups'} in the community
-        </Text>
-        <Text variant="callout" style={{ color: colors.onBanner }}>
-          Details
-        </Text>
-        <Icon name="chevron.right" size={14} color={colors.onBanner} />
-      </Pressable>
-    </View>
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={`See ${count} ${count === 1 ? 'meet-up' : 'meet-ups'} in the community`}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: Spacing.sm,
+        marginHorizontal: Layout.cardGutter,
+        marginTop: 14,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        minHeight: HIT_TARGET,
+        borderRadius: Radius.lg,
+        backgroundColor: colors.accentTint,
+        opacity: pressed ? 0.8 : 1,
+      })}>
+      <Icon name="person.2" size={18} weight="regular" color={colors.tint} />
+      <Text variant="callout" style={{ flex: 1, fontWeight: '600' }}>
+        See {count} {count === 1 ? 'meet-up' : 'meet-ups'} in the community
+      </Text>
+      <Icon name="chevron.right" size={14} color={colors.chevron} />
+    </Pressable>
   );
 }
 
 /**
- * The sticky "8:00 AM" band between groups.
- *
- * It is a divider that happens to be labelled, not a heading — Whova draws it at
- * 25pt and we drew it at 39, which on a five-group day was 70pt of band. A
- * `subhead` in `Spacing.xs` of padding lands at 28 and reads the same. It keeps
- * `accessibilityRole="header"` regardless: the rotor is how someone using
- * VoiceOver skips a time group, and that is worth more than the point size.
+ * The time-slot label above each group: 13pt semibold, secondary, on the page
+ * background, sticky. A header for the rotor, so VoiceOver users can skip a
+ * slot.
  */
-function TimeHeader({ title }: { title: string }) {
+function SlotLabel({ title }: { title: string }) {
   const colors = useTheme();
-
   return (
     <View
       style={{
         backgroundColor: colors.background,
-        paddingHorizontal: Spacing.md,
-        paddingVertical: Spacing.xs,
-        borderBottomWidth: HAIRLINE,
-        borderBottomColor: colors.border,
+        paddingHorizontal: Layout.titleGutter,
+        paddingTop: 18,
+        paddingBottom: 8,
       }}>
-      <Text variant="subhead" accessibilityRole="header" style={{ fontWeight: '600' }}>
+      <Text variant="subhead" tone="secondary" accessibilityRole="header" style={{ fontWeight: '600' }}>
         {title}
       </Text>
     </View>
@@ -742,215 +773,134 @@ function TimeHeader({ title }: { title: string }) {
 }
 
 /**
- * One session, in Whova's row layout: start over end in a left column, the
- * title and its location and speaker lines in the middle, and "Add to Agenda"
- * as an explicit control on the right.
+ * One session in a slot's card: a live line when it is on now, the title,
+ * "Room, Speakers", the track as a dot and its name, and the round add
+ * button on the right (accent plus; a check on `accentSoft` once added).
  *
- * The add control is a real, separately labelled button rather than a swipe or
- * a long-press. Building a personal agenda is the single most valuable thing an
- * attendee does in the first hour, and hiding it behind a gesture is why so many
- * Whova users never find it — except Whova got this one right, so it is copied.
+ * The body and the add button are **siblings, not nested**: a button inside a
+ * button is invalid on web and ambiguous to a screen reader. The pressed fill
+ * is lifted to the row they share.
  *
- * The two controls are **siblings, not nested**. Wrapping the whole row in one
- * `Pressable` and putting the add button inside it is the obvious way to write
- * this and it is wrong twice over: react-native-web emits a `<button>` inside a
- * `<button>`, which is invalid HTML that React refuses to hydrate, and on both
- * native platforms a screen reader has to guess which of two overlapping targets
- * a tap belongs to. So the tappable body is its own element beside the add
- * control, and the pressed fill is lifted to the container they share — the whole
- * row still lights up, which is the only thing the nesting was buying.
- *
- * Past `STACK_ABOVE` the row stops being three columns and stacks, which is what
- * iOS's own list content configurations do at accessibility sizes. Nothing here
- * has a fixed `height`; the time and add columns are `width`s that grow with the
- * font scale, and every text box is free to become as tall as it needs.
+ * Nothing has a fixed height; every text box grows with Dynamic Type, and the
+ * add button stays a fixed circle with its target made up by `hitSlop`.
  */
 function AgendaRow({
   session,
+  sponsor,
   saved,
   onToggleSaved,
   onPress,
+  first,
   last,
 }: {
   session: Session;
+  /** The listed sponsor behind the session, resolved by the screen (T523). */
+  sponsor: WithId<SponsorDoc> | null;
   saved: boolean;
   onToggleSaved: () => void;
   onPress: () => void;
+  first?: boolean;
   last?: boolean;
 }) {
   const colors = useTheme();
-  const { fontScale } = useWindowDimensions();
   const [pressed, setPressed] = useState(false);
-  const stacked = fontScale > STACK_ABOVE;
-  const scale = Math.max(fontScale, 1);
-  const timeColumn = Math.round(TIME_COLUMN * scale);
-  const accent = session.primaryTrackColor ?? colors.tint;
+  const live = session.streamState === 'live';
+  const meta = [session.roomName, session.speakerNames?.join(', ')].filter(Boolean).join(', ');
+  const slop = (HIT_TARGET - ADD_SIZE) / 2;
 
   return (
-    <View style={{ backgroundColor: pressed ? colors.surfacePressed : colors.surface }}>
+    <View
+      style={[
+        {
+          marginHorizontal: Layout.cardGutter,
+          backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+        },
+        groupEdge(colors.hairline, first, last),
+      ]}>
       <View
         style={{
-          flexDirection: stacked ? 'column' : 'row',
-          // Top-aligned, as Whova draws it: the calendar sits beside the title
-          // rather than floating in the middle of a four-line row.
+          flexDirection: 'row',
           alignItems: 'flex-start',
-          // A full gutter between the text and "Add to Agenda". At `Spacing.sm`
-          // this closed to 1pt at 2× Dynamic Type, because the add column grows
-          // with the font scale and the gap did not — the title ran straight
-          // into the calendar glyph.
-          gap: stacked ? Spacing.xs : Spacing.md,
-          paddingHorizontal: Spacing.md,
-          // 12, not 16: these rows are three and four lines tall already, and at
-          // 16 top and bottom the agenda fitted noticeably fewer sessions on a
-          // screen than Whova's does.
-          paddingVertical: Spacing.md - Spacing.xs,
+          gap: 12,
+          paddingHorizontal: 16,
+          paddingVertical: 14,
         }}>
-        <Pressable
-          onPress={onPress}
-          onPressIn={() => setPressed(true)}
-          onPressOut={() => setPressed(false)}
-          accessibilityRole="button"
-          accessibilityLabel={
-            `${session.title}, ${formatTime(session.startsAtLocal)} to ` +
-            `${formatTime(session.endsAtLocal)}` +
-            (session.roomName ? `, ${session.roomName}` : '') +
-            (session.speakerNames?.length ? `, ${session.speakerNames.join(', ')}` : '') +
-            (saved ? ', in your agenda' : '')
-          }
-          style={{
-            flex: stacked ? undefined : 1,
-            alignSelf: 'stretch',
-            flexDirection: stacked ? 'column' : 'row',
-            // No gap between the time column and the text: `TIME_COLUMN` is
-            // wider than the widest time it holds, so its own slack is the gap,
-            // and an explicit `Spacing.sm` on top of it was 8pt taken straight
-            // out of the title.
-            gap: stacked ? Spacing.xs : 0,
-          }}>
-          <View
-            style={
-              stacked
-                ? { flexDirection: 'row', gap: Spacing.xs, flexWrap: 'wrap' }
-                : { width: timeColumn, paddingTop: 1 }
-            }>
-            <Text variant="subhead" style={{ fontVariant: ['tabular-nums'] }}>
-              {formatTime(session.startsAtLocal)}
-              {stacked ? ' –' : ''}
-            </Text>
-            <Text variant="subhead" tone="tertiary" style={{ fontVariant: ['tabular-nums'] }}>
-              {formatTime(session.endsAtLocal)}
-            </Text>
-          </View>
-
-          <View style={{ flex: stacked ? undefined : 1, gap: Spacing.xs }}>
-            <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 6 }}>
-              {session.primaryTrackName ? (
+        <View style={{ flex: 1, gap: 8 }}>
+          <Pressable
+            onPress={onPress}
+            onPressIn={() => setPressed(true)}
+            onPressOut={() => setPressed(false)}
+            accessibilityRole="button"
+            accessibilityLabel={
+              `${session.title}, ${formatTime(session.startsAtLocal)} to ` +
+              `${formatTime(session.endsAtLocal)}` +
+              (session.roomName ? `, ${session.roomName}` : '') +
+              (session.speakerNames?.length ? `, ${session.speakerNames.join(', ')}` : '') +
+              (session.primaryTrackName ? `, ${session.primaryTrackName}` : '') +
+              (live ? ', live now' : '') +
+              (saved ? ', in your agenda' : '')
+            }
+            style={{ gap: 5 }}>
+            {live ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                <View
+                  style={{ width: DOT, height: DOT, borderRadius: DOT / 2, backgroundColor: colors.liveDot }}
+                  {...DECORATIVE}
+                />
+                <Text variant="label" style={{ color: colors.liveText }}>
+                  Live, ends {formatClock(session.endsAtLocal)}
+                </Text>
+              </View>
+            ) : null}
+            <Text variant="heading">{session.title}</Text>
+            {meta ? (
+              <Text variant="subhead" tone="secondary">
+                {meta}
+              </Text>
+            ) : null}
+            {session.primaryTrackName ? (
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <View
                   style={{
-                    width: TRACK_DOT,
-                    height: TRACK_DOT,
-                    borderRadius: TRACK_DOT / 2,
-                    backgroundColor: accent,
-                    // Seated on the cap-height of the first line rather than the
-                    // centre of a wrapped block.
-                    marginTop: Spacing.sm,
+                    width: DOT,
+                    height: DOT,
+                    borderRadius: DOT / 2,
+                    backgroundColor: session.primaryTrackColor ?? colors.teal,
                   }}
                   {...DECORATIVE}
                 />
-              ) : null}
-              <Text variant="heading" style={{ flex: 1 }}>
-                {session.title}
-              </Text>
-            </View>
-
-            {session.roomName ? (
-              <Text variant="subhead" tone="secondary">
-                Location: {session.roomName}
-              </Text>
+                <Text variant="caption" tone="secondary">
+                  {session.primaryTrackName}
+                </Text>
+              </View>
             ) : null}
-
-            {session.speakerNames?.length ? (
-              <Text variant="subhead" tone="secondary">
-                {session.speakerNames.length > 1 ? 'Speakers' : 'Speaker'}:{' '}
-                {session.speakerNames.join(', ')}
-              </Text>
-            ) : null}
-          </View>
-        </Pressable>
-
-        <AddToAgenda
-          saved={saved}
-          title={session.title}
+          </Pressable>
+          {/* Beside the row's target rather than inside it, like the add button. */}
+          {sponsor ? <SponsoredChip sponsor={sponsor} /> : null}
+        </View>
+        <Pressable
           onPress={onToggleSaved}
-          width={Math.round(ADD_COLUMN * scale)}
-        />
+          accessibilityRole="button"
+          accessibilityState={{ selected: saved }}
+          accessibilityLabel={saved ? `Remove ${session.title} from your agenda` : `Add ${session.title} to your agenda`}
+          hitSlop={slop}
+          style={({ pressed: down }) => ({
+            width: ADD_SIZE,
+            height: ADD_SIZE,
+            borderRadius: ADD_SIZE / 2,
+            alignItems: 'center',
+            justifyContent: 'center',
+            borderWidth: HAIRLINE,
+            borderColor: saved ? colors.accentSoft : colors.border,
+            backgroundColor: saved ? colors.accentSoft : down ? colors.surfacePressed : colors.surface,
+          })}>
+          <Icon name={saved ? 'checkmark' : 'plus'} size={18} weight="semibold" color={colors.tint} />
+        </Pressable>
       </View>
-
-      {/* Inset left to the text column, `Spacing.md` clear of the right edge.
-          It used to start at the row's left gutter, which contradicted the
-          identical Home row (`SessionCard`) starting at the title. */}
       {!last ? (
-        <View
-          style={{
-            height: HAIRLINE,
-            backgroundColor: colors.separator,
-            marginLeft: stacked ? Spacing.md : Spacing.md + timeColumn,
-            marginRight: Spacing.md,
-          }}
-          {...DECORATIVE}
-        />
+        <View style={{ height: HAIRLINE, backgroundColor: colors.hairline, marginLeft: 16 }} {...DECORATIVE} />
       ) : null}
     </View>
-  );
-}
-
-/** Whova's calendar-plus affordance: glyph over a two-line label, on the right. */
-function AddToAgenda({
-  saved,
-  title,
-  onPress,
-  width,
-}: {
-  saved: boolean;
-  title: string;
-  onPress: () => void;
-  width: number;
-}) {
-  const colors = useTheme();
-
-  return (
-    <Pressable
-      onPress={onPress}
-      accessibilityRole="button"
-      accessibilityState={{ selected: saved }}
-      accessibilityLabel={
-        saved ? `Remove ${title} from my agenda` : `Add ${title} to my agenda`
-      }
-      hitSlop={Spacing.sm}
-      style={({ pressed }) => ({
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: Spacing.xs,
-        // A max, not a fixed width: the label wraps inside it at 1× and the box
-        // grows with the font scale rather than guillotining "Agenda".
-        maxWidth: width,
-        minWidth: width,
-        minHeight: HIT_TARGET,
-        paddingVertical: Spacing.xs,
-        borderRadius: Radius.sm,
-        backgroundColor: pressed ? colors.surfacePressed : 'transparent',
-      })}>
-      <Icon
-        name={saved ? 'checkmark.circle.fill' : 'calendar.badge.plus'}
-        size={ADD_GLYPH}
-        color={saved ? colors.success : colors.tint}
-      />
-      <Text
-        variant="caption"
-        style={{ textAlign: 'center', color: saved ? colors.success : colors.tint }}>
-        {saved ? 'In My Agenda' : 'Add to Agenda'}
-      </Text>
-    </Pressable>
   );
 }
 
@@ -980,31 +930,32 @@ function AgendaEmpty({
   mine,
   search,
   trackName,
+  trackCount,
   programmeDays,
 }: {
   mine: boolean;
   search: string;
+  /** One track's name, or "2 tracks" (`tracksLabel`). */
   trackName?: string;
+  trackCount: number;
   programmeDays: number;
 }) {
   const query = search.trim();
 
-  // A query comes first, even inside My Agenda: it is the most recent thing the
+  // A query comes first, even inside Mine: it is the most recent thing the
   // attendee did, and "nothing saved yet" would be a lie about why the list is
   // empty when they have in fact just typed something with no match.
   if (query) {
     const where = mine
-      ? 'in My Agenda'
-      : `across all ${programmeDays} ${programmeDays === 1 ? 'day' : 'days'}`;
+      ? 'your agenda'
+      : `all ${programmeDays} ${programmeDays === 1 ? 'day' : 'days'}`;
     return (
       <EmptyState
         icon="magnifyingglass"
         title={`No sessions match “${query}”`}
         message={
-          `Searched session titles, locations and speaker names ${where}` +
-          (trackName
-            ? `, in the ${trackName} track. Clearing the track filter may find it.`
-            : '. Check the spelling, or try part of a name.')
+          `Searched ${where}.` +
+          (trackName ? ` Try clearing the track ${trackCount > 1 ? 'filters' : 'filter'}.` : '')
         }
       />
     );
@@ -1014,8 +965,8 @@ function AgendaEmpty({
     return (
       <EmptyState
         icon="calendar.badge.plus"
-        title="Nothing in My Agenda yet"
-        message="Tap Add to Agenda on any session and it appears here, on the day it runs."
+        title="Nothing in your agenda yet"
+        message="Tap + on a session to add it."
       />
     );
   }
@@ -1025,7 +976,7 @@ function AgendaEmpty({
       <EmptyState
         icon="slider.horizontal.3"
         title={`Nothing in ${trackName} today`}
-        message="That track has no sessions on this day. Try another day, or clear the track filter."
+        message="Try another day."
       />
     );
   }
@@ -1034,7 +985,6 @@ function AgendaEmpty({
     <EmptyState
       icon="calendar"
       title="Not inputted yet"
-      message="No sessions have been entered for this event yet."
     />
   );
 }

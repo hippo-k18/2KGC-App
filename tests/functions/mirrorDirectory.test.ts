@@ -72,14 +72,55 @@ describe('mirrorDirectory', () => {
     expect(entry?.photoURL).toBeUndefined();
   }, 20_000);
 
-  it('mirrors a genuine Firebase Storage photoURL', async () => {
-    const storageUrl =
-      'https://firebasestorage.googleapis.com/v0/b/kgc-conference-app-and-website.appspot.com/o/avatars%2Fdemo_001%2Favatar.jpg?alt=media';
+  it("does not publish a Storage URL that is not this person's own avatar", async () => {
+    // Somebody else's upload, then a file outside avatars/: both real Storage
+    // URLs, both refused (T497 gate).
+    const others = [
+      'https://firebasestorage.googleapis.com/v0/b/kgc-conference-app-and-website.firebasestorage.app/o/avatars%2Fdemo_002%2F1764806400000.jpg?alt=media&token=abc',
+      'https://firebasestorage.googleapis.com/v0/b/kgc-conference-app-and-website.appspot.com/o/avatars%2Fdemo_001%2Favatar.jpg?alt=media',
+    ];
+    for (const url of others) {
+      await userRef.update({ photoURL: url, title: `t-${url.length}` });
+      await expect
+        .poll(async () => (await directoryEntry())?.title, { timeout: 15_000, interval: 300 })
+        .toBe(`t-${url.length}`);
+      expect((await directoryEntry())?.photoURL).toBeUndefined();
+    }
+  }, 40_000);
 
-    await userRef.update({ photoURL: storageUrl });
+  it("mirrors the person's own uploaded photo, and interests in today's labels", async () => {
+    const own =
+      'https://firebasestorage.googleapis.com/v0/b/kgc-conference-app-and-website.firebasestorage.app/o/avatars%2Fdemo_001%2F1764806400000.jpg?alt=media&token=abc-123';
+
+    await userRef.update({ photoURL: own, interests: ['Health Care', 'EU Projects'], avatarVariant: 2 });
 
     await expect
       .poll(async () => (await directoryEntry())?.photoURL, { timeout: 15_000, interval: 300 })
-      .toBe(storageUrl);
+      .toBe(own);
+    const entry = await directoryEntry();
+    expect(entry?.interests).toEqual(['Healthcare & Life Sciences', 'Government & Public Sector']);
+    expect(entry?.avatarVariant).toBeUndefined();
   }, 20_000);
+  it('mirrors LinkedIn and X in the canonical form only, and drops the rest (T509)', async () => {
+    await userRef.update({
+      social: {
+        linkedin: 'https://www.linkedin.com/in/sample-demo-001',
+        x: 'https://x.com@evil.example/a',
+        github: 'https://evil.example',
+      },
+      title: 't-social-1',
+    });
+    await expect
+      .poll(async () => (await directoryEntry())?.title, { timeout: 15_000, interval: 300 })
+      .toBe('t-social-1');
+    expect((await directoryEntry())?.social).toEqual({
+      linkedin: 'https://www.linkedin.com/in/sample-demo-001',
+    });
+
+    await userRef.update({ social: { linkedin: 'javascript:alert(1)' }, title: 't-social-2' });
+    await expect
+      .poll(async () => (await directoryEntry())?.title, { timeout: 15_000, interval: 300 })
+      .toBe('t-social-2');
+    expect((await directoryEntry())?.social).toBeUndefined();
+  }, 40_000);
 });

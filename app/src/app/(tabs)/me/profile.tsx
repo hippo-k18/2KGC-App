@@ -1,20 +1,21 @@
-import { useEffect, useState } from 'react';
-import { ActivityIndicator, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { useEffect, useRef, useState } from 'react';
+import { ScrollView, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import { useRouter } from 'expo-router';
-import { deleteDoc, doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
-import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
+import { MAX_INTERESTS, migrateInterests, parseLinkedIn, parseX } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
-import { DataErrorBanner } from '@/components/data-error';
-import { FilterChip } from '@/components/filter-chip';
+import { Button } from '@/components/button';
+import { InterestPicker } from '@/components/interest-picker';
+import { usePhotoEditor } from '@/components/photo-editor';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
+import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
-import { useTracks } from '@/lib/data/tracks';
-import { getDb } from '@/lib/firebase/client';
+import { rememberMyProfile } from '@/lib/conference/my-profile';
+import { saveProfile } from '@/lib/profile/save-profile';
 
 /**
  * Editing your own profile.
@@ -28,24 +29,42 @@ import { getDb } from '@/lib/firebase/client';
  * itself while the mirror trigger is unbuilt. Saving a new job title that never
  * reaches the directory looks exactly like a save that failed.
  *
- * Interests are picked from the event's tracks rather than typed. Free text
- * would give "Ontologies", "ontology" and "Ontologies & Taxonomies" as three
- * different filters, which makes the People tab's interest row useless.
+ * Interests are picked from a fixed list (`@kgc/shared` interests.ts) rather
+ * than typed. Free text would give "Ontologies", "ontology" and "Ontologies &
+ * Taxonomies" as three different filters, which makes the People tab's
+ * interest row useless. A profile saved with old labels opens translated.
  */
 export default function EditProfileScreen() {
   const colors = useTheme();
   const router = useRouter();
-  const { user, profile } = useAuth();
-  const { tracks, error: tracksError, retry: retryTracks } = useTracks();
+  const { user, profile, isDemo } = useAuth();
+  const photo = usePhotoEditor();
 
   const [name, setName] = useState('');
   const [title, setTitle] = useState('');
   const [company, setCompany] = useState('');
   const [bio, setBio] = useState('');
   const [interests, setInterests] = useState<string[]>([]);
+  const [linkedin, setLinkedin] = useState('');
+  const [x, setX] = useState('');
+  const [linkedinError, setLinkedinError] = useState<string | null>(null);
+  const [xError, setXError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
+  // Where the link fields sit in the scroll view, so a refused Save can take
+  // the attendee to the one that is wrong (T512).
+  // The keyboard (T539): the same behaviour as the first-run sheet. Native
+  // insets, the focused field scrolled just above the keys, drag to dismiss.
+  const kb = useKeyboardScroll();
+  const scroller = kb.ref;
+  const nameInput = useRef<TextInput>(null);
+  const titleInput = useRef<TextInput>(null);
+  const companyInput = useRef<TextInput>(null);
+  const bioInput = useRef<TextInput>(null);
+  const linkedinInput = useRef<TextInput>(null);
+  const xInput = useRef<TextInput>(null);
+  const fieldY = useRef<{ linkedin: number; x: number }>({ linkedin: 0, x: 0 });
 
   // Seed the form once the profile arrives, but never again — re-seeding on a
   // later snapshot would wipe what the user is halfway through typing.
@@ -55,56 +74,54 @@ export default function EditProfileScreen() {
     setTitle(profile.title ?? '');
     setCompany(profile.company ?? '');
     setBio(profile.bio ?? '');
-    setInterests(profile.interests ?? []);
+    setInterests(migrateInterests(profile.interests));
+    setLinkedin(profile.social?.linkedin ?? '');
+    setX(profile.social?.x ?? '');
     setHydrated(true);
   }, [profile, hydrated]);
-
-  const toggleInterest = (t: string) =>
-    setInterests((prev) =>
-      prev.includes(t) ? prev.filter((i) => i !== t) : prev.length >= 20 ? prev : [...prev, t],
-    );
 
   async function save() {
     if (!user) return;
     const trimmed = name.trim();
     if (!trimmed) {
-      setError('A name is required. It is what other attendees see.');
+      setError('Enter your name.');
+      return;
+    }
+    // LinkedIn and X (T509): checked here so the message sits under the field
+    // that is wrong; `saveProfile` checks again and the rules a third time.
+    const li = parseLinkedIn(linkedin);
+    const xx = parseX(x);
+    setLinkedinError(li.ok ? null : li.error);
+    setXError(xx.ok ? null : xx.error);
+    if (!li.ok || !xx.ok) {
+      // The field is often a screen above Save, so say it here too and go
+      // there: a Save that does nothing visible looks broken (T510).
+      setError(
+        !li.ok && !xx.ok
+          ? 'Check the LinkedIn and X links above.'
+          : !li.ok
+            ? 'Check the LinkedIn link above.'
+            : 'Check the X link above.',
+      );
+      const y = !li.ok ? fieldY.current.linkedin : fieldY.current.x;
+      scroller.current?.scrollTo({ y: Math.max(0, y - Spacing.md), animated: true });
+      (!li.ok ? linkedinInput : xInput).current?.focus();
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      await setDoc(
-        doc(getDb(), COLLECTIONS.users, user.uid),
-        {
-          name: trimmed,
-          title: title.trim(),
-          company: company.trim(),
-          bio: bio.trim(),
-          interests,
-          onboarded: true,
-          updatedAt: serverTimestamp(),
-        },
-        { merge: true },
-      );
-
-      // Keep the public projection in step. The rules bound every field here,
-      // so an over-long name or a 21st interest is rejected server-side too.
-      const entry = doc(getDb(), COLLECTIONS.directory, user.uid);
-      if (profile?.visibleInDirectory) {
-        await setDoc(entry, {
-          eventId: EVENT_ID,
-          uid: user.uid,
-          name: trimmed,
-          ...(title.trim() ? { title: title.trim() } : {}),
-          ...(company.trim() ? { company: company.trim() } : {}),
-          interests: interests.slice(0, 20),
-          updatedAt: serverTimestamp(),
-        });
-      } else {
-        // Hidden means absent, so an edit must not quietly re-list you.
-        await deleteDoc(entry).catch(() => undefined);
-      }
+      await saveProfile(user.uid, profile, {
+        name: trimmed,
+        title,
+        company,
+        bio,
+        interests,
+        linkedin,
+        x,
+      });
+      // My profile on this device (T522): the other conference gets it too.
+      void rememberMyProfile({ name: trimmed, title, company, bio, interests, linkedin, x }, profile);
 
       // `router.back()` was wrong, and wrong in a way that depended on where you
       // came from. This screen is pushed from three places — the Me row, and the
@@ -130,33 +147,67 @@ export default function EditProfileScreen() {
 
   const field = {
     backgroundColor: colors.surface,
-    borderRadius: Radius.md,
+    borderWidth: HAIRLINE,
+    borderColor: colors.border,
+    borderRadius: Radius.button,
     paddingHorizontal: 14,
     paddingVertical: 12,
-    minHeight: 46,
-    fontSize: 17,
+    minHeight: 48,
+    fontSize: 16,
     color: colors.text,
   };
 
   return (
     <>
       <PushedHeader title="Edit profile" backTitle="Me" backHref="/me" />
-      <KeyboardAvoidingView
-        style={{ flex: 1, backgroundColor: colors.background }}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        keyboardVerticalOffset={90}>
-        <ScrollView contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl }}>
+      <View style={{ flex: 1, backgroundColor: colors.background }}>
+        <ScrollView
+          ref={scroller}
+          {...kb.scrollProps}
+          contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl }}>
+          <Text
+            variant="title"
+            accessibilityRole="header"
+            style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+            Edit profile
+          </Text>
           <View style={{ alignItems: 'center', gap: Spacing.sm }}>
-            <Avatar name={name || 'You'} photoURL={profile?.photoURL} size={88} />
-            <Text variant="caption" tone="tertiary">
-              Photo upload needs Storage, which is not provisioned yet
-            </Text>
+            <Avatar
+              name={name || 'You'}
+              photoURL={profile?.photoURL}
+              company={company}
+              size={88}
+              self
+              seed={user?.uid}
+              interests={interests}
+            />
+            {isDemo ? null : (
+              <Button
+                label={profile?.photoURL ? 'Change photo' : 'Add a photo'}
+                variant="text"
+                icon="camera"
+                busy={photo.busy}
+                onPress={photo.open}
+                testID="profile-photo"
+              />
+            )}
+            {photo.error ? (
+              <Text tone="danger" variant="caption" accessibilityLiveRegion="polite">
+                {photo.error}
+              </Text>
+            ) : null}
+            {photo.sheet}
           </View>
 
-          <Labelled label="NAME">
+          <Labelled label="Name">
             <TextInput
+              ref={nameInput}
               value={name}
               onChangeText={setName}
+              onFocus={kb.reveal(nameInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => titleInput.current?.focus()}
               style={field}
               placeholder="Your name"
               placeholderTextColor={colors.textTertiary}
@@ -165,22 +216,35 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label="JOB TITLE">
+          <Labelled label="Job title">
             <TextInput
+              ref={titleInput}
               value={title}
               onChangeText={setTitle}
+              onFocus={kb.reveal(titleInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => companyInput.current?.focus()}
               style={field}
-              placeholder="Principal Ontologist"
+              // A prompt, not a specimen. "Principal Ontologist" is a real job
+              // title, so an empty box read as one somebody had already filled
+              // in, while Company and About below asked a question.
+              placeholder="What you do"
               placeholderTextColor={colors.textTertiary}
               accessibilityLabel="Job title"
               maxLength={120}
             />
           </Labelled>
 
-          <Labelled label="COMPANY">
+          <Labelled label="Company">
             <TextInput
+              ref={companyInput}
               value={company}
               onChangeText={setCompany}
+              onFocus={kb.reveal(companyInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => bioInput.current?.focus()}
               style={field}
               placeholder="Where you work"
               placeholderTextColor={colors.textTertiary}
@@ -189,12 +253,14 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label="ABOUT">
+          <Labelled label="About">
             <TextInput
+              ref={bioInput}
               value={bio}
               onChangeText={setBio}
+              onFocus={kb.reveal(bioInput)}
               style={[field, { minHeight: 110, textAlignVertical: 'top' }]}
-              placeholder="What you work on, what you want to talk about"
+              placeholder="What you work on"
               placeholderTextColor={colors.textTertiary}
               accessibilityLabel="About you"
               multiline
@@ -202,29 +268,73 @@ export default function EditProfileScreen() {
             />
           </Labelled>
 
-          <Labelled label={`INTERESTS  ·  ${interests.length}/20`}>
-            {/* The chips *are* the tracks, so a refused read leaves this section
-                empty and the attendee concludes the event has no topics to pick
-                from — and saves a profile with no interests, which is what the
-                People tab's filter row is built out of. */}
-            {tracksError ? (
-              <DataErrorBanner
-                error={tracksError}
-                subject="the list of topics"
-                onRetry={retryTracks}
-              />
+          <Labelled label="LinkedIn" onLayout={(e) => (fieldY.current.linkedin = e.nativeEvent.layout.y)}>
+            <TextInput
+              ref={linkedinInput}
+              value={linkedin}
+              onFocus={kb.reveal(linkedinInput)}
+              returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => xInput.current?.focus()}
+              onChangeText={(v) => {
+                setLinkedin(v);
+                if (linkedinError) {
+                  setLinkedinError(null);
+                  setError(null);
+                }
+              }}
+              style={[field, linkedinError ? { borderColor: colors.danger } : null]}
+              placeholder="linkedin.com/in/your-name"
+              placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="LinkedIn profile link"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              textContentType="URL"
+              maxLength={400}
+              testID="profile-linkedin"
+            />
+            {linkedinError ? (
+              <Text tone="danger" variant="caption" accessibilityLiveRegion="polite">
+                {linkedinError}
+              </Text>
             ) : null}
-            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: Spacing.sm }}>
-              {tracks.map((t) => (
-                <FilterChip
-                  key={t.id}
-                  label={t.name}
-                  dotColor={t.color}
-                  selected={interests.includes(t.name)}
-                  onPress={() => toggleInterest(t.name)}
-                />
-              ))}
-            </View>
+          </Labelled>
+
+          <Labelled label="X" onLayout={(e) => (fieldY.current.x = e.nativeEvent.layout.y)}>
+            <TextInput
+              ref={xInput}
+              value={x}
+              onFocus={kb.reveal(xInput)}
+              returnKeyType="done"
+              submitBehavior="blurAndSubmit"
+              onChangeText={(v) => {
+                setX(v);
+                if (xError) {
+                  setXError(null);
+                  setError(null);
+                }
+              }}
+              style={[field, xError ? { borderColor: colors.danger } : null]}
+              placeholder="@yourname"
+              placeholderTextColor={colors.textTertiary}
+              accessibilityLabel="X handle or profile link"
+              autoCapitalize="none"
+              autoCorrect={false}
+              keyboardType="url"
+              textContentType="URL"
+              maxLength={400}
+              testID="profile-x"
+            />
+            {xError ? (
+              <Text tone="danger" variant="caption" accessibilityLiveRegion="polite">
+                {xError}
+              </Text>
+            ) : null}
+          </Labelled>
+
+          <Labelled label={`Interests, ${interests.length}/${MAX_INTERESTS}`}>
+            <InterestPicker value={interests} onChange={setInterests} testID="profile-interests" />
           </Labelled>
 
           {error ? (
@@ -233,43 +343,34 @@ export default function EditProfileScreen() {
             </Text>
           ) : null}
 
-          <Pressable
-            onPress={save}
-            disabled={busy}
-            accessibilityRole="button"
-            accessibilityLabel="Save profile"
-            style={({ pressed }) => ({
-              backgroundColor: colors.accent,
-              opacity: busy ? 0.5 : pressed ? 0.85 : 1,
-              borderRadius: Radius.md,
-              height: 50,
-              alignItems: 'center',
-              justifyContent: 'center',
-            })}>
-            {busy ? (
-              <ActivityIndicator color={colors.onAccent} />
-            ) : (
-              <Text variant="heading" tone="onAccent">
-                Save
-              </Text>
-            )}
-          </Pressable>
+          <Button label="Save" accessibilityLabel="Save profile" onPress={save} busy={busy} />
 
           <Text variant="caption" tone="tertiary">
             {profile?.visibleInDirectory
-              ? 'Your name, title, company and interests are visible to other attendees.'
-              : 'You are hidden from the directory, so only you can see this.'}
+              ? 'Other attendees can see this.'
+              : 'You are hidden from the directory.'}
           </Text>
         </ScrollView>
-      </KeyboardAvoidingView>
+      </View>
     </>
   );
 }
 
-function Labelled({ label, children }: { label: string; children: React.ReactNode }) {
+function Labelled({
+  label,
+  children,
+  onLayout,
+}: {
+  label: string;
+  children: React.ReactNode;
+  onLayout?: (e: LayoutChangeEvent) => void;
+}) {
   return (
-    <View style={{ gap: Spacing.sm }}>
-      <Text variant="label" tone="secondary">
+    <View style={{ gap: Spacing.sm }} onLayout={onLayout}>
+      <Text
+        variant="subhead"
+        tone="secondary"
+        style={{ fontWeight: '600', paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
         {label}
       </Text>
       {children}

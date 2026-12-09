@@ -4,6 +4,7 @@ import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID, type BoothDoc } from '@kgc/shared';
 import { appendAudit } from './audit';
 import { recordError } from './errors';
+import { syncExhibitorListingQuietly } from './exhibitor-listing';
 import { db } from './firestore';
 
 /**
@@ -218,6 +219,8 @@ export async function assignBooth(input: {
       before: {},
       after: { exhibitorId, exhibitorName, orderId: orderId ?? null, status: hold ? 'held' : 'assigned' },
     });
+    // The listing publishes the assigned booth number (T523); a hold publishes none.
+    await syncExhibitorListingQuietly(exhibitorId);
 
     return {
       ok: true,
@@ -269,6 +272,7 @@ export async function releaseBooth(boothId: string, actor: string): Promise<Boot
       before: { exhibitorId: booth.exhibitorId ?? null, status: booth.status },
       after: { status: 'available' },
     });
+    await syncExhibitorListingQuietly(booth.exhibitorId);
 
     return { ok: true, message: `${booth.number} is free again.` };
   } catch (err) {

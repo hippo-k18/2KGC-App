@@ -121,3 +121,32 @@ describe('the Storage-URL constraint', () => {
     }
   });
 });
+
+/**
+ * `mirrorDirectory` and the app agree on whose photo may be published
+ * (T497 gate, T498): only `avatars/<uid>/<13 digits>.jpg` in this project's
+ * bucket, for that uid. The rules side is pinned in tests/rules/avatar-photo.
+ */
+describe('isOwnAvatarUrl: the trigger and the app agree', async () => {
+  const { isOwnAvatarUrl: trigger } = await import('../../functions/src/lib/storage-url');
+  const { isOwnAvatarUrl: app } = await import('../../app/src/lib/photo/photo-core');
+  const base = 'https://firebasestorage.googleapis.com/v0/b/';
+  const own = `${base}kgc-conference-app-and-website.firebasestorage.app/o/avatars%2Fu1%2F1764806400000.jpg?alt=media&token=abc-1`;
+  const table: [string, unknown, boolean][] = [
+    ['u1', own, true],
+    ['u1', own.replace('firebasestorage.app', 'appspot.com'), true],
+    ['u1', `${base}demo-kgc.firebasestorage.app/o/avatars%2Fu1%2F1764806400000.jpg?alt=media&token=x`, true],
+    ['u2', own, false],
+    ['u1', `${base}kgc-conference-app-and-website.appspot.com/o/avatars%2Fu1%2Favatar.jpg?alt=media`, false],
+    ['u1', `${base}someone-else.appspot.com/o/avatars%2Fu1%2F1764806400000.jpg?alt=media&token=x`, false],
+    ['u1', `${base}kgc-conference-app-and-website.appspot.com/o/sponsors%2Fx.jpg?alt=media&token=x`, false],
+    ['u1', 'https://evil.example/beacon.png', false],
+    ['u1', `${own}&extra=1`, false],
+    ['u1', 42, false],
+    ['u.1', own, false],
+  ];
+  it.each(table)('%s %s', (uid, url, expected) => {
+    expect(trigger(uid, url)).toBe(expected);
+    expect(app(uid, url)).toBe(expected);
+  });
+});

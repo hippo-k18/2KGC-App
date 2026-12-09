@@ -13,19 +13,57 @@ export const COLLECTIONS = {
   rooms: "rooms",
   threads: "threads",
   communityPosts: "communityPosts",
+  /** The boards posts are filed under (T541). See `community-topics.ts`. */
+  communityTopics: "communityTopics",
+  /** One per person: topics created today (T541). */
+  communityTopicQuota: "communityTopicQuota",
+  /** User reports of posts, replies, messages, profiles and jobs. Create-only for clients. */
+  reports: "reports",
   announcements: "announcements",
   checkInLists: "checkInLists",
   checkInStations: "checkInStations",
   scanEvents: "scanEvents",
+  /**
+   * An unattended kiosk set up on Kiosk Check-in (T535): its name, list, badge
+   * choice and a hash of the PIN that ends it. Server-only: no `firestore.rules`
+   * match block, so every client read and write is refused.
+   */
+  kioskStations: "kioskStations",
   badgeTemplates: "badgeTemplates",
   badgePrintJobs: "badgePrintJobs",
   ticketTypes: "ticketTypes",
   orders: "orders",
+  /** Merch sold at checkout and on /tickets/merch (T380). Server-only, like `ticketTypes`. */
+  merchItems: "merchItems",
+  /** The priced merch cart a Checkout session points at by `merchRef` (T387). Server-only. */
+  merchCarts: "merchCarts",
   /**
    * Server-only. Written by the website when it sends a transactional email,
    * read by the dashboard to answer "did the confirmation actually go out?".
    */
   emailLog: "emailLog",
+  /** The rendered message behind one `emailLog` row, keyed by the same id (T274). */
+  emailBodies: "emailBodies",
+  /**
+   * A change somebody asked for on the public form at `/request` on the
+   * dashboard host (T428). Server-only: no `firestore.rules` match block, so
+   * every client read and write is refused, and the dashboard reads it with the
+   * Admin SDK. Screenshots sit in Storage under `change-requests/{id}/`.
+   */
+  changeRequests: "changeRequests",
+  /**
+   * What an attendee sent from the app with the three-finger long press
+   * (T481): a marked-up screenshot and a comment. The attendee may create
+   * their own and nothing else; organizers read it and move `status`. The
+   * image is in Storage at `feedback/{uid}/{id}.png`.
+   */
+  feedback: "feedback",
+  /**
+   * One per attendee: when they last sent feedback and how many in the
+   * current day (T481 round 2). Written in the same batch as each
+   * `feedback/{id}`; `firestore.rules` holds the 30 s gap and 20 a day.
+   */
+  feedbackLimits: "feedbackLimits",
   /** Organizer-authored preference bags, one document per feature area. */
   settings: "settings",
   /**
@@ -38,6 +76,28 @@ export const COLLECTIONS = {
    */
   pageContent: "pageContent",
   /**
+   * Whole website pages laid out as blocks in the dashboard, one document per
+   * page: `pageLayouts/learn` holds the KGC | Learn page's draft and published
+   * copies, with each publish kept under `versions`. See `learn-page.ts`.
+   *
+   * Server-only like `pageContent`: the website renders it with the Admin SDK,
+   * so it has no `firestore.rules` match block and must not get one.
+   */
+  pageLayouts: "pageLayouts",
+  /**
+   * Server-only. Third-party connections (T333): `integrations/hubspot` is the
+   * HubSpot sync settings, `integrations/hubspotSecret` the encrypted token,
+   * and `integrations/hubspot/runs` the sync log. See `hubspot.ts`.
+   */
+  integrations: "integrations",
+  /**
+   * Server-only. The checkout reminder's record, one per person (T363): who
+   * was reminded, when, or why not. See `CheckoutReminderDoc`.
+   */
+  checkoutReminders: "checkoutReminders",
+  /** Server-only. Contacts waiting to be sent to HubSpot, one per registration (T333). */
+  hubspotQueue: "hubspotQueue",
+  /**
    * Server-only. Carries the booking contact, the staff-pass allocation and
    * whether the space is confirmed or merely provisional — none of which an
    * attendee may see. The app reads `exhibitorListings` instead.
@@ -48,6 +108,17 @@ export const COLLECTIONS = {
    * relationship `directory` has to `users`. See `ExhibitorListingDoc`.
    */
   exhibitorListings: "exhibitorListings",
+  /** Server-only (T523). A sponsor's staff names and emails. See `SponsorContactsDoc`. */
+  sponsorContacts: "sponsorContacts",
+  /** Server-only (T523). Onboarding links and the drafts behind them. See `SponsorInviteDoc`. */
+  sponsorInvites: "sponsorInvites",
+  /**
+   * Server-only (T540). A Zoom session's meeting number and passcode, keyed by
+   * session id. Kept out of `sessions/{id}/watch/stream`, which every entitled
+   * attendee can read; `POST /api/zoom/signature` hands it out one attendee at
+   * a time. See `SessionZoomDoc` and `zoom-core.ts`.
+   */
+  sessionZoom: "sessionZoom",
   /** The exhibition floor plan, one document per sellable space. Server-only. */
   booths: "booths",
   /**
@@ -66,6 +137,12 @@ export const COLLECTIONS = {
   contacts: "contacts",
   /** Tracked short links, counted by the redirect route itself. */
   campaignLinks: "campaignLinks",
+  /**
+   * Server-only. `referralCodes/{code}` → the registration that owns the code.
+   * A reservation table, so two attendees can never be handed the same code.
+   * No rules match block: nothing outside the Admin SDK reads it.
+   */
+  referralCodes: "referralCodes",
   /** Registration question forms, one document per audience. */
   questionForms: "questionForms",
   /**
@@ -78,6 +155,15 @@ export const COLLECTIONS = {
   tasks: "tasks",
   surveys: "surveys",
   documents: "documents",
+  /**
+   * Organizer-authored content pages — the venue note, travel, the FAQ.
+   *
+   * Not `pageContent`: that is editable copy slotted into website pages whose
+   * layout is code, one document per existing page. These are whole pages that
+   * exist only because somebody wrote them, addressed by their own `slug`, and
+   * they appear on the phone as well as the site. See `custom-pages-core.ts`.
+   */
+  pages: "pages",
   /**
    * Photo, video and recording releases — the published wording, with the
    * signatures underneath at `consentForms/{id}/responses/{responseId}`.
@@ -135,11 +221,96 @@ export const COLLECTIONS = {
   otpCodes: "otpCodes",
   rateLimits: "rateLimits",
   auditLog: "auditLog",
+  /**
+   * Server-only. Stripe activity the ticketing webhook saw and deliberately
+   * ignored, because the KGC Stripe account also takes money that is not
+   * tickets (sponsorships, Payment Links, invoices raised by hand). See
+   * `StripeIgnoredDoc`.
+   */
+  stripeIgnored: "stripeIgnored",
+  /** Seat counters for capped or ticket-restricted sessions. See `SessionSeatsDoc`. */
+  sessionSeats: "sessionSeats",
+  /**
+   * Server-only: the people invited to the organizer dashboard, their roles and
+   * their hashed passphrases. No `match` block in `firestore.rules`, and it must
+   * not get one — a client that could read this could read who holds the keys.
+   */
+  teamMembers: "teamMembers",
+  /**
+   * One doc per dashboard owner (id: sha256 of the address), holding the
+   * session epoch. Signing out rotates it, so a copied owner cookie dies with
+   * the sign-out (T263). Server-only: no rules block, so clients are denied.
+   */
+  ownerSessions: "ownerSessions",
+  /**
+   * What a speaker sent back through their own profile link, waiting for an
+   * organizer to approve it. One document per speaker, at the speaker's own id.
+   *
+   * Server-only, with no `match` block in `firestore.rules`, and it must not get
+   * one. The obvious alternative — holding the draft on `speakers/{id}` — puts
+   * unapproved text about a person inside a document every ticket holder may
+   * read, which is the opposite of what "waiting for approval" means. Here the
+   * only readers are the dashboard and the website's own server, both of which
+   * hold the Admin SDK.
+   */
+  speakerProfileEdits: "speakerProfileEdits",
+  /**
+   * `speakerContacts/{speakerId}`: the address the programme committee writes
+   * to. Server-only, no rules match block. It used to be `contactEmail` on the
+   * speaker, which every ticket holder can read (T250 F3).
+   */
+  speakerContacts: "speakerContacts",
+  /**
+   * Server-only. One document per bulk send that is running right now, so that
+   * two organizers pressing the same button at the same moment do not both mail
+   * the same people.
+   *
+   * It exists because the guard underneath it is not enough on its own. A send
+   * skips whoever is already in `emailLog` under its campaign id, which makes a
+   * second press an hour later safe — but two presses in the same second both
+   * read that log before either has written to it, and both see nobody. The
+   * document id is the campaign id, so taking the lock is a `create` that fails
+   * rather than a check that races, the same shape `booths` and `compPasses`
+   * use.
+   *
+   * A lock is abandoned rather than held: it carries the time it was taken, and
+   * one older than the longest a send can live is taken over. Nothing here is a
+   * queue, and a caller that cannot have the lock is told to wait rather than
+   * made to.
+   *
+   * No `match` block in `firestore.rules`, and it must not get one.
+   */
+  sendLocks: "sendLocks",
+  /** One background bulk send and its progress. Admin SDK only. See `SendJobDoc`. */
+  sendJobs: "sendJobs",
+  /**
+   * The blog at blog.knowledgegraph.tech: new posts, and edits of the archive
+   * in `apps/web/src/content/blog`. Server-only, like `pageContent`: the website
+   * reads and writes it with the Admin SDK and nothing else touches it.
+   */
+  blogPosts: "blogPosts",
+  /** Who may sign in to the blog editor, and as what. Server-only. */
+  blogMembers: "blogMembers",
+  /** One pending blog sign-in code per address, stored hashed. Server-only. */
+  blogSignInCodes: "blogSignInCodes",
+  /**
+   * One pending website ticket sign-in code per address, stored hashed. The
+   * code lets a ticket holder watch gated streams on session pages. Server-only.
+   */
+  ticketSignInCodes: "ticketSignInCodes",
+  /**
+   * One pending organizer-dashboard code per address, stored hashed: to sign
+   * in, or `{email}__confirm` to confirm a refund, erasure or mass send.
+   * Server-only.
+   */
+  consoleSignInCodes: "consoleSignInCodes",
 } as const;
 
 export const SUBCOLLECTIONS = {
   savedSessions: "savedSessions",
   savedContacts: "savedContacts",
+  /** `users/{uid}/blocks/{blockedUid}`: people this user has blocked. Owner-only. */
+  blocks: "blocks",
   notifications: "notifications",
   fcmTokens: "fcmTokens",
   entitlements: "entitlements",
@@ -169,7 +340,22 @@ export const SUBCOLLECTIONS = {
    * the organizer's notes; see `GatheringPlacementDoc`.
    */
   gatherings: "gatherings",
+  /** `sessionSeats/{sessionId}/seats/{uid}` — one attendee's seat or waitlist place. */
+  seats: "seats",
+  /**
+   * `sessions/{id}/watch/{stream|recording}` — where to watch this session, and
+   * who may. Two fixed ids, never a generated one, so a reader fetches the
+   * document it wants instead of listing a collection it may not be allowed to
+   * list. Gated by ticket type in `firestore.rules`; see `SessionStreamDoc`.
+   */
+  watch: "watch",
+  /** `submissions/{id}/contactMessages/{auto}`: organizer messages to the author (T378). */
+  contactMessages: "contactMessages",
 } as const;
+
+/** The two documents inside `sessions/{id}/watch`. */
+export const WATCH_STREAM_DOC = "stream";
+export const WATCH_RECORDING_DOC = "recording";
 
 /** The single document inside `sessions/{id}/qaBoard`. */
 export const QA_BOARD_DOC = "current";
@@ -234,6 +420,83 @@ export const DOOR_CHECK_IN_LIST_ID = "event-door";
  */
 export function threadIdFor(uidA: string, uidB: string) {
   return [uidA, uidB].sort().join("_");
+}
+
+/** How long an inbox preview may be, in UTF-16 units (what JS `length` counts). */
+export const THREAD_PREVIEW_MAX = 140;
+
+/**
+ * Whether a code point joins the character before it rather than starting a
+ * new one: combining marks, variation selectors, the emoji skin-tone
+ * modifiers, tag characters (subdivision flags) and the zero-width joiner.
+ * A deliberately small slice of Unicode's grapheme rules, written out so the
+ * phone (Hermes, no `Intl.Segmenter`), the tests and the server cut the same
+ * place. A cluster this misses is still cut on a code-point boundary, which
+ * the rules accept; it only looks odd.
+ */
+function extendsPrevious(cp: number): boolean {
+  return (
+    (cp >= 0x0300 && cp <= 0x036f) ||
+    (cp >= 0x1ab0 && cp <= 0x1aff) ||
+    (cp >= 0x1dc0 && cp <= 0x1dff) ||
+    cp === 0x200d ||
+    (cp >= 0x20d0 && cp <= 0x20ff) ||
+    (cp >= 0xfe00 && cp <= 0xfe0f) ||
+    (cp >= 0xfe20 && cp <= 0xfe2f) ||
+    (cp >= 0x1f3fb && cp <= 0x1f3ff) ||
+    (cp >= 0xe0020 && cp <= 0xe007f) ||
+    (cp >= 0xe0100 && cp <= 0xe01ef)
+  );
+}
+
+const isRegionalIndicator = (cp: number) => cp >= 0x1f1e6 && cp <= 0x1f1ff;
+
+/**
+ * The inbox preview of a message: as much of its start as fits in
+ * `THREAD_PREVIEW_MAX` UTF-16 units, cut only between whole characters.
+ *
+ * UTF-16 units because that is what `size()` counts in `firestore.rules`,
+ * where `previewIsClean()` caps `lastMessage` at 200 (T461). An earlier
+ * version cut 140 *code points*, so 61 emoji made a 202-unit preview, the
+ * thread write failed, and the message batched with it failed too.
+ *
+ * Whole characters because the preview is shown: it never ends in half a
+ * surrogate pair, half a flag, a face without its skin tone, or part of a
+ * ZWJ family. It backs off to the last character that fits whole.
+ *
+ * The rules require `lastMessage` to be a prefix of the message named by
+ * `lastMessageId` (T459). Every cut here is a prefix of `body`.
+ */
+export function threadPreview(body: string): string {
+  if (body.length <= THREAD_PREVIEW_MAX) return body;
+  let lastBoundary = 0; // end of the last whole character that fits
+  let i = 0;
+  let prevCp = -1;
+  let riRun = 0; // regional indicators in the current run, to pair flags
+  while (i < body.length) {
+    const cp = body.codePointAt(i)!;
+    const width = cp > 0xffff ? 2 : 1;
+    const joins =
+      i > 0 &&
+      (extendsPrevious(cp) || prevCp === 0x200d || (isRegionalIndicator(cp) && riRun % 2 === 1));
+    if (!joins) {
+      // A new character starts at `i`, so everything before it is whole.
+      if (i > THREAD_PREVIEW_MAX) break;
+      lastBoundary = i;
+    }
+    riRun = isRegionalIndicator(cp) ? riRun + 1 : 0;
+    prevCp = cp;
+    i += width;
+  }
+  if (lastBoundary > 0) return body.slice(0, lastBoundary);
+  // One character longer than the whole budget (a long ZWJ chain or stacked
+  // marks): fall back to whole code points, which the rules still accept.
+  let out = "";
+  for (const ch of body) {
+    if (out.length + ch.length > THREAD_PREVIEW_MAX) break;
+    out += ch;
+  }
+  return out;
 }
 
 /**

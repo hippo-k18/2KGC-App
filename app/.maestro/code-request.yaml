@@ -1,0 +1,19 @@
+# The emailed-code path, part one: ask for a code. The code is read from the
+# emulator between the two flows. Part two is code-enter.yaml.
+appId: tech.knowledgegraph.kgc.preview
+---
+- launchApp:
+    clearState: true
+- tapOn:
+    text: "Cancel"
+    optional: true
+- extendedWaitUntil:
+    visible: "Email me a sign-in code"
+    timeout: 30000
+- tapOn: "Email address"
+- inputText: ${EMAIL}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: "Enter your 6-digit code"
+    timeout: 20000
+- takeScreenshot: c1-code

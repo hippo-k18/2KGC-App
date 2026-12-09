@@ -36,13 +36,29 @@ service firebase.storage {
       return request.auth != null;
     }
 
-    // Profile photos — an attendee writes only their own, capped at 5 MB.
+    /** A ticket holder: the same `registered` claim `firestore.rules` gates on. */
+    function isRegistered() {
+      return signedIn() && request.auth.token.registered == true;
+    }
+
+    // Profile photos — an attendee writes only their own folder (T459).
+    //
+    // Ticket holders only, like every app write in `firestore.rules`: anyone
+    // can create a Firebase account, and before this any of them could park
+    // files here. Raster types only, named one by one: `image/.*` let an SVG
+    // through, which is a document that can carry script, not a photo. 2 MB
+    // is plenty for a phone-resized portrait; an empty file is refused.
+    // The demo login (T223) writes nothing others see, so it writes nothing
+    // here either. Delete has no `request.resource`, so it is its own rule.
     match /avatars/{uid}/{fileName} {
-      allow read: if signedIn();
-      allow write: if signedIn()
+      allow read: if isRegistered();
+      allow create, update: if isRegistered()
         && request.auth.uid == uid
-        && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
+        && request.auth.token.get('demo', false) != true
+        && request.resource.size > 0
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|heic|heif)');
+      allow delete: if isRegistered() && request.auth.uid == uid;
     }
 
     // Speaker slides and sponsor collateral — uploaded by organizers only.
@@ -54,6 +70,16 @@ service firebase.storage {
     match /sponsors/{sponsorId}/{fileName} {
       allow read: if signedIn();
       allow write: if false;
+    }
+
+    // Sponsor onboarding drafts (T523) — `sponsorInvites/{inviteId}/logo.{ext}`,
+    // the logo a sponsor uploads on the www form before anybody has approved it.
+    // Written by the website's Admin SDK through the onboarding link, read by
+    // the dashboard's Admin SDK, and copied into `sponsors/{id}/` on approval.
+    // No client reads or writes a draft by path: until approval it is not
+    // public, and the form's own download-token URL is the only way to see it.
+    match /sponsorInvites/{inviteId}/{fileName} {
+      allow read, write: if false;
     }
 
     // Exhibitor logos — `exhibitors/{id}/logo.{ext}`, written by the dashboard's
@@ -80,6 +106,68 @@ service firebase.storage {
     match /speakers/{speakerId}/{fileName} {
       allow read: if signedIn();
       allow write: if false;
+    }
+
+    // Images on website pages laid out in the dashboard:
+    // `pageLayouts/learn/{random}.{ext}`, the KGC | Learn page editor (T309).
+    // Same posture as the folders above. www renders them through their
+    // download-token URLs, which do not read this file, so the block is for
+    // consistency with by-path reads rather than something the page needs.
+    match /pageLayouts/{page}/{fileName} {
+      allow read: if signedIn();
+      allow write: if false;
+    }
+
+    // In-app feedback screenshots (T481): `feedback/{uid}/{id}.png`, the
+    // marked-up screen an attendee sent with the three-finger long press. The
+    // id is the `feedback/{id}` document it belongs to.
+    //
+    // The document comes first (round 2): an upload is admitted only when
+    // `feedback/{id}` exists, is the caller's and names this path, and
+    // `resource == null` (Storage counts a re-upload to an existing name as
+    // `create`) means one PNG per document, never swapped later. So the
+    // Firestore cap on documents (`feedbackLimits`) caps uploads too, and
+    // there are no orphan files. The `firestore.get` is a cross-service read:
+    // deploying it needs the Storage rules service agent to be allowed to read
+    // Firestore, which the Firebase console or CLI asks to grant.
+    //
+    // Create only, in the sender's own folder, a PNG of at most 5 MB, never by
+    // the demo login (its password is public). No attendee reads one back,
+    // the sender included: a screenshot can hold anything that was on their
+    // screen. Organizers may read. A client SDK upload does get a download
+    // token, so an app account with the organizer claim could mint a lasting
+    // link with getDownloadURL; attendees cannot, because that call needs
+    // read. The dashboard reads with the Admin SDK and never hands out the
+    // token. No client delete.
+    match /feedback/{uid}/{fileName} {
+      allow read: if isRegistered()
+        && request.auth.token.roles is list
+        && 'organizer' in request.auth.token.roles;
+      allow create: if isRegistered()
+        && resource == null
+        && request.auth.uid == uid
+        && request.auth.token.get('demo', false) != true
+        && fileName.matches('[A-Za-z0-9]{20}[.]png')
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType == 'image/png'
+        && feedbackDocAdmits(uid, fileName);
+    }
+
+    /** `feedback/{id}` exists, is this sender's, and points at this file. */
+    function feedbackDocAdmits(uid, fileName) {
+      let doc = firestore.get(/databases/(default)/documents/feedback/$(fileName.split('[.]')[0]));
+      return doc != null
+        && doc.data.uid == uid
+        && doc.data.imagePath == 'feedback/' + uid + '/' + fileName;
+    }
+
+    // Screenshots sent with a change request on the public form (T428).
+    // Anything on the sender's screen can be in one, so no client may read
+    // them, signed in or not, and the objects carry no download token. The
+    // dashboard reads them with the Admin SDK behind its own sign-in.
+    match /change-requests/{requestId}/{fileName} {
+      allow read, write: if false;
     }
   }
 }

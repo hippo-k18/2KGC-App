@@ -47,7 +47,7 @@ export { onBoothAssignmentWrite } from './triggers/on-booth-assignment-write.js'
 export { onPollVoteWrite } from './triggers/on-poll-vote-write.js';
 export { onQuestionUpvoteWrite } from './triggers/on-question-upvote-write.js';
 export { onQuestionWrite } from './triggers/on-question-write.js';
-export { onReactionWrite } from './triggers/on-reaction-write.js';
+export { onReactionWrite, onReplyReactionWrite } from './triggers/on-reaction-write.js';
 export { onReplyWrite } from './triggers/on-reply-write.js';
 export { onSessionAgendaChange } from './triggers/on-session-agenda-change.js';
 export { rebuildQaBoard } from './triggers/rebuild-qa-board.js';

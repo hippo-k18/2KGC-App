@@ -1,22 +1,42 @@
-import { Image, View } from 'react-native';
+import { memo, useMemo, useState } from 'react';
+import { Image, type ImageSource } from 'expo-image';
+import { View } from 'react-native';
 
 import { announced, DECORATIVE } from '@/components/a11y';
-import { Text } from '@/components/text';
-import { AVATAR_SIZE, AvatarPalette } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { Edge, Node } from '@/components/graph/primitives';
+import { AVATAR_SIZE, AvatarTints, GraphAvatarTints } from '@/constants/theme';
+import { DEMO_LOGOS } from '@/data/demo/logos';
+import { useScheme, useTheme } from '@/hooks/use-theme';
+import { useAvatarLookup } from '@/lib/avatar/avatar-lookup';
+import { resolveAvatar, type AvatarSource } from '@/lib/avatar/avatar-source-core';
+import { cachedGraphAvatar, type Tone } from '@/lib/avatar/graph-avatar-core';
+import { hasSamplePhoto, samplePhoto } from '@/lib/avatar/sample-photos';
+import { storageEmulatorOrigin } from '@/lib/firebase/client';
+import { displayUrl } from '@/lib/photo/photo-core';
+
+/** How strong a `soft` mark is against the tint's background. */
+const SOFT = 0.42;
 
 /**
- * Photo when there is one, initials when there is not.
+ * The most recognisable picture we have of a person (T496): their photo, a
+ * stock portrait for a sample person, their speaker headshot, their company's
+ * logo inside their colour ring, and only then a small graph. The order lives
+ * in `lib/avatar/avatar-source-core.ts`; headshots and logos come from
+ * `AvatarLookupProvider`. Never initials.
  *
- * The initials path is not a placeholder to be removed later — Storage may not
- * be provisioned, most attendees never upload a photo, and speaker headshots
- * come from an import that may be incomplete. It is the common case.
+ * The graph path is not a placeholder to be removed later: most attendees
+ * never upload a photo. A photo that fails to load falls back to the next
+ * choice rather than leaving an empty grey circle.
  *
- * The tint is derived from the name so the same person is always the same
- * colour, which makes a list of initials scannable instead of uniform. The
- * swatches live in `theme.ts` (`AvatarPalette`) rather than here, both because
- * nothing outside that file may spell a hex value and because four of the seven
- * original swatches failed AA against the white initials sitting on them.
+ * The drawing comes from `lib/avatar/graph-avatar-core.ts`: the seed (a uid,
+ * else the name) picks the colour and the layout, and the interests shape the
+ * graph. Everyone gets the constellation: the other concepts, Monogram among
+ * them, and the picker for them were removed (T498). So the same person is the
+ * same drawing everywhere, which keeps a list scannable instead of uniform. The six
+ * pairs live in `theme.ts` as `GraphAvatarTints`, one set per colour scheme.
+ *
+ * Cheap in long lists: the geometry is cached by input, the component is
+ * memoised on its props (interests compared by value), and nothing animates.
  *
  * ## Accessibility
  *
@@ -33,32 +53,93 @@ import { useTheme } from '@/hooks/use-theme';
  * Both branches now use `DECORATIVE`, which covers iOS, Android and web.
  * `label` is the escape hatch for a future placement where no name is adjacent.
  */
-export function Avatar({
-  name,
-  photoURL,
-  size = AVATAR_SIZE,
-  label,
-}: {
+export const Avatar = memo(AvatarImpl, (a, b) =>
+  a.name === b.name &&
+  a.photoURL === b.photoURL &&
+  a.size === b.size &&
+  a.label === b.label &&
+  a.self === b.self &&
+  a.seed === b.seed &&
+  a.company === b.company &&
+  a.graphOnly === b.graphOnly &&
+  (a.interests ?? []).join('\u0000') === (b.interests ?? []).join('\u0000'),
+);
+
+export interface AvatarProps {
   name: string;
   photoURL?: string;
   size?: number;
   /** Announce the avatar with this label instead of hiding it. */
   label?: string;
-}) {
+  /** The signed-in person: always the navy tint, as on Home and Me. */
+  self?: boolean;
+  /** The uid (a speaker's id for speakers). Falls back to the name. */
+  seed?: string;
+  /** The person's interests; they shape the graph. */
+  interests?: readonly string[];
+  /** Their company, for the logo fallback. */
+  company?: string;
+  /** Always the graph, whatever photo or logo there is. */
+  graphOnly?: boolean;
+}
+
+function AvatarImpl({
+  name,
+  photoURL,
+  size = AVATAR_SIZE,
+  label,
+  self,
+  seed,
+  interests,
+  company,
+  graphOnly,
+}: AvatarProps) {
   const colors = useTheme();
+  const scheme = useScheme();
+  const lookup = useAvatarLookup();
+  // The URL that failed to load, so a broken photo drops to the next choice.
+  const [failed, setFailed] = useState<string | null>(null);
 
   const a11y = label ? announced(label) : DECORATIVE;
 
-  if (photoURL) {
+  const source: AvatarSource = useMemo(() => {
+    if (graphOnly) return { kind: 'graph' };
+    const picked = resolveAvatar(
+      { id: seed, photoURL: photoURL && photoURL !== failed ? photoURL : undefined, company },
+      lookup,
+      hasSamplePhoto,
+    );
+    return picked.kind === 'headshot' && picked.uri === failed ? { kind: 'graph' } : picked;
+  }, [graphOnly, seed, photoURL, failed, company, lookup]);
+
+  const geometry = useMemo(
+    () => cachedGraphAvatar({ seed: seed || name.trim() || '?', interests, size, name }),
+    // `interests` by value: callers pass a fresh array on every render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [seed, name, (interests ?? []).join('\u0000'), size],
+  );
+
+  const tints = GraphAvatarTints[scheme];
+  const tint = self
+    ? { bg: colors.accentSoft, fg: scheme === 'dark' ? AvatarTints.dark[0].fg : colors.accent }
+    : tints[geometry.colorIndex % tints.length];
+  const circle = { width: size, height: size, borderRadius: size / 2 };
+
+  if (source.kind === 'photo' || source.kind === 'headshot' || source.kind === 'sample') {
+    const image: ImageSource | number =
+      source.kind === 'sample'
+        ? (samplePhoto(source.id) as number)
+        : { uri: displayUrl(source.uri, storageEmulatorOrigin()) };
     return (
       <Image
-        source={{ uri: photoURL }}
-        style={{
-          width: size,
-          height: size,
-          borderRadius: size / 2,
-          backgroundColor: colors.surfacePressed,
-        }}
+        source={image}
+        // Disk-cached by expo-image (T539): a headshot downloads once, not on
+        // every cold start and every list recycle.
+        cachePolicy="memory-disk"
+        recyclingKey={source.kind === 'sample' ? source.id : source.uri}
+        transition={120}
+        style={{ ...circle, backgroundColor: colors.surfacePressed }}
+        onError={source.kind === 'sample' ? undefined : () => setFailed(source.uri)}
         accessibilityIgnoresInvertColors
         accessibilityRole="image"
         {...a11y}
@@ -66,16 +147,38 @@ export function Avatar({
     );
   }
 
-  const initials = name
-    .split(/\s+/)
-    .filter(Boolean)
-    .slice(0, 2)
-    .map((part) => part[0]?.toUpperCase() ?? '')
-    .join('');
+  if (source.kind === 'logo') {
+    // The logo on its white plate, inside a ring in the person's own colour,
+    // so two people from one company are still two different circles.
+    const ring = Math.max(2, Math.round(size * 0.06));
+    const logo: ImageSource | number = source.logo.sample
+      ? (DEMO_LOGOS[source.logo.sampleId] as number)
+      : { uri: source.logo.uri };
+    return (
+      <View
+        style={{
+          ...circle,
+          borderWidth: ring,
+          borderColor: tint.fg,
+          backgroundColor: colors.logoPlate,
+          alignItems: 'center',
+          justifyContent: 'center',
+          overflow: 'hidden',
+          padding: Math.round(size * 0.14),
+        }}
+        {...a11y}>
+        <Image
+          source={logo}
+          style={{ width: '100%', height: '100%' }}
+          contentFit="contain"
+          cachePolicy="memory-disk"
+          accessibilityIgnoresInvertColors
+        />
+      </View>
+    );
+  }
 
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  const background = AvatarPalette[Math.abs(hash) % AvatarPalette.length];
+  const opacity = (tone: Tone) => (tone === 'soft' ? SOFT : 1);
 
   return (
     <View
@@ -83,24 +186,32 @@ export function Avatar({
         width: size,
         height: size,
         borderRadius: size / 2,
-        backgroundColor: background,
+        backgroundColor: tint.bg,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
       }}
       {...a11y}>
-      <Text
-        variant="heading"
-        tone="onAccent"
-        // The circle is a fixed geometric size that cannot grow with Dynamic
-        // Type without breaking every row it sits in, so the initials must not
-        // grow either — at the largest accessibility sizes they would render at
-        // ~57pt inside a 44pt circle. Nothing is lost: the initials are a
-        // redundant restatement of the name label beside them, which does scale.
-        allowFontScaling={false}
-        style={{ fontSize: size * 0.36, lineHeight: size * 0.44 }}>
-        {initials}
-      </Text>
+      {geometry.edges.map((e, i) => (
+        <Edge
+          key={`e${i}`}
+          from={e.from}
+          to={e.to}
+          thickness={e.width}
+          color={tint.fg}
+          style={{ opacity: opacity(e.tone) }}
+        />
+      ))}
+      {geometry.nodes.map((n, i) => (
+        <Node
+          key={`n${i}`}
+          at={n}
+          size={n.r * 2}
+          color={n.hollow ? tint.bg : tint.fg}
+          ring={n.hollow ? tint.fg : undefined}
+          style={{ opacity: opacity(n.tone) }}
+        />
+      ))}
     </View>
   );
 }

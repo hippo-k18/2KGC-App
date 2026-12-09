@@ -97,6 +97,8 @@ const ANDROID_EQUIVALENT = {
   bookmark: 'bookmark-border',
   'bookmark.fill': 'bookmark',
   calendar: 'event',
+  /** The first tutorial card (T522): Home, as on the tab bar. */
+  house: 'home',
   /** "Add to Agenda". The one row that costs a second font — see above. */
   'calendar.badge.plus': { mc: 'calendar-plus' },
   magnifyingglass: 'search',
@@ -130,7 +132,35 @@ const ANDROID_EQUIVALENT = {
   'square.and.pencil': 'edit',
   trash: 'delete-outline',
   'exclamationmark.triangle': 'warning-amber',
+  /** The way out of a "not on your ticket" panel. SF Symbols since iOS 15. */
+  ticket: 'confirmation-number',
   'square.dashed': 'crop-square',
+  plus: 'add',
+  checkmark: 'check',
+  clock: 'schedule',
+  mappin: 'place',
+  'square.and.arrow.up': 'ios-share',
+  'chart.bar': 'bar-chart',
+  mic: 'mic-none',
+  doc: 'description',
+  'doc.text': 'article',
+  'arrow.up': 'arrow-upward',
+  'arrow.left': 'arrow-back',
+  qrcode: 'qr-code-2',
+  'person.crop.circle': 'account-circle',
+  'info.circle': 'info-outline',
+  xmark: 'close',
+  'play.rectangle': 'smart-display',
+  'list.bullet.clipboard': 'assignment',
+  'hand.raised': 'front-hand',
+  eye: 'visibility',
+  'eye.slash': 'visibility-off',
+  'line.3.horizontal.decrease': 'filter-list',
+  'arrow.clockwise': 'refresh',
+  'arrow.left.arrow.right': 'swap-horiz',
+  sparkles: 'auto-awesome',
+  camera: 'photo-camera',
+  'photo.on.rectangle': 'photo-library',
 } as const satisfies Record<string, AndroidGlyph>;
 
 /** Every icon the app may draw. Keys are SF Symbol names. */
@@ -188,5 +218,5 @@ export function Icon({ name, size = 17, color, weight = 'semibold', label, style
  */
 export function Chevron() {
   const colors = useTheme();
-  return <Icon name="chevron.right" size={16} color={colors.textTertiary} />;
+  return <Icon name="chevron.right" size={16} color={colors.chevron} />;
 }

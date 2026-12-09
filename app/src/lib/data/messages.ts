@@ -1,5 +1,5 @@
+import { useMemo } from 'react';
 import {
-  addDoc,
   collection,
   doc,
   increment,
@@ -7,9 +7,9 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
   where,
+  writeBatch,
 } from 'firebase/firestore';
 
 import {
@@ -18,14 +18,18 @@ import {
   EVENT_ID,
   SUBCOLLECTIONS,
   threadIdFor,
+  threadPreview,
   type MessageDoc,
   type ThreadDoc,
   type WithId,
 } from '@kgc/shared';
 
+import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
 import { useCollection } from '@/lib/data/use-collection';
-import { detachWrite, runWrite, type WriteResult } from '@/lib/data/write';
+import { runWrite, type WriteResult } from '@/lib/data/write';
+import { updateSampleLocal, useSampleLocal } from '@/lib/data/sample-local';
+import { addSampleMessage, sampleMessageDocs } from '@/lib/data/sample-local-core';
 
 export type Thread = WithId<ThreadDoc>;
 export type Message = WithId<MessageDoc>;
@@ -67,11 +71,16 @@ export function useThreads(uid: string | undefined) {
  *
  * Capped at the most recent 50: an unbounded listener on a growing
  * subcollection re-reads and re-renders the entire history on every message,
- * and a long-running thread would keep paying for it all week. `limitToLast`
- * with an ascending order rather than `orderBy(desc) + limit` because the
- * single-field index override in `firestore.indexes.json` leaves `sentAt`
- * indexed ascending only — descending would work in the emulator and fail with
- * `failed-precondition` in production.
+ * and a long-running thread would keep paying for it all week.
+ *
+ * ⚠️ `limitToLast` is sent to the server as the REVERSED query: `sentAt`
+ * descending with a limit, flipped back on the device. So it needs the
+ * DESCENDING single-field index on `messages.sentAt`. The override in
+ * `firestore.indexes.json` used to keep only ascending, on the belief that
+ * `limitToLast` avoided the descending index, and every conversation failed
+ * with `failed-precondition` on both real projects ("Could not load this
+ * conversation", T539). The emulator ignores indexes, so no local run showed
+ * it. `index-coverage.test.ts` pins the index.
  *
  * TODO: this is a cap, not pagination. Scrolling back past 50 messages needs a
  * cursor (`endBefore` the oldest loaded doc) before a heavy thread loses
@@ -80,7 +89,9 @@ export function useThreads(uid: string | undefined) {
 export function useMessages(threadId: string | undefined) {
   const { data, error, retry } = useCollection<Message>(
     () =>
-      query(
+      !threadId
+        ? null
+        : query(
         collection(getDb(), COLLECTIONS.threads, threadId ?? '_', SUBCOLLECTIONS.messages),
         orderBy('sentAt', 'asc'),
         limitToLast(MESSAGE_PAGE_SIZE),
@@ -90,7 +101,9 @@ export function useMessages(threadId: string | undefined) {
   );
   // An object, not a bare array. "Say hello to Priya" over a conversation the
   // server refused to send is the same lie an empty agenda was telling.
-  return { messages: data ?? [], error, retry };
+  // A message an organizer hid after a report is left out. The query cannot
+  // filter it, because older messages have no `hidden` field at all.
+  return { messages: (data ?? []).filter((m) => m.hidden !== true), error, retry };
 }
 
 /**
@@ -101,68 +114,102 @@ export function useMessages(threadId: string | undefined) {
  * creating two. Membership is *not* derivable from that id — uids here contain
  * the separator — so the rules read `participantIds` off the thread document.
  *
- * The order matters, twice over.
+ * Thread summary and message go in ONE batch (T459). The rules tie the inbox
+ * preview to a real message: `lastMessageId` must name a message created by
+ * the same write, sent by you, whose body starts with `lastMessage`. Without
+ * that, a participant could put any words in the other person's inbox row and
+ * raise their badge with no message behind it. A batch also settles the
+ * ordering problem this function used to work around: the `messages` rule
+ * reads the thread with `getAfter`, so a first message to a new contact passes
+ * even though its thread is created in the same commit, and neither half can
+ * land without the other (the old summary-first sequence could leave a badge
+ * for a message the rules then refused).
  *
- * This used to `getDoc` the thread first, and a read is the one thing that
- * cannot be queued: with no network it rejects with `unavailable` instead of
- * answering "no such document", so the send failed outright and the attendee's
- * text was already gone from the input. Neither write is awaited before the
- * other is dispatched, because a write promise settles only on server
- * acknowledgement and awaiting one on conference wifi meant the next was never
- * even queued.
+ * The batch is queued like any other write when the network is down, and the
+ * message id is minted on the device, so nothing here waits on a read.
  *
- * But the *thread summary must be dispatched first*. The `messages` rule proves
- * membership with `get()` on the parent thread, and `get()` on a document that
- * does not exist returns null — dereferencing `.data.participantIds` on it is a
- * "Null value error", which Firestore reports as `permission-denied`. With the
- * message queued first, every FIRST message to a new contact was rejected: the
- * text bounced back into the composer, while the summary write that followed
- * still created the thread, so the recipient got an inbox row and an unread
- * badge for a message that did not exist. The SDK's mutation queue is FIFO, so
- * dispatching the thread first is enough — it commits before the message is
- * evaluated, without either call being awaited.
+ * The preview is `threadPreview`, cut by code point so it never ends in half
+ * an emoji; the rule accepts any honest prefix.
  */
+/**
+ * My side of a conversation with a sample person (T509), from this phone.
+ * The sample person does not answer.
+ */
+export function useSampleMessages(to: string | undefined) {
+  const { state, uid } = useSampleLocal();
+  return useMemo(
+    () => (to && isFixtureId(to) ? sampleMessageDocs(state, to, uid) : []),
+    [state, to, uid],
+  );
+}
+
+/**
+ * Sends to anyone: a real person through `sendMessage`, a sample person onto
+ * this phone only, never Firestore.
+ */
+export async function sendDirectMessage(
+  from: string,
+  to: string,
+  body: string,
+): Promise<WriteResult & { threadId: string }> {
+  if (!isFixtureId(to)) return sendMessage(from, to, body);
+  const threadId = threadIdFor(from, to);
+  let id: string | null = null;
+  await updateSampleLocal(from, (st) => {
+    const r = addSampleMessage(st, to, body, Date.now());
+    id = r.id;
+    return r.state;
+  });
+  return id
+    ? { ok: true, error: null, threadId }
+    : { ok: false, error: new Error('Message not sent.'), threadId };
+}
+
 export async function sendMessage(
   from: string,
   to: string,
   body: string,
 ): Promise<WriteResult & { threadId: string }> {
-  const db = getDb();
   const threadId = threadIdFor(from, to);
+  // A sample person (T503) is never written to Firestore as a participant.
+  if (isFixtureId(to)) {
+    return { ok: false, error: new Error('Sample people cannot be messaged.'), threadId };
+  }
+  const db = getDb();
   const threadRef = doc(db, COLLECTIONS.threads, threadId);
+  const messageRef = doc(collection(threadRef, SUBCOLLECTIONS.messages));
   const text = body.trim();
 
-  // `setDoc(..., merge)` covers both cases in one write: it creates the thread
-  // on first contact and updates the summary afterwards. The rules allow both,
-  // because `diff()` reports only the fields whose values actually change, and
+  const batch = writeBatch(db);
+  // `set(..., merge)` covers both cases: it creates the thread on first
+  // contact and updates the summary afterwards. The rules allow both, because
+  // `diff()` reports only the fields whose values actually change, and
   // `eventId`/`participantIds` are rewritten identically.
   //
   // `increment` rather than reading the map and writing it back: three messages
   // sent in quick succession all read 0 and all wrote 1, so two of them
   // disappeared from the badge. The nested value keeps the top-level key set to
   // `unread`, which is what the update rule allows.
-  detachWrite(
-    'thread summary',
-    setDoc(
-      threadRef,
-      {
-        eventId: EVENT_ID,
-        participantIds: [from, to].sort(),
-        lastMessage: text.slice(0, 140),
-        lastMessageAt: serverTimestamp(),
-        lastSenderId: from,
-        unread: { [from]: 0, [to]: increment(1) },
-      },
-      { merge: true },
-    ),
+  batch.set(
+    threadRef,
+    {
+      eventId: EVENT_ID,
+      participantIds: [from, to].sort(),
+      lastMessage: threadPreview(text),
+      lastMessageAt: serverTimestamp(),
+      lastSenderId: from,
+      lastMessageId: messageRef.id,
+      unread: { [from]: 0, [to]: increment(1) },
+    },
+    { merge: true },
   );
-
-  const queued = addDoc(collection(threadRef, SUBCOLLECTIONS.messages), {
+  batch.set(messageRef, {
     senderId: from,
     body: text,
     sentAt: serverTimestamp(),
   });
 
+  const queued = batch.commit();
   return { ...(await runWrite('send message', () => queued)), threadId };
 }
 
@@ -190,7 +237,20 @@ export function otherParticipant(thread: Thread, uid: string): string {
   return correspondentIn(thread.participantIds, uid) ?? uid;
 }
 
-export function totalUnread(threads: Thread[] | null, uid: string | undefined): number {
+/**
+ * The badge on Home, Me and the Messages button: unread messages across my
+ * threads, leaving out people I blocked. `blocked` is required so no caller
+ * can forget it: the inbox hides those threads, and a badge counting them
+ * pointed at messages nobody could find (T230).
+ */
+export function totalUnread(
+  threads: Thread[] | null,
+  uid: string | undefined,
+  blocked: ReadonlySet<string>,
+): number {
   if (!threads || !uid) return 0;
-  return threads.reduce((sum, t) => sum + (t.unread?.[uid] ?? 0), 0);
+  return threads.reduce(
+    (sum, t) => (blocked.has(otherParticipant(t, uid)) ? sum : sum + (t.unread?.[uid] ?? 0)),
+    0,
+  );
 }

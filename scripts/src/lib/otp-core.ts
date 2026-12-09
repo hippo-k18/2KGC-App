@@ -1,12 +1,12 @@
 import { randomInt } from 'node:crypto';
 
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
-import type { OtpCodeDoc, RateLimitDoc, RegistrationDoc } from '@kgc/shared';
+import type { OtpCodeDoc, RateLimitDoc } from '@kgc/shared';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 
+import { ensureAppAccount } from './app-sign-in.js';
 import { emailEnabled, sendSignInCode } from './email.js';
-import { registrationId } from './ids.js';
 import { normaliseEmail, otpDocId } from './otp-ids.js';
 import { ipCounterId, tickWindow, toMillis, type WindowCounterDoc } from './rate-limit.js';
 
@@ -56,9 +56,9 @@ import { ipCounterId, tickWindow, toMillis, type WindowCounterDoc } from './rate
  * `lib/auth/otp.ts` already knows.
  */
 
-const CODE_TTL_MINUTES = 10;
+export const CODE_TTL_MINUTES = 10;
 const RATE_LIMIT_WINDOW_MINUTES = 60;
-const RATE_LIMIT_MAX_REQUESTS = 5;
+export const RATE_LIMIT_MAX_REQUESTS = 5;
 
 /**
  * The per-IP limit, which exists because the per-email one is trivially
@@ -76,12 +76,48 @@ const RATE_LIMIT_MAX_REQUESTS = 5;
  * If the venue trips this, raise the cap. Do not remove the limit, and do not
  * lengthen the window.
  */
-const IP_RATE_LIMIT_WINDOW_MINUTES = 15;
-const IP_REQUEST_MAX = 120;
-const IP_VERIFY_MAX = 120;
+export const IP_RATE_LIMIT_WINDOW_MINUTES = 15;
+/**
+ * Code REQUESTS per IP per 15 minutes: 10 by default since T478, down from
+ * 600 (T459). Each request is an email, and one IP sending 600 used up the
+ * 100-a-day Resend plan in two seconds, which also stops ticket receipts.
+ * Sign in with Google is now the first way in, so the code is the fallback and
+ * the venue-wifi argument for 600 is weaker. If a room behind one IP does trip
+ * it, raise `SIGN_IN_CODE_IP_MAX` on the server; do not remove the limit.
+ * Verifying (below) keeps 600: it sends nothing.
+ */
+export const IP_REQUEST_MAX = 10;
+export function ipRequestMax(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.SIGN_IN_CODE_IP_MAX);
+  return Number.isInteger(n) && n > 0 ? n : IP_REQUEST_MAX;
+}
+
+/**
+ * Sign-in code EMAILS per day across everybody, 40 by default (T478). The
+ * Resend plan sends 100 a day and ticket confirmations share it; this leaves
+ * 60 for receipts whatever happens to the code endpoint. Only this function
+ * counts against it, so a receipt is never refused by it. When it is reached a
+ * request gets the same "too many" answer as any other limit, which says
+ * nothing about the address. Raise `SIGN_IN_CODE_DAILY_MAX` with the plan.
+ */
+export const SIGN_IN_CODE_DAILY_MAX = 40;
+export function signInCodeDailyMax(env: NodeJS.ProcessEnv = process.env): number {
+  const n = Number(env.SIGN_IN_CODE_DAILY_MAX);
+  return Number.isInteger(n) && n > 0 ? n : SIGN_IN_CODE_DAILY_MAX;
+}
+/** The one document counting every code email, in `rateLimits`. */
+export const GLOBAL_CODE_COUNTER_ID = 'global_signInCodeEmails';
+/** Raised with the request cap: every sign-in in the room is also a verify. */
+export const IP_VERIFY_MAX = 600;
+
+/**
+ * Codes per address per day, on top of the five an hour (T263 P2, T264). Five
+ * an hour with five tries each is 600 guesses a day, about a 20% chance a year
+ * of guessing a code that can delete somebody's account. Fifteen a day is 75.
+ */
+const DAILY_MAX_REQUESTS = 15;
 
 const MAX_ATTEMPTS = 5;
-const ALT_EMAIL_QUERY_LIMIT = 5;
 
 export const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 export const CODE_SHAPE = /^\d{6}$/;
@@ -104,8 +140,7 @@ export type VerifyOutcome =
         | 'no-code'
         | 'expired'
         | 'exhausted'
-        | 'resource-exhausted'
-        | 'no-registration';
+        | 'resource-exhausted';
     };
 
 /**
@@ -164,17 +199,24 @@ export async function requestSignInCode(
   const code = generateCode();
 
   let limited = false;
+  let globalCapHit = false;
 
   await db.runTransaction(async (tx) => {
+    limited = false;
+    globalCapHit = false;
+    const globalRef = db.collection(COLLECTIONS.rateLimits).doc(GLOBAL_CODE_COUNTER_ID);
     const rateLimitRef = db.collection(COLLECTIONS.rateLimits).doc(id);
     const ipRef = ip
       ? db.collection(COLLECTIONS.rateLimits).doc(ipCounterId('requestOtp', ip))
       : undefined;
+    const dayRef = db.collection(COLLECTIONS.rateLimits).doc(`day_${id}`);
 
     // Every read first, then every write — Firestore rejects a transaction
     // that reads after it has queued a write.
     const rateSnap = await tx.get(rateLimitRef);
     const ipSnap = ipRef ? await tx.get(ipRef) : undefined;
+    const daySnap = await tx.get(dayRef);
+    const globalSnap = await tx.get(globalRef);
 
     const rateData = rateSnap.data() as RateLimitDoc | undefined;
     const windowMs = RATE_LIMIT_WINDOW_MINUTES * 60_000;
@@ -186,13 +228,26 @@ export async function requestSignInCode(
       return;
     }
 
+    const nextDay = tickWindow(
+      daySnap.data() as WindowCounterDoc | undefined,
+      'requestOtp-day',
+      now,
+      24 * 60 * 60_000,
+      DAILY_MAX_REQUESTS,
+    );
+    if (!nextDay) {
+      limited = true;
+      return;
+    }
+
+    let nextIpWindow: ReturnType<typeof tickWindow> = null;
     if (ipRef) {
-      const nextIpWindow = tickWindow(
+      nextIpWindow = tickWindow(
         ipSnap!.data() as WindowCounterDoc | undefined,
         'requestOtp-ip',
         now,
         IP_RATE_LIMIT_WINDOW_MINUTES * 60_000,
-        IP_REQUEST_MAX,
+        ipRequestMax(),
       );
       if (!nextIpWindow) {
         // Same reason tag as the per-email cap. A caller learns "too many",
@@ -201,8 +256,26 @@ export async function requestSignInCode(
         limited = true;
         return;
       }
-      tx.set(ipRef, nextIpWindow);
     }
+
+    // Last, so a request refused above does not use up the day's emails. No
+    // write is queued before this point: returning from a transaction commits
+    // whatever was queued.
+    const nextGlobal = tickWindow(
+      globalSnap.data() as WindowCounterDoc | undefined,
+      'requestOtp-global',
+      now,
+      24 * 60 * 60_000,
+      signInCodeDailyMax(),
+    );
+    if (!nextGlobal) {
+      limited = true;
+      globalCapHit = true;
+      return;
+    }
+    if (ipRef && nextIpWindow) tx.set(ipRef, nextIpWindow);
+    tx.set(globalRef, nextGlobal);
+    tx.set(dayRef, nextDay);
 
     /*
      * No `satisfies RateLimitDoc` / `satisfies OtpCodeDoc` on these two, and
@@ -230,6 +303,13 @@ export async function requestSignInCode(
     });
   });
 
+  if (globalCapHit) {
+    // Loud: every code request is being refused until the window rolls over.
+    console.error(
+      `[requestSignInCode] daily cap of ${signInCodeDailyMax()} sign-in code emails reached; ` +
+        'refusing code requests until the window resets. Ticket emails are not affected.',
+    );
+  }
   if (limited) return { ok: false, reason: 'resource-exhausted' };
 
   // Loud, because this is the one skip in the project that breaks a flow rather
@@ -253,27 +333,6 @@ export async function requestSignInCode(
   return { ok: true };
 }
 
-async function findActiveRegistration(
-  db: Firestore,
-  email: string,
-): Promise<RegistrationDoc | undefined> {
-  const primary = await db.collection(COLLECTIONS.registrations).doc(registrationId(email)).get();
-  if (primary.exists) {
-    const data = primary.data() as RegistrationDoc;
-    if (data.status === 'active') return data;
-  }
-
-  const altSnap = await db
-    .collection(COLLECTIONS.registrations)
-    .where('altEmails', 'array-contains', email)
-    .limit(ALT_EMAIL_QUERY_LIMIT)
-    .get();
-  const active = altSnap.docs.find((d) => {
-    const data = d.data() as RegistrationDoc;
-    return data.status === 'active' && data.eventId === EVENT_ID;
-  });
-  return active?.data() as RegistrationDoc | undefined;
-}
 
 /**
  * One fixed-window counter keyed on the caller's IP, consumed before anything
@@ -304,44 +363,25 @@ async function ipLimitExceeded(db: Firestore, ip: string): Promise<boolean> {
 
 type CodeOutcome = 'ok' | 'no-code' | 'expired' | 'exhausted' | 'wrong-code';
 
+export type ConsumeOutcome =
+  | { ok: true; email: string }
+  | { ok: false; reason: 'invalid-argument' | 'resource-exhausted' | Exclude<CodeOutcome, 'ok'> };
+
 /**
- * Redeem a code and mint a custom token.
+ * Check a code and use it up, and nothing else: no account, no claim, no token.
  *
- * BRUTE-FORCE PROTECTION: up to `MAX_ATTEMPTS` (5) wrong guesses are tolerated
- * — `otpCodes/{id}.attempts` increments on each — and the call *after* the
- * fifth, whatever code it submits, finds `attempts` already at the cap and
- * invalidates the document rather than checking it: a code cannot be redeemed
- * by guessing right on attempt six just because six is when the cap check runs.
- * That is a separate question from expiry — attempts exhausted kills the code
- * with eight minutes still on its TTL.
- *
- * The transaction can only READ its own failure. Firestore discards every
- * queued write the moment a transaction callback throws, so a wrong-code
- * attempt cannot both increment `attempts` and signal the error by throwing in
- * the same attempt. It returns an outcome tag instead, and the caller maps it
- * once the mutation has committed.
- *
- * ROLES: a successful redemption checks `registrations` for an active ticket
- * (primary email or `altEmails`) and refuses outright if there is none — this
- * is the only gate between "correct code" and "attendee of a ticketed
- * conference", now that `requestSignInCode` deliberately never looks. Claims
- * are minted ONLY when the Auth account is created, always as
- * `{ registered: true, roles: ['attendee'], eventId }`. A *returning* account's
- * claims are left alone as long as `registered` is already set: `roles` may by
- * then include `organizer`/`speaker`, granted by hand via `npm run claims`, and
- * re-deriving `['attendee']` on every sign-in would silently erase that grant.
- * The one exception is an account missing `registered` entirely — only possible
- * if a prior verify created the user but crashed before its own
- * `setCustomUserClaims` — which is repaired using whatever `roles` it already
- * has, never reset to attendee-only.
+ * `verifySignInCode` is this plus signing in. Deleting an account from the
+ * website (`/account/delete`) needs only the first half, the proof that the
+ * person holds the inbox; running the second half there would create the very
+ * account it is about to delete. Same limits, same single use, so a code that
+ * signs you in and a code that deletes you are equally hard to guess.
  */
-export async function verifySignInCode(
+export async function consumeSignInCode(
   db: Firestore,
-  auth: Auth,
   rawEmail: string,
   rawCode: string,
   ip: string | undefined,
-): Promise<VerifyOutcome> {
+): Promise<ConsumeOutcome> {
   const email = normaliseEmail(rawEmail);
   const code = String(rawCode ?? '');
   if (!EMAIL_SHAPE.test(email) || !CODE_SHAPE.test(code)) {
@@ -378,91 +418,45 @@ export async function verifySignInCode(
     return 'ok';
   });
 
-  if (outcome !== 'ok') return { ok: false, reason: outcome };
+  return outcome === 'ok' ? { ok: true, email } : { ok: false, reason: outcome };
+}
 
-  const registration = await findActiveRegistration(db, email);
-  if (!registration) return { ok: false, reason: 'no-registration' };
+/**
+ * Redeem a code and mint a custom token.
+ *
+ * BRUTE-FORCE PROTECTION: up to `MAX_ATTEMPTS` (5) wrong guesses are tolerated
+ * — `otpCodes/{id}.attempts` increments on each — and the call *after* the
+ * fifth, whatever code it submits, finds `attempts` already at the cap and
+ * invalidates the document rather than checking it: a code cannot be redeemed
+ * by guessing right on attempt six just because six is when the cap check runs.
+ * That is a separate question from expiry — attempts exhausted kills the code
+ * with eight minutes still on its TTL.
+ *
+ * The transaction can only READ its own failure. Firestore discards every
+ * queued write the moment a transaction callback throws, so a wrong-code
+ * attempt cannot both increment `attempts` and signal the error by throwing in
+ * the same attempt. It returns an outcome tag instead, and the caller maps it
+ * once the mutation has committed.
+ *
+ * ACCOUNTS (T477, owner 2026-12-01): a correct code signs anybody in, ticket
+ * or not, into the one account for that address. The lookup, the claims and
+ * the profile are `ensureAppAccount` in `app-sign-in.ts`, shared with Sign in
+ * with Google. Claims are stamped only when `registered` is missing, and keep
+ * any roles already granted by hand (`npm run claims`).
+ */
+export async function verifySignInCode(
+  db: Firestore,
+  auth: Auth,
+  rawEmail: string,
+  rawCode: string,
+  ip: string | undefined,
+): Promise<VerifyOutcome> {
+  const consumed = await consumeSignInCode(db, rawEmail, rawCode, ip);
+  if (!consumed.ok) return { ok: false, reason: consumed.reason };
 
-  const existing = await auth.getUserByEmail(email).catch((err: { code?: string }) => {
-    if (err.code === 'auth/user-not-found') return undefined;
-    throw err;
-  });
-
-  let uid: string;
-  if (existing) {
-    uid = existing.uid;
-    if (!existing.customClaims?.registered) {
-      await auth.setCustomUserClaims(uid, {
-        registered: true,
-        roles: existing.customClaims?.roles ?? ['attendee'],
-        eventId: EVENT_ID,
-      });
-    }
-  } else {
-    const created = await auth.createUser({ email, emailVerified: true });
-    uid = created.uid;
-    await auth.setCustomUserClaims(uid, {
-      registered: true,
-      roles: ['attendee'],
-      eventId: EVENT_ID,
-    });
-
-    /**
-     * The profile, created here and nowhere else on this path.
-     *
-     * Two things depend on it. AGENTS.md records that **nothing creates
-     * `users/{uid}`** — a real attendee signing in has no profile document, so
-     * their name and privacy switches fall back to defaults; this closes that
-     * gap for every account the code flow mints. And `mustSetPassword` is what
-     * tells `/change-password` that there is no existing password to
-     * reauthenticate against, because an account created from an email code has
-     * an address and no credential.
-     *
-     * `merge: true` rather than a bare `set`: an account can be *created* here
-     * while a profile already exists, if a purchase wrote one before the
-     * attendee ever signed in. Overwriting it would discard their name.
-     *
-     * ⚠️ A plain `Date`, not `FieldValue.serverTimestamp()`. AGENTS.md gotcha 8:
-     * three copies of `firebase-admin` exist in this repo, sentinels are class
-     * instances validated with `instanceof`, and one constructed inside
-     * `@kgc/scripts` and handed to a store created in `apps/web` fails the
-     * entire write. This module runs under both.
-     */
-    await db
-      .collection(COLLECTIONS.users)
-      .doc(uid)
-      .set(
-        {
-          eventId: EVENT_ID,
-          email,
-          name: registration.name ?? email,
-          interests: [],
-          // `onboarded: false` so the app can still ask for a name and a photo.
-          // The registration carries a name, which is enough to render a row —
-          // it is not enough to call the profile finished.
-          onboarded: false,
-          /**
-           * ⚠️ Opt-**out** of the directory, deliberately, even though it makes
-           * a new attendee invisible under People until they choose otherwise.
-           *
-           * The alternative — defaulting to visible — publishes somebody's name
-           * and company to every other delegate as a side effect of signing in,
-           * which is not a thing they agreed to at a checkout. The seed sets
-           * this per-attendee because it is inventing consent for fixtures; a
-           * real account has nobody to invent it on behalf of.
-           */
-          visibleInDirectory: false,
-          messagingEnabled: true,
-          notificationPrefs: { announcements: true, messages: true, sessionReminders: true },
-          roles: ['attendee'],
-          mustChangePassword: true,
-          mustSetPassword: true,
-          createdAt: new Date(),
-          updatedAt: new Date(),
-        },
-        { merge: true },
-      );
-  }
-
+  // Since T477 a correct code is enough: every app account is the same,
+  // ticket or not. `ensureAppAccount` holds the lookup, the claims and the
+  // profile, shared with Sign in with Google.
+  const { uid } = await ensureAppAccount(db, auth, { email: consumed.email, method: 'code' });
   return { ok: true, token: await auth.createCustomToken(uid) };
 }

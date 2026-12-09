@@ -1,22 +1,17 @@
 import { useState } from 'react';
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  TextInput,
-  View,
-} from 'react-native';
+import { KeyboardAvoidingView, Platform, TextInput, View } from 'react-native';
 import { Redirect } from 'expo-router';
 import { EmailAuthProvider, reauthenticateWithCredential, updatePassword } from 'firebase/auth';
 import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 
 import { COLLECTIONS } from '@kgc/shared';
+import { Button } from '@/components/button';
 import { Screen } from '@/components/screen';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { useAuth } from '@/lib/auth/auth-provider';
+import { logout, useAuth } from '@/lib/auth/auth-provider';
+import { passwordSetFlags } from '@/lib/auth/password-flags';
 import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 
 /**
@@ -77,7 +72,11 @@ export default function ChangePasswordScreen() {
   // Reachable by deep link after the flag is already down. Nothing to do here
   // then, and a form offering to change a password nobody asked about is worse
   // than a redirect.
-  if (profile && profile.mustChangePassword !== true) return <Redirect href="/home" />;
+  //
+  // That redirect lives in the root navigator now, with the other direction,
+  // and acts only on the server-confirmed flag (`lib/auth/password-gate.ts`).
+  // Doing it here too, on the cached profile, is what let a refused write
+  // bounce the two screens off each other (T480 rounds 2 and 3).
 
   /**
    * Firebase's own floor, stated here rather than imported from the web app.
@@ -116,7 +115,7 @@ export default function ChangePasswordScreen() {
     const auth = getFirebaseAuth();
     const me = auth.currentUser;
     if (!me || !me.email) {
-      setError('You are signed out. Sign in again and the app will ask once more.');
+      setError('You are signed out. Sign in again.');
       return;
     }
 
@@ -136,8 +135,7 @@ export default function ChangePasswordScreen() {
           // whose remedy is a field this screen is not showing.
           setBusy(false);
           setError(
-            'This sign-in has expired. Sign in again with a new code, and the app ' +
-              'will ask for your password once more.',
+            'This sign-in has expired. Sign in again with a new code.',
           );
           return;
         }
@@ -149,33 +147,25 @@ export default function ChangePasswordScreen() {
 
       // Only now, and deliberately after the line above. See the header.
       try {
-        await updateDoc(doc(getDb(), COLLECTIONS.users, me.uid), {
-          mustChangePassword: false,
-          // Cleared together with the flag above — the account now has a
-          // password, so a later prompt would be the "replace" case, not this
-          // one. Leaving it set would show the wrong form next time.
-          mustSetPassword: false,
-          updatedAt: serverTimestamp(),
-        });
+        // Only the flag the rules let a client lower; see `passwordSetFlags`.
+        await updateDoc(doc(getDb(), COLLECTIONS.users, me.uid), passwordSetFlags(serverTimestamp()));
       } catch {
         setBusy(false);
         setError(
-          'Your password was changed. The app could not record that, so it may ask ' +
-            'you once more next time it opens.',
+          'Password changed. The app may ask for it again next time.',
         );
         return;
       }
 
-      // No explicit navigation. The flag is live through `useDocument`, so
-      // clearing it re-renders the navigator and the app moves on by itself —
-      // one source of truth for "is this done", rather than a redirect here
-      // that could disagree with the gate.
+      // Nothing to navigate: the server has accepted the flag, its confirming
+      // snapshot reaches the root navigator, and the gate sends the attendee
+      // to Home. One decision-maker, so nothing here can disagree with it.
     } catch (err) {
       const code = (err as { code?: string }).code;
       setBusy(false);
       setError(
         code === 'auth/wrong-password' || code === 'auth/invalid-credential'
-          ? 'That current password is not right. It is the one from your ticket email.'
+          ? 'Wrong temporary password. It is in your ticket email.'
           : code === 'auth/weak-password'
             ? `Pick something longer: at least ${MIN_LENGTH} characters.`
             : code === 'auth/too-many-requests'
@@ -187,10 +177,13 @@ export default function ChangePasswordScreen() {
 
   const field = {
     backgroundColor: colors.surface,
-    borderRadius: Radius.md,
+    borderWidth: HAIRLINE,
+    borderColor: colors.border,
+    borderRadius: Radius.button,
     paddingHorizontal: 14,
-    height: 46,
-    fontSize: 17,
+    paddingVertical: 12,
+    minHeight: 48,
+    fontSize: 16,
     color: colors.text,
   };
 
@@ -199,12 +192,14 @@ export default function ChangePasswordScreen() {
       style={{ flex: 1 }}
       behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <Screen grouped contentStyle={{ flexGrow: 1, justifyContent: 'center', gap: Spacing.lg }}>
-        <View style={{ gap: 6 }}>
-          <Text variant="title3">Choose your password</Text>
-          <Text variant="subhead" tone="secondary">
+        <View style={{ gap: 8, paddingHorizontal: 4 }}>
+          <Text variant="title" accessibilityRole="header">
+            Choose your password
+          </Text>
+          <Text variant="callout" tone="secondary">
             {settingFirst
-              ? 'Your account is confirmed. Pick a password so you can sign in without a code next time.'
-              : 'The six digits in your ticket email are temporary. Pick your own password before you go any further.'}
+              ? 'Set a password to sign in without a code.'
+              : 'Replace the temporary password from your ticket email.'}
           </Text>
         </View>
 
@@ -216,39 +211,52 @@ export default function ChangePasswordScreen() {
           */}
           {settingFirst ? null : (
             <TextInput
+              key="password-current"
               value={current}
               onChangeText={setCurrent}
               style={field}
               placeholder="Temporary password (6 digits)"
               placeholderTextColor={colors.textTertiary}
               secureTextEntry
+              keyboardType="default"
               autoCapitalize="none"
+              autoCorrect={false}
               autoComplete="current-password"
+              textContentType="password"
+              importantForAutofill="yes"
               accessibilityLabel="Temporary password from your ticket email"
             />
           )}
           <TextInput
+            key="password-next"
             value={next}
             onChangeText={setNext}
             style={field}
             placeholder="New password"
             placeholderTextColor={colors.textTertiary}
             secureTextEntry
+            keyboardType="default"
             autoCapitalize="none"
+            autoCorrect={false}
             autoComplete="new-password"
             textContentType="newPassword"
+            importantForAutofill="yes"
             accessibilityLabel="New password"
           />
           <TextInput
+            key="password-confirm"
             value={confirm}
             onChangeText={setConfirm}
             style={field}
             placeholder="New password again"
             placeholderTextColor={colors.textTertiary}
             secureTextEntry
+            keyboardType="default"
             autoCapitalize="none"
+            autoCorrect={false}
             autoComplete="new-password"
             textContentType="newPassword"
+            importantForAutofill="yes"
             accessibilityLabel="Repeat the new password"
             onSubmitEditing={submit}
             returnKeyType="go"
@@ -261,7 +269,7 @@ export default function ChangePasswordScreen() {
         */}
         {tooShort ? (
           <Text variant="subhead" tone="secondary" accessibilityLiveRegion="polite">
-            At least {MIN_LENGTH} characters — that is Firebase&rsquo;s minimum, not ours.
+            At least {MIN_LENGTH} characters.
           </Text>
         ) : unchanged ? (
           <Text variant="subhead" tone="secondary" accessibilityLiveRegion="polite">
@@ -269,7 +277,7 @@ export default function ChangePasswordScreen() {
           </Text>
         ) : mismatch ? (
           <Text variant="subhead" tone="secondary" accessibilityLiveRegion="polite">
-            The two new passwords do not match.
+            Passwords do not match.
           </Text>
         ) : null}
 
@@ -279,27 +287,21 @@ export default function ChangePasswordScreen() {
           </Text>
         ) : null}
 
-        <Pressable
+        <Button
+          label="Save my new password"
           onPress={submit}
           disabled={!canSubmit}
-          accessibilityRole="button"
-          accessibilityLabel="Save my new password"
-          style={({ pressed }) => ({
-            backgroundColor: colors.accent,
-            opacity: !canSubmit ? 0.5 : pressed ? 0.85 : 1,
-            borderRadius: Radius.md,
-            alignItems: 'center',
-            height: 50,
-            justifyContent: 'center',
-          })}>
-          {busy ? (
-            <ActivityIndicator color={colors.onAccent} />
-          ) : (
-            <Text variant="heading" tone="onAccent">
-              Save my new password
-            </Text>
-          )}
-        </Pressable>
+          busy={busy}
+        />
+        {/* The way off this screen for somebody who is on the wrong account
+            or wants to stop here (T480 round 4). It has no back button. */}
+        <Button
+          variant="text"
+          label="Sign out"
+          disabled={busy}
+          onPress={() => void logout()}
+          style={{ alignSelf: 'center' }}
+        />
       </Screen>
     </KeyboardAvoidingView>
   );

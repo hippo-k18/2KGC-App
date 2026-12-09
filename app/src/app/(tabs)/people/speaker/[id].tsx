@@ -5,6 +5,7 @@ import { doc } from 'firebase/firestore';
 import { COLLECTIONS, type SpeakerDoc, type WithId } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
+import { SocialLinks, socialLinksToShow } from '@/components/social-links';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { PushedHeader } from '@/components/pushed-header';
@@ -12,14 +13,15 @@ import { Screen } from '@/components/screen';
 import { SessionCard } from '@/components/session-card';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Radius, Spacing } from '@/constants/theme';
 import { useDocument } from '@/lib/data/use-document';
 import { useSessions } from '@/lib/data/sessions';
+import { fixtureSpeaker } from '@/lib/data/directory';
 import { getDb } from '@/lib/firebase/client';
 
 type Entry = WithId<SpeakerDoc>;
 
-const AVATAR = 88;
+const AVATAR = 96;
 
 /**
  * A speaker's card, and the sessions they are on.
@@ -40,16 +42,17 @@ export default function SpeakerScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
 
-  const {
-    data: speaker,
-    status,
-    error,
-    retry,
-  } = useDocument<Entry>(
-    () => (id ? doc(getDb(), COLLECTIONS.speakers, id) : null),
+  // A sample speaker comes from the bundle and never touches Firestore.
+  const sample = fixtureSpeaker(id);
+  const read = useDocument<Entry>(
+    () => (id && !sample ? doc(getDb(), COLLECTIONS.speakers, id) : null),
     [id],
     (docId, d) => ({ id: docId, ...d }) as Entry,
   );
+  const speaker = sample ?? read.data;
+  const status = sample ? 'ready' : read.status;
+  const error = sample ? null : read.error;
+  const retry = read.retry;
 
   // The whole agenda is already loaded and cached for the Agenda tab, so
   // filtering it here costs nothing. Reading `sessionIds` one document at a time
@@ -93,7 +96,7 @@ export default function SpeakerScreen() {
         <Screen grouped>
           <SkeletonScreen
             label="this speaker"
-            slowNotice="Still loading. The app cannot reach the server.">
+            slowNotice="Still loading. Check your connection.">
             <View style={{ alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.sm }}>
               <SkeletonBlock width={AVATAR} height={AVATAR} radius={Radius.pill} />
               <SkeletonBlock width="45%" height={22} />
@@ -109,36 +112,51 @@ export default function SpeakerScreen() {
   return (
     <>
       {header}
-      <Screen grouped>
-        <View style={{ alignItems: 'center', gap: Spacing.sm, paddingTop: Spacing.sm }}>
-          <Avatar name={speaker.name} photoURL={speaker.photoURL} size={AVATAR} />
-          <Text variant="title3">{speaker.name}</Text>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ alignItems: 'center', gap: 6, paddingHorizontal: 24, paddingTop: 8 }}>
+          <View style={{ marginBottom: 8 }}>
+            <Avatar name={speaker.name} photoURL={speaker.photoURL} size={AVATAR} seed={speaker.id} company={speaker.company} />
+          </View>
+          <Text variant="title" accessibilityRole="header" style={{ textAlign: 'center' }}>
+            {speaker.name}
+          </Text>
           {speaker.title || speaker.company ? (
-            <Text tone="secondary" style={{ textAlign: 'center' }}>
-              {[speaker.title, speaker.company].filter(Boolean).join(' · ')}
+            <Text variant="callout" tone="secondary" style={{ textAlign: 'center' }}>
+              {[speaker.title, speaker.company].filter(Boolean).join(', ')}
             </Text>
+          ) : null}
+          {socialLinksToShow(speaker.social?.linkedin, speaker.social?.x).length ? (
+            <View style={{ paddingTop: 10 }}>
+              <SocialLinks linkedin={speaker.social?.linkedin} x={speaker.social?.x} name={speaker.name} />
+            </View>
           ) : null}
         </View>
 
         {speaker.bio ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              ABOUT
+          <View style={{ gap: 8, paddingHorizontal: Layout.titleGutter, paddingTop: 24 }}>
+            <Text variant="title3" accessibilityRole="header">
+              About
             </Text>
-            <Text>{speaker.bio}</Text>
+            <Text variant="paragraph" tone="body">
+              {speaker.bio}
+            </Text>
           </View>
         ) : null}
 
         {mine.length > 0 ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="label" tone="secondary">
-              {mine.length === 1 ? 'SESSION' : `SESSIONS (${mine.length})`}
+          <View>
+            <Text
+              variant="title3"
+              accessibilityRole="header"
+              style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 24, paddingBottom: 8 }}>
+              {mine.length === 1 ? 'Session' : 'Sessions'}
             </Text>
-            <View>
+            <View style={{ paddingHorizontal: Layout.cardGutter }}>
               {mine.map((s, i) => (
                 <SessionCard
                   key={s.id}
                   session={s}
+                  showDay
                   first={i === 0}
                   last={i === mine.length - 1}
                   onPress={() => router.push({ pathname: '/agenda/[id]', params: { id: s.id } })}

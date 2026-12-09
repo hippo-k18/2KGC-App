@@ -83,6 +83,6 @@ export function useMyGatherings() {
 
 /** Where and when, as one line. Empty when the organizer set neither. */
 export function placementWhen(p: GatheringPlacement): string {
-  const time = [p.startsAtLocal, p.endsAtLocal].filter(Boolean).join('–');
+  const time = [p.startsAtLocal, p.endsAtLocal].filter(Boolean).join(' to ');
   return [p.day, time, p.roomName].filter(Boolean).join(' · ');
 }

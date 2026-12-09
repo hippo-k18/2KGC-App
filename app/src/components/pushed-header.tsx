@@ -1,5 +1,4 @@
-import { HeaderBackContext } from '@react-navigation/elements';
-import { useNavigationState } from '@react-navigation/native';
+import { HeaderBackContext, useNavigationState } from 'expo-router/react-navigation';
 import { Link, Stack, router, type Href } from 'expo-router';
 import { useContext, type ReactNode } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
@@ -7,22 +6,19 @@ import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HIT_TARGET, Spacing } from '@/constants/theme';
+import { useTheme } from '@/hooks/use-theme';
 
 /**
- * Height of the bar `NativeTabs` pins to the top of the window on web.
+ * Top inset the web tab bar needs from every header. It is zero.
  *
- * `NativeTabs` renders a real bottom tab bar on iOS and Android. On web it
- * renders a Radix tab list with `position: fixed; top: 24px; height: 40px;
- * z-index: 10` — a pill floating over the top of the *whole viewport*, above
- * every screen in the app. Nothing measures it, so this is a constant; on
- * device the value is unused.
- *
- * `WhovaHeader` and `ScreenHeader` already paid this inset, which is why the
- * five tab roots looked right. Nothing paid it for the React Navigation header
- * that the pushed screens turn on, so their whole header — chevron included —
- * was drawn underneath the pill, where clicks land on the tab bar instead.
+ * expo-router's web stylesheet floats the tab list as a pill over the top of
+ * the viewport, and this used to be the 68px every header paid to stay clear
+ * of it. `(tabs)/_layout.tsx` now moves the bar to the bottom of the window and
+ * reserves its space there, so paying it at the top as well left an empty band
+ * above every title. The constant stays so the headers keep one place to look
+ * if the bar ever moves again.
  */
-export const WEB_TAB_BAR = 68;
+export const WEB_TAB_BAR = 0;
 
 /**
  * Top inset for a native-stack header, on web only.
@@ -43,7 +39,7 @@ export const HEADER_WEB_INSET: { headerStatusBarHeight?: number } =
  * Stack `screenOptions` for a navigator whose pushed screens show a header.
  *
  * Every nested stack in the app hides the header by default — the tab roots
- * draw their own `WhovaHeader` — and each pushed screen turns it back on with
+ * draw their own `TabHeader`, and each pushed screen turns it back on with
  * `PushedHeader`. The web inset lives here rather than only in `PushedHeader`
  * so that a screen which sets `headerShown` some other way still gets it.
  */
@@ -79,6 +75,8 @@ interface PushedHeaderProps {
   popsToBackTitle?: boolean;
   /** Trailing action, drawn in the header's right slot. */
   headerRight?: () => ReactNode;
+  /** A custom title view: a thread's avatar and name. Otherwise the bar has no title. */
+  headerTitle?: () => ReactNode;
 }
 
 /**
@@ -109,8 +107,9 @@ interface PushedHeaderProps {
  *
  * On iOS and Android the platform's own back button is left in place whenever
  * there is something to pop, so the native chrome and the swipe-back gesture
- * are untouched. The button below is used on web always, and on device only for
- * the deep-link case where the platform would otherwise draw nothing.
+ * are untouched. The button below is used on web always, and on device when
+ * this stack has nothing below the screen: a deep link, or the first screen of
+ * a nested stack, where the platform would otherwise draw nothing.
  */
 export function PushedHeader({
   title = '',
@@ -118,10 +117,12 @@ export function PushedHeader({
   backHref,
   popsToBackTitle = false,
   headerRight,
+  headerTitle,
 }: PushedHeaderProps) {
   // The same two conditions React Navigation uses to decide whether to draw a
   // back button at all (`NativeStackView`, `headerBack`): something below us in
   // this stack, or a back target handed down by the stack above.
+  const colors = useTheme();
   const stackIndex = useNavigationState((state) => state.index);
   const parentBack = useContext(HeaderBackContext);
   const canPopHere = stackIndex > 0;
@@ -132,10 +133,22 @@ export function PushedHeader({
       options={{
         headerShown: true,
         title,
+        // The redesign's pushed bar: back chevron and the previous screen's
+        // name in the accent, actions on the right, no title. The content's
+        // own title carries the screen name, and VoiceOver still reads
+        // `title` as the screen's name.
+        headerTitle: headerTitle ?? '',
+        headerStyle: { backgroundColor: colors.background },
+        headerShadowVisible: false,
+        headerTintColor: colors.tint,
         headerBackTitle: backTitle,
         ...HEADER_WEB_INSET,
         headerLeft:
-          Platform.OS === 'web' || !canPop
+          // On device the native button is used only when this stack itself
+          // has something to pop. The first screen of a nested stack (the
+          // Messages inbox) relied on the parent's back target, and iOS 26
+          // draws nothing for it, so the inbox had no way back (T464).
+          Platform.OS === 'web' || !canPopHere
             ? ({ tintColor }) => (
                 <BackButton
                   // Popping the *parent* stack lands somewhere this screen
@@ -145,7 +158,9 @@ export function PushedHeader({
                   label={canPopHere || !canPop || popsToBackTitle ? backTitle : 'Back'}
                   href={backHref}
                   pop={canPop}
-                  tintColor={tintColor}
+                  // expo-router 57 types this as a ColorValue; ours are
+                  // always plain strings, and `Icon` only takes one.
+                  tintColor={typeof tintColor === 'string' ? tintColor : colors.tint}
                 />
               )
             : undefined,
@@ -211,10 +226,18 @@ function BackButton({
         style={styles.backButton}>
         {({ pressed }) => (
           <View style={[styles.backButtonRow, { opacity: pressed ? 0.4 : 1 }]}>
-            <Icon name="chevron.left" size={22} color={tintColor} />
-            <Text variant="body" style={tintColor ? { color: tintColor } : undefined}>
-              {label}
-            </Text>
+            {/* Android's own back is a bare arrow, so this matches the native
+                button on every other Android screen; the label is spoken. */}
+            {Platform.OS === 'android' ? (
+              <Icon name="arrow.left" size={24} color={tintColor} />
+            ) : (
+              <>
+                <Icon name="chevron.left" size={22} color={tintColor} />
+                <Text variant="body" style={tintColor ? { color: tintColor } : undefined}>
+                  {label}
+                </Text>
+              </>
+            )}
           </View>
         )}
       </Pressable>

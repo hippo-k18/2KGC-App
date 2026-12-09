@@ -8,12 +8,16 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+
+import { signOutEverywhere } from '@/lib/conference/my-profile';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
 
 import { COLLECTIONS, EVENT_ID, type UserDoc, type WithId } from '@kgc/shared';
 
 import { useDocument } from '@/lib/data/use-document';
+import { RegistrationPointer } from '@/lib/data/registration-pointer';
+import { confirmedMustChange } from '@/lib/auth/password-gate';
 import { runWrite } from '@/lib/data/write';
 import { getDb, getFirebaseAuth, isFirebaseConfigured } from '@/lib/firebase/client';
 
@@ -36,6 +40,18 @@ interface AuthState {
   profileError: Error | null;
   /** Refreshes the ID token and re-reads the profile. */
   retryProfile: () => void;
+  /**
+   * The shared demo login (`demo` claim). The rules refuse every write it could
+   * make that another person would see, so screens say so up front instead of
+   * failing on send.
+   */
+  isDemo: boolean;
+  /**
+   * `mustChangePassword` as the server last confirmed it, never the
+   * optimistic local copy (`lib/auth/password-gate.ts`). The password gate
+   * reads this and nothing else.
+   */
+  mustChangePassword: boolean | undefined;
   /** True until the first auth state resolves. Render nothing auth-dependent. */
   loading: boolean;
   /**
@@ -51,6 +67,8 @@ const AuthContext = createContext<AuthState>({
   profile: null,
   profileError: null,
   retryProfile: () => {},
+  isDemo: false,
+  mustChangePassword: undefined,
   loading: true,
   configured: false,
 });
@@ -71,6 +89,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const uid = auth.user?.uid;
 
+  // Claims live on the ID token, not the user object.
+  const [isDemo, setIsDemo] = useState(false);
+  useEffect(() => {
+    const user = auth.user;
+    if (!user) {
+      setIsDemo(false);
+      return;
+    }
+    let live = true;
+    user
+      .getIdTokenResult()
+      .then((token) => {
+        if (live) setIsDemo(token.claims.demo === true);
+      })
+      .catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [auth.user]);
+
   // Live profile, so organizer edits and other devices show up immediately.
   // `useDocument` rather than a bare `onSnapshot` for its error callback: the
   // credential dies the instant sign-out is tapped, but this effect's cleanup
@@ -78,6 +116,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // observer unmounts the entire app.
   const {
     data: profile,
+    pending: profilePending,
     loading: profileLoading,
     error: profileError,
     retry: retryProfile,
@@ -85,7 +124,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => (uid ? doc(getDb(), COLLECTIONS.users, uid) : null),
     [uid],
     (id, d) => ({ id, ...d }) as WithId<UserDoc>,
+    // So the snapshot that confirms a write arrives even when the data does
+    // not change; the password gate waits for exactly that.
+    { includeMetadataChanges: true },
   );
+
+  // Updated during render from the latest snapshot. A pending snapshot keeps
+  // the previous confirmed value, so a refused write never moves the gate.
+  const confirmedRef = useRef<{ uid: string | undefined; value: boolean | undefined }>({
+    uid: undefined,
+    value: undefined,
+  });
+  if (confirmedRef.current.uid !== uid) confirmedRef.current = { uid, value: undefined };
+  confirmedRef.current.value = confirmedMustChange(
+    confirmedRef.current.value,
+    profile ? { value: profile.mustChangePassword, pending: profilePending } : null,
+  );
+  const mustChangePassword = confirmedRef.current.value;
 
   const { error: createError, reset: resetCreate } = useCreateProfileOnFirstSignIn(
     auth.user,
@@ -107,13 +162,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // defaults as though they were the attendee's own settings.
       profileError: profileError ?? createError,
       retryProfile: retry,
+      isDemo,
+      mustChangePassword,
       loading: auth.loading,
       configured,
     }),
-    [auth.user, auth.loading, profile, profileError, createError, retry, configured],
+    [auth.user, auth.loading, profile, profileError, createError, retry, configured, isDemo, mustChangePassword],
   );
 
-  return <AuthContext value={value}>{children}</AuthContext>;
+  return (
+    <AuthContext value={value}>
+      {/*
+        The pointer the watch rules follow, acquired above every screen rather
+        than on one of them.
+
+        It used to be written only by the badge hook on the Me tab. The app
+        opens on Home, so an attendee who signed in and went straight to a
+        gated session was refused a video their ticket covered, and told by the
+        same screen that it was their ticket. Here it is acquired once for the
+        account, whatever they open first.
+
+        Rendered as a child rather than called in the body above, because the
+        lookup it makes goes through `useCollection`, which reads this very
+        context to decide whether it may open a listener at all — from inside
+        the provider it would read the default and never open one.
+      */}
+      <RegistrationPointer
+        uid={uid}
+        email={auth.user?.email}
+        pointer={profile?.registrationId}
+        settled={Boolean(uid) && !profileLoading && !profileError}
+      />
+      {children}
+    </AuthContext>
+  );
 }
 
 /**
@@ -191,6 +273,11 @@ export function useAuth() {
   return use(AuthContext);
 }
 
+/**
+ * Sign out. One KGC account signs in to everything (T522 addendum 2), so this
+ * signs out of every conference on the phone and the gate returns to the
+ * sign-in screen.
+ */
 export async function logout() {
-  await signOut(getFirebaseAuth());
+  await signOutEverywhere();
 }

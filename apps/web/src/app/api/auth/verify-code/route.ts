@@ -11,23 +11,19 @@ import { adminAuth, db } from '@/lib/firestore';
  * The app exchanges that token with `signInWithCustomToken`. See
  * `request-code/route.ts` beside this for why sign-in is served from the
  * website, and `@kgc/scripts/src/lib/otp-core.ts` for every rule this enforces
- * — the brute-force cap, the claims policy, and the ticket check.
+ * — the brute-force cap and the claims policy.
  *
- * ── This is where the ticket check lives ───────────────────────────────────
+ * ── No ticket check any more (T477) ───────────────────────────────────────
  *
- * `requestSignInCode` deliberately never looks at `registrations`. This one
- * does, *after* the caller has proved they can read the mailbox, and refuses
- * with `no-registration` if there is no active ticket. That ordering is the
- * whole anti-enumeration design: the expensive answer is only given to somebody
- * who has already demonstrated they own the address they are asking about.
+ * Until 2026-12-01 a correct code with no active ticket was refused with 403.
+ * The owner decided every app account is the same, so a correct code now signs
+ * anybody in. `requestSignInCode` still answers identically for every address.
  *
  * ── Status codes ──────────────────────────────────────────────────────────
  *
  * A wrong code is **400, not 401**. 401 invites a browser or a proxy to attach
  * credential-recovery behaviour to a response that has nothing to do with HTTP
- * auth, and this endpoint uses no `WWW-Authenticate` scheme. 403 is reserved
- * for the one genuinely different outcome — a correct code held by somebody
- * with no ticket — because that is the only case where retrying cannot help.
+ * auth, and this endpoint uses no `WWW-Authenticate` scheme.
  */
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
@@ -43,7 +39,6 @@ const FAILURES: Record<
   expired: { status: 400, message: 'This code has expired. Request a new one.' },
   exhausted: { status: 429, message: 'Too many incorrect attempts. Request a new code.' },
   'resource-exhausted': { status: 429, message: 'Too many attempts. Try again later.' },
-  'no-registration': { status: 403, message: 'No active registration found for this email.' },
 };
 
 export async function OPTIONS(req: NextRequest) {

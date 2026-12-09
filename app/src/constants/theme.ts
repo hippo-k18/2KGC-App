@@ -1,188 +1,236 @@
 /**
- * Palette and layout scale. Every screen pulls colours from `useTheme()` rather
- * than hard-coding hex values, so dark mode needs no per-screen work.
+ * Every colour, type size, space and corner radius the app draws with.
  *
- * ## Where these came from
+ * Screens read colours through `useTheme()` and sizes from the constants here,
+ * so there are no hex values in screen files and dark mode needs no per-screen
+ * work. The values are the T458 redesign (design canvas "KGC attendee app",
+ * Tokens artboard; reports/T458-tokens.md): calm off-white surfaces, iOS large
+ * titles, KGC navy as the one accent, teal from the logo for track and
+ * category labels, white cards with a hairline and no shadow.
  *
- * Sampled from screenshots of the real Whova app running the real KGC 2026
- * event, rather than guessed. Method, for anyone repeating it: a screenshot is
- * ~85% white, so a plain colour histogram just returns white. Filtering pixels
- * by HSV saturation (> 0.25) isolates the design system's actual colours, and
- * quantising to a coarse grid merges antialiasing variants of one swatch into a
- * single bucket instead of scattering it across hundreds of near-identical
- * counts. That yields Whova's chrome exactly: header `#2069BC`, accent
- * `#24A8E4`, badge `#F0604E`, amber banner `#F2B24A`, search field `#E3E3E5`.
- *
- * ## Where we deliberately differ
- *
- * Three of Whova's own pairings fail WCAG AA, and they are not marginal:
- *
- *   white on `#24A8E4` (selected chip)  2.69:1
- *   white on `#F0604E` (unread badge)   3.24:1
- *   white on `#F2B24A` (amber banner)   1.87:1
- *
- * Copying those would be copying a defect. Each is fixed by holding Whova's hue
- * and moving only luminance until white clears 4.5:1 — so it still reads as the
- * same colour at a glance. The amber banner keeps Whova's bright fill and takes
- * near-black text instead, because darkening amber far enough for white turns it
- * brown and loses the point of the banner.
- *
- * Deliberately flat. The only gradients are inside the KGC logo and the hero
- * artwork; the chrome around them is solid fills and hairline rules.
+ * Every text colour clears 4.5:1 on the surface it is used on, in both
+ * schemes.
  */
 
 import { Platform } from 'react-native';
 
-/** Whova's chrome, sampled. `*Raw` values are Whova's exact pixels. */
+/** KGC's own colours, from the logo. */
 export const Brand = {
-  /** Header, primary buttons, active tab. white-on-this is 5.51:1. */
-  blue: '#2069BC',
-  /** Whova's bright accent. Decorative only — see `accent` for text-bearing fills. */
-  accentRaw: '#24A8E4',
-  /** Same hue as Whova's accent, luminance dropped until white passes AA. */
-  accent: '#1B7EAB',
-  /** Pressed / status-bar navy, sampled. */
-  blueDark: '#0C4884',
-  /** KGC's own brand blue from knowledgegraph.tech. */
-  kgc: '#2B6CB0',
-  /** The teal end of the KGC logo gradient. */
-  teal: '#3AAFA9',
+  /** KGC navy, the darkest blue in the logo. */
+  navy: '#1F3A6E',
+  /**
+   * The brighter blue from the logo (T480: the owner found navy too dark).
+   * Primary buttons, links, active tab, selected day, the Home hero. 6.6:1
+   * against white.
+   */
+  blue: '#2453C9',
+  /** The teal end of the logo. Track and category labels. */
+  teal: '#0F766E',
 } as const;
 
 /**
- * Category tile tints, in Whova's style: a pale fill with a saturated glyph.
- * Each pair is checked — the glyph clears 4.5:1 on its own tile.
+ * Icon tile tints: a pale fill with a darker glyph. Each glyph clears 4.5:1 on
+ * its own tile. Kept for the few places that colour-code a category; the
+ * redesign uses `accentTint` for most icon tiles.
  */
 export const CategoryTints = {
-  blue: { bg: '#DCE9F7', fg: '#14538F' },
-  purple: { bg: '#EADDF5', fg: '#5B21A8' },
-  red: { bg: '#FADCD7', fg: '#A32A18' },
-  green: { bg: '#D9EFDD', fg: '#1B6B33' },
-  amber: { bg: '#FBEBCB', fg: '#7A5310' },
-  orange: { bg: '#FBE0D2', fg: '#96410F' },
-  teal: { bg: '#D6EDEC', fg: '#12615D' },
+  blue: { bg: '#E6ECF5', fg: '#1F3A6E' },
+  purple: { bg: '#ECE6F5', fg: '#4B2E83' },
+  red: { bg: '#FBE4DC', fg: '#9A3412' },
+  green: { bg: '#DDF0EE', fg: '#0F5E59' },
+  amber: { bg: '#FBEBD3', fg: '#7A4A0C' },
+  orange: { bg: '#FBE4DC', fg: '#9A3412' },
+  teal: { bg: '#DDF0EE', fg: '#0F5E59' },
 } as const;
 
 export const Colors = {
   light: {
-    background: '#F2F2F7',
+    /** Screen background. */
+    background: '#F8FAFC',
+    /** Cards, grouped lists, sheets. */
     surface: '#FFFFFF',
-    surfacePressed: '#E5E5EA',
-    groupedBackground: '#F2F2F7',
-    /** Whova's blue header. Content on it uses `onHeader`. */
-    header: Brand.blue,
-    onHeader: '#FFFFFF',
-    /** The search field that sits inside the blue header. */
-    headerField: '#E3E3E5',
-    /** 21.00:1 on surface. */
-    text: '#000000',
-    /** 9.12:1 on surface · 8.18 on background · 7.27 on pressed. */
-    textSecondary: '#48484A',
-    /** 5.99:1 on surface · 5.37 on background · 4.77 on pressed. */
-    textTertiary: '#636366',
+    /** A pressed row or card. */
+    surfacePressed: '#F1F4F8',
+    /** Search fields and the segmented control's track. */
+    fill: '#EEF1F5',
+    /** Card borders, list separators, the tab bar's top edge. */
+    hairline: '#E6EAF0',
+    /** Outlined buttons, chips, text inputs, poll options. */
+    border: '#D8DEE7',
+    text: '#0F1B2D',
+    /** Paragraph text: an About block, a talk abstract. */
+    textBody: '#2B3747',
+    /** Meta lines and section labels. */
+    textSecondary: '#556173',
+    /** Timestamps, the inactive tab, placeholders. 4.6:1 or better on every light surface, fill included. */
+    textTertiary: '#5E6878',
+    /** Disclosure chevrons only (decorative). */
+    chevron: '#AEB7C3',
+    /** Primary buttons, links, active tab, selected day. */
+    accent: Brand.blue,
+    /** Text and glyphs on an `accent` fill. */
+    onAccent: '#FFFFFF',
+    /** Secondary text on an `accent` fill: the selected day's weekday. */
+    onAccentMuted: '#D6E2FA',
+    /** Accent as foreground: links and tinted text. Same as `accent` in light. */
+    tint: Brand.blue,
+    /** "Say hi" pill, added-to-agenda check, interest tags, your own avatar. */
+    accentSoft: '#E8EFFC',
+    /** Organizer announcements row, Me list icon tiles. */
+    accentTint: '#F0F4FD',
+    /** Home's "Happening now" card. */
+    heroCard: Brand.blue,
+    heroBorder: Brand.blue,
+    /** Secondary text on the hero card and on accent rows. */
+    heroMuted: '#D6E2FA',
+    /** Titles on the hero card. */
+    onHero: '#FFFFFF',
+    /** The hero's second pill. */
+    heroPillFill: 'rgba(255,255,255,0.18)',
+    /** Primary pill on the hero card. */
+    heroButton: '#FFFFFF',
+    onHeroButton: Brand.blue,
+    /** Track labels on session detail, community categories. */
+    teal: Brand.teal,
+    /** Unread badges (white text). */
+    alert: '#C2410C',
+    onAlert: '#FFFFFF',
+    /** "Live, ends 9:15" text. */
+    liveText: '#B4410C',
+    /** The live dot (decorative). */
+    liveDot: '#E8590C',
+    /** Selected filter chip. */
+    chipSelected: Brand.blue,
+    onChipSelected: '#FFFFFF',
+    /** Interest tags in a people row. */
+    tagFill: '#F2F4F7',
+    /** A notice that needs attention: a warm, quiet band. */
+    banner: '#FBEBD3',
+    onBanner: '#5C3709',
+    /** Destructive text. 5.9:1 on surface. */
+    danger: '#B42318',
+    /** A destructive filled button. */
+    dangerFill: '#B42318',
+    success: '#1E7A34',
+    warning: '#9A5400',
     /**
-     * The white plate a sponsor logo sits on, and the one colour that is
-     * deliberately identical in both schemes. Sponsor logos are supplied as
-     * transparent PNGs drawn in dark ink; on a dark surface several of them
-     * disappear entirely. A brand mark is also not ours to re-tint, so the plate
-     * stays white and the logo stays as its owner drew it.
+     * The white plate a sponsor logo sits on, identical in both schemes.
+     * Sponsor logos are dark-ink PNGs that vanish on a dark surface, and a
+     * brand mark is not ours to re-tint.
      */
     logoPlate: '#FFFFFF',
-    border: '#D1D1D6',
-    separator: '#E5E5EA',
-    /**
-     * The wash behind a modal sheet, and the second colour that is identical in
-     * both schemes. A scrim is not a surface — it is the page being pushed away
-     * — so it darkens in dark mode exactly as it does in light, and lightening
-     * it there would make the sheet float on nothing. It was written as a bare
-     * `#00000066` in the two screens that already open one.
-     */
+    /** Sign in with Google: Google's own button colours (branding rules). */
+    googleFace: '#FFFFFF',
+    googleBorder: '#747775',
+    googleText: '#1F1F1F',
+    /** The wash behind a modal sheet, identical in both schemes. */
     scrim: '#00000066',
-    /** Brand as *foreground*: links, tinted text. 5.51:1 on surface. */
-    tint: Brand.blue,
-    /** Brand as a *solid fill* under `onAccent`. */
-    accent: Brand.blue,
-    onAccent: '#FFFFFF',
-    tintSoft: '#E1ECF8',
-    /** Whova's amber promo banner, with near-black text — 7.43:1. */
-    banner: '#F2B24A',
-    onBanner: '#3A2A05',
-    /** Destructive text. 5.38:1 on surface. */
-    danger: '#D70015',
-    /** Unread badges: Whova's hue, luminance fixed. white-on-this 4.51:1. */
-    dangerFill: '#C75041',
-    success: '#1E7A34',
-    warning: '#B25000',
+    /** The selected segment's lift. The only shadow in the app. */
+    shadow: '#0F1B2D',
+    /**
+     * The pen in the feedback editor (T481), identical in both schemes: it is
+     * drawn on a screenshot, not on our surfaces, and has to read on either.
+     */
+    markup: '#FF2D2D',
   },
   dark: {
-    background: '#000000',
-    surface: '#1C1C1E',
-    surfacePressed: '#2C2C2E',
-    groupedBackground: '#000000',
-    /** Held at Whova's blue in dark too — the header is the brand. */
-    header: Brand.blue,
-    onHeader: '#FFFFFF',
-    headerField: '#2C2C2E',
-    text: '#FFFFFF',
-    /** 7.69:1 on surface · 9.50 on background. */
-    textSecondary: '#AEAEB2',
-    /** 5.94:1 on surface · 7.33 on background. */
-    textTertiary: '#98989F',
-    /**
-     * The white plate a sponsor logo sits on, and the one colour that is
-     * deliberately identical in both schemes. Sponsor logos are supplied as
-     * transparent PNGs drawn in dark ink; on a dark surface several of them
-     * disappear entirely. A brand mark is also not ours to re-tint, so the plate
-     * stays white and the logo stays as its owner drew it.
-     */
+    background: '#121A27',
+    surface: '#1B2433',
+    surfacePressed: '#243043',
+    fill: '#243043',
+    hairline: '#2B3647',
+    border: '#3A475C',
+    text: '#F1F4F8',
+    textBody: '#CDD5E0',
+    textSecondary: '#A3AEBF',
+    /** 4.8:1 or better on every dark surface, accentSoft and hairline included. */
+    textTertiary: '#9DA9BB',
+    chevron: '#66738A',
+    /** Filled buttons flip to light accent with dark text. */
+    accent: '#9DBDFF',
+    onAccent: '#0F1B2D',
+    onAccentMuted: '#2A3D63',
+    tint: '#9DBDFF',
+    accentSoft: '#263A5E',
+    accentTint: '#1F2B40',
+    heroCard: '#24406F',
+    heroBorder: '#33507F',
+    heroMuted: '#C3D3EE',
+    onHero: '#FFFFFF',
+    heroPillFill: 'rgba(255,255,255,0.10)',
+    heroButton: '#F1F4F8',
+    onHeroButton: '#0F1B2D',
+    teal: '#5CC8C2',
+    alert: '#C2410C',
+    onAlert: '#FFFFFF',
+    liveText: '#F59E57',
+    liveDot: '#F59E57',
+    chipSelected: '#9DBDFF',
+    onChipSelected: '#0F1B2D',
+    tagFill: '#243043',
+    banner: '#3A2A12',
+    onBanner: '#F5D7A8',
+    danger: '#F97066',
+    dangerFill: '#B42318',
+    success: '#4ADE80',
+    warning: '#F5B65A',
     logoPlate: '#FFFFFF',
-    border: '#38383A',
-    separator: '#2C2C2E',
-    /** Deliberately the same as light — see the note there. */
+    googleFace: '#131314',
+    googleBorder: '#8E918F',
+    googleText: '#E3E3E3',
     scrim: '#00000066',
-    /**
-     * Brand as *foreground*, lifted for a dark surface — #2069BC fails AA there.
-     * 5.95:1 on surface.
-     */
-    tint: '#4A9EE8',
-    /**
-     * Brand as a *solid fill*. Deliberately not `tint`: white on #4A9EE8 is
-     * 2.86:1. A blue readable as text on #1C1C1E is too light to carry white.
-     */
-    accent: '#1F6FBF',
-    onAccent: '#FFFFFF',
-    tintSoft: '#16283D',
-    banner: '#C98F30',
-    onBanner: '#1A1200',
-    danger: '#FF6961',
-    dangerFill: '#D9202B',
-    success: '#30D158',
-    warning: '#FF9F0A',
+    shadow: '#000000',
+    markup: '#FF2D2D',
   },
 } as const;
 
 /**
- * Avatar initial swatches. Every one carries white initials and clears AA
- * against white: blue 5.42 · teal 6.08 · violet 5.70 · amber 5.77 · red 5.91 ·
- * green 5.88 · cyan 6.47.
+ * Avatar initial tints, picked by a hash of the name: navy, teal, amber, slate.
+ * Light uses the pale fill with the dark text; dark uses a deep fill with the
+ * light text. Every pair clears 4.5:1.
  */
-export const AvatarPalette = [
-  '#2B6CB0',
-  '#0E6E69',
-  '#7C3AED',
-  '#9A5400',
-  '#C0271F',
-  '#03734F',
-  '#116682',
-] as const;
+export const AvatarTints = {
+  light: [
+    { bg: '#E6ECF5', fg: '#1F3A6E' },
+    { bg: '#DDF0EE', fg: '#0F5E59' },
+    { bg: '#FBEBD3', fg: '#7A4A0C' },
+    { bg: '#E9ECF1', fg: '#3D4A5C' },
+  ],
+  dark: [
+    { bg: '#22324F', fg: '#C9D9F5' },
+    { bg: '#163836', fg: '#A3E3DE' },
+    { bg: '#3A2A12', fg: '#F5D7A8' },
+    { bg: '#1E2838', fg: '#C9D2DE' },
+  ],
+} as const;
 
 /**
- * Widened to `string` so the light and dark palettes stay mutually assignable —
- * `as const` would otherwise make each hex value its own literal type.
+ * Tints for the graph avatar (`components/avatar.tsx`): the four above plus
+ * violet and rust, so a long People list repeats a colour less often. A
+ * separate list rather than two more entries in `AvatarTints`, because the
+ * sponsor logo fallback and the floor plan pick from that one by index and
+ * would all change colour. Every pair clears 4.5:1 (the lowest, rust in light,
+ * is 6.0:1), so the monogram letter reads like the initials did.
+ */
+export const GraphAvatarTints = {
+  light: [
+    ...AvatarTints.light,
+    { bg: '#ECE6F5', fg: '#4B2E83' },
+    { bg: '#FBE4DC', fg: '#9A3412' },
+  ],
+  dark: [
+    ...AvatarTints.dark,
+    { bg: '#2E2347', fg: '#DCCFF5' },
+    { bg: '#3D2018', fg: '#F7C6B4' },
+  ],
+} as const;
+
+/**
+ * Widened to `string` so the light and dark palettes stay mutually assignable.
  */
 export type ThemeColors = Record<keyof (typeof Colors)['light'], string>;
 
-/** 4pt scale. `Spacing.md` is the default gutter. */
+/** 4pt grid. */
 export const Spacing = {
   xs: 4,
   sm: 8,
@@ -192,27 +240,60 @@ export const Spacing = {
   xxl: 48,
 } as const;
 
-/** iOS uses larger corner radii than the web. 10 is a list row, 14 a card. */
+/** Layout constants from the design. */
+export const Layout = {
+  /** Side gutter for titles and section headings. */
+  titleGutter: 20,
+  /** Side gutter for cards. */
+  cardGutter: 16,
+  /** Space above a section heading. */
+  sectionTop: 30,
+  /** Space under a section heading. */
+  sectionBottom: 8,
+  /** Gap between stacked cards. */
+  cardGap: 10,
+  /** Row padding inside a card. */
+  rowPaddingY: 12,
+  rowPaddingX: 16,
+} as const;
+
+/** Corner radii. */
 export const Radius = {
-  sm: 6,
-  md: 10,
-  lg: 14,
+  /** Tags, icon tiles. */
+  sm: 8,
+  /** Search field, poll options. */
+  md: 12,
+  /** Buttons and inputs. */
+  button: 14,
+  /** Cards and grouped lists. */
+  lg: 16,
+  /** Profile card, message bubbles. */
   xl: 20,
+  /** The Home hero card. */
+  hero: 22,
   pill: 999,
 } as const;
 
 /**
- * Minimum tappable edge. Apple's HIG and Android's Material both land on 44pt
- * (Material says 48dp; 44 is the stricter shared floor). Controls smaller than
- * this must make up the difference with `hitSlop` rather than by growing.
+ * Minimum tappable edge. Controls drawn smaller make up the difference with
+ * `hitSlop` rather than by growing.
  */
 export const HIT_TARGET = 44;
 
-/** The size an `Avatar` renders at in a list row, and the separator inset it implies. */
+/** The size an `Avatar` renders at in a list row. */
 export const AVATAR_SIZE = 44;
 
-/** A true hairline, not a 1px web border. */
-export const HAIRLINE = Platform.OS === 'web' ? 1 : 0.5;
+/** Cards and separators are a true 1pt line in the design. */
+export const HAIRLINE = 1;
+
+/** Primary button height. */
+export const BUTTON_HEIGHT = 48;
+
+/**
+ * Semibold. The design's 650 does not exist in the system fonts; 600 is the
+ * nearest weight on both platforms.
+ */
+export const SEMIBOLD = '600' as const;
 
 export const Fonts = Platform.select({
   ios: {

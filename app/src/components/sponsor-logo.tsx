@@ -1,10 +1,12 @@
 import { servableLogoURL } from '@kgc/shared';
-import { Image, View } from 'react-native';
+import { Image } from 'expo-image';
+import { View } from 'react-native';
 
 import { DECORATIVE } from '@/components/a11y';
+import { demoLogo } from '@/data/demo/logos';
 import { Text } from '@/components/text';
-import { AVATAR_SIZE, AvatarPalette, HAIRLINE, Radius } from '@/constants/theme';
-import { useTheme } from '@/hooks/use-theme';
+import { AVATAR_SIZE, AvatarTints, HAIRLINE, Radius } from '@/constants/theme';
+import { useScheme, useTheme } from '@/hooks/use-theme';
 
 /**
  * A sponsor's logo — a rounded square, contained, on white.
@@ -38,20 +40,28 @@ import { useTheme } from '@/hooks/use-theme';
  * did not, so the same sponsor showed a local logo on one surface and a hotlink
  * on the other. A dropped URL falls through to the initials plate below, which
  * is what a sponsor with no logo has always looked like.
+ *
+ * `id` is only for the sample sponsors and exhibitors (`demo-` ids): their
+ * invented marks ship in the bundle (`data/demo/logos.ts`) rather than at a
+ * URL. A real id finds nothing there and falls through to `logoURL`.
  */
 export function SponsorLogo({
   name,
   logoURL,
+  id,
   size = AVATAR_SIZE,
 }: {
   name: string;
   logoURL?: string;
+  id?: string;
   size?: number;
 }) {
   const colors = useTheme();
-  const servable = servableLogoURL(logoURL);
+  const scheme = useScheme();
+  const bundled = demoLogo(id);
+  const servable = bundled ? null : servableLogoURL(logoURL);
 
-  if (servable) {
+  if (bundled || servable) {
     return (
       <View
         style={{
@@ -70,9 +80,10 @@ export function SponsorLogo({
         }}
         {...DECORATIVE}>
         <Image
-          source={{ uri: servable }}
+          source={bundled ?? { uri: servable! }}
           style={{ width: '100%', height: '100%' }}
-          resizeMode="contain"
+          contentFit="contain"
+          cachePolicy="memory-disk"
           accessibilityIgnoresInvertColors
         />
       </View>
@@ -88,7 +99,8 @@ export function SponsorLogo({
 
   let hash = 0;
   for (let i = 0; i < name.length; i++) hash = (hash * 31 + name.charCodeAt(i)) | 0;
-  const background = AvatarPalette[Math.abs(hash) % AvatarPalette.length];
+  const tints = AvatarTints[scheme];
+  const tint = tints[Math.abs(hash) % tints.length];
 
   return (
     <View
@@ -96,7 +108,7 @@ export function SponsorLogo({
         width: size,
         height: size,
         borderRadius: Radius.sm,
-        backgroundColor: background,
+        backgroundColor: tint.bg,
         alignItems: 'center',
         justifyContent: 'center',
         overflow: 'hidden',
@@ -104,11 +116,10 @@ export function SponsorLogo({
       {...DECORATIVE}>
       <Text
         variant="heading"
-        tone="onAccent"
         // Fixed geometry, so the initials must not scale with Dynamic Type — the
         // name beside them does. Same trade as `Avatar`.
         allowFontScaling={false}
-        style={{ fontSize: size * 0.36, lineHeight: size * 0.44 }}>
+        style={{ fontSize: size * 0.34, lineHeight: size * 0.44, color: tint.fg }}>
         {initials}
       </Text>
     </View>

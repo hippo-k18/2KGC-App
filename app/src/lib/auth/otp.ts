@@ -1,6 +1,7 @@
 import { signInWithCustomToken } from 'firebase/auth';
 
 import { SITE_ORIGIN } from '@/config/event';
+import { activeConference } from '@/lib/conference/conference';
 import { getFirebaseAuth } from '@/lib/firebase/client';
 
 /**
@@ -36,11 +37,8 @@ import { getFirebaseAuth } from '@/lib/firebase/client';
  *      thing a caller can learn is whether they typed an `@`, which they can
  *      see for themselves.
  *
- * Ticket status is checked exactly once, in `verifyOtp`, *after* the caller has
- * proved they read the mailbox. That is why `permission-denied` below is
- * allowed to be specific where nothing above it is: by then the answer is about
- * an address its owner controls, so telling them plainly that it holds no ticket
- * costs no enumeration and saves a support conversation.
+ * Since T477 a correct code signs anybody in, ticket or not: every app account
+ * is the same (owner, 2026-12-01). The old "no active ticket" refusal is gone.
  *
  * ── ★ This no longer calls a Cloud Function ─────────────────────────────────
  *
@@ -114,7 +112,7 @@ export type OtpResult = { ok: true } | { ok: false; message: string };
  * no" need different words on screen, and collapsing them is how a screen ends
  * up claiming a code was sent when the request never landed.
  */
-async function post<T>(
+export async function post<T>(
   path: string,
   body: Record<string, string>,
 ): Promise<{ ok: true; data: T } | { ok: false; tag: string }> {
@@ -155,7 +153,7 @@ async function post<T>(
  * reports "we've emailed you a code" when the request never landed is the
  * failure this repo has documented fourteen instances of.
  */
-const UNREACHABLE = 'Could not reach the sign-in service, so no code was sent. Try again in a moment.';
+const UNREACHABLE = 'Could not reach the sign-in service. No code was sent.';
 
 export async function requestSignInCode(email: string): Promise<OtpResult> {
   const address = email.trim().toLowerCase();
@@ -163,7 +161,7 @@ export async function requestSignInCode(email: string): Promise<OtpResult> {
     return { ok: false, message: 'Enter a valid email address.' };
   }
 
-  const res = await post<{ ok: boolean }>('/api/auth/request-code', { email: address });
+  const res = await post<{ ok: boolean }>(`${activeConference().authPath}/request-code`, { email: address });
   // The success body is discarded on purpose. It is `{ ok: true }` and cannot
   // be anything else — reading it would suggest there is a second answer to
   // branch on, and the absence of one is the guarantee.
@@ -200,7 +198,7 @@ export async function signInWithCode(email: string, code: string): Promise<OtpRe
     return { ok: false, message: `Enter the ${CODE_LENGTH}-digit code from the email.` };
   }
 
-  const res = await post<{ token?: string }>('/api/auth/verify-code', {
+  const res = await post<{ token?: string }>(`${activeConference().authPath}/verify-code`, {
     email: address,
     code: digits,
   });
@@ -218,7 +216,7 @@ export async function signInWithCode(email: string, code: string): Promise<OtpRe
       // Wrong code, or a malformed one. The server does not say how many
       // guesses are left and neither does this: five is the cap, and counting
       // down out loud is a hint about a six-digit secret.
-      return { ok: false, message: 'That code is not right. Check the digits and try again.' };
+      return { ok: false, message: 'That code is not right.' };
     case 'no-code':
     case 'expired':
       // Both have the same fix, so they get the same sentence.
@@ -229,16 +227,7 @@ export async function signInWithCode(email: string, code: string): Promise<OtpRe
     case 'exhausted':
     case 'resource-exhausted':
       // Attempts exhausted, or the per-IP cap. One message, same reason as above.
-      return { ok: false, message: 'Too many attempts. Send a new code and try again shortly.' };
-    case 'no-registration':
-      // The only place ticket status is ever disclosed, and it is safe here:
-      // the caller has just proved they read this mailbox. See the header.
-      return {
-        ok: false,
-        message:
-          'That address has no active ticket for this event. If you bought one under a ' +
-          'different address, try that one.',
-      };
+      return { ok: false, message: 'Too many attempts. Send a new code.' };
     default:
       return { ok: false, message: 'Could not reach the sign-in service. You are not signed in.' };
   }

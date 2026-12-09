@@ -6,7 +6,10 @@
     "strict": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@/*": ["../app/src/*"]
+    }
   },
-  "include": ["src/**/*.ts", "ops/**/*.ts"]
+  "include": ["src/**/*.ts", "ops/**/*.ts", "demo/**/*.ts"]
 }

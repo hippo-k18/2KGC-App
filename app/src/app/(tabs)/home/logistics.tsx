@@ -8,7 +8,7 @@ import { Screen } from '@/components/screen';
 import { SectionCard } from '@/components/section-card';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
 import { Text } from '@/components/text';
-import { Radius, Spacing } from '@/constants/theme';
+import { Layout, Radius, Spacing } from '@/constants/theme';
 import { useLogistics } from '@/lib/data/logistics';
 
 /**
@@ -62,7 +62,7 @@ export default function LogisticsScreen() {
         <Screen grouped>
           <SkeletonScreen
             label="the emergency information"
-            slowNotice="Still loading. The app cannot reach the server.">
+            slowNotice="Still loading. Check your connection.">
             <SkeletonBlock height={64} radius={Radius.lg} />
             <SkeletonBlock height={64} radius={Radius.lg} />
           </SkeletonScreen>
@@ -80,8 +80,7 @@ export default function LogisticsScreen() {
             icon="exclamationmark.triangle"
             title="No emergency plan published"
             message={
-              'The organizers have not marked this event’s emergency information as ready ' +
-              'to publish. In an emergency, follow the instructions of venue staff.'
+              'In an emergency, follow venue staff.'
             }
           />
         </Screen>
@@ -109,13 +108,15 @@ export default function LogisticsScreen() {
   return (
     <>
       <PushedHeader backTitle="Home" backHref="/home" />
-      <Screen grouped contentStyle={{ gap: Spacing.lg }}>
-        <Text variant="subhead" tone="secondary">
-          Published by the organizers for KGC 2027.
-        </Text>
+      <Screen padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 6 }}>
+          <Text variant="title" accessibilityRole="header">
+            Logistics
+          </Text>
+        </View>
 
         {rows.length ? (
-          <View>
+          <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 18 }}>
             {rows.map((r, i) => (
               <ListRow
                 key={r.label}
@@ -130,8 +131,10 @@ export default function LogisticsScreen() {
         ) : null}
 
         {procedure ? (
-          <SectionCard title="If something happens">
-            <Text variant="body">{procedure}</Text>
+          <SectionCard title="If something happens" style={{ marginTop: Spacing.sm }}>
+            <Text variant="paragraph" tone="body">
+              {procedure}
+            </Text>
           </SectionCard>
         ) : null}
       </Screen>

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Linking, Modal, Pressable, View } from 'react-native';
+import { Linking, Pressable, Share, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useLocalSearchParams } from 'expo-router';
 import {
   doc,
@@ -14,6 +15,7 @@ import {
   googleCalendarUrl,
   outlookCalendarUrl,
   sessionCalendarPath,
+  sessionSponsor,
   type SessionDoc,
   type SpeakerDoc,
   type WithId,
@@ -21,19 +23,33 @@ import {
 
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
-import { Chevron, Icon } from '@/components/icon';
-import { ListRow } from '@/components/list-row';
+import { DECORATIVE, webSlop } from '@/components/a11y';
+import { Avatar } from '@/components/avatar';
+import { BottomSheet } from '@/components/bottom-sheet';
+import { Button, SquareIconButton } from '@/components/button';
+import { Chevron, Icon, type IconName } from '@/components/icon';
+import { ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { SessionPoll } from '@/components/session-poll';
 import { SessionQA } from '@/components/session-qa';
+import { SessionWatch } from '@/components/session-watch';
+import { SponsoredChip } from '@/components/sponsors/sponsored-chip';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skeleton';
 import { Text } from '@/components/text';
+import { FindRoomLink } from '@/components/venue/find-on-map';
 import { SITE_ORIGIN } from '@/config/event';
-import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { isDemoConference } from '@/lib/conference/conference';
+import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
-import { formatDayTab, formatTime } from '@/lib/data/sessions';
+import { kindLabel, linkHost, openable, useDocuments } from '@/lib/data/documents';
+import { fixtureSession, formatDayLong, formatTimeRange } from '@/lib/data/sessions';
+import { fixtureSpeaker, useSponsors } from '@/lib/data/directory';
+import { sessionShareContent } from '@/lib/data/session-share';
+import { useEventSettings } from '@/lib/data/event-settings';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
+import { useQuestions } from '@/lib/data/qa';
+import { useSessionSeat } from '@/lib/data/session-seats';
 import { refreshCredentials } from '@/lib/data/errors';
 import { getDb } from '@/lib/firebase/client';
 
@@ -94,9 +110,9 @@ interface CalendarLinks {
  * Writing straight into the phone's calendar wants `expo-calendar`, and
  * `AGENTS.md` gotcha 1 pins this project to the fixed set of native modules
  * Expo Go ships so the app stays openable without a development build. It would
- * also do nothing at all on the web target, and the app *is* deployed to the web
- * at `kgc27-app.netlify.app`. Three URLs opened with `Linking` behave the same
- * in Expo Go, in a real build and in a browser.
+ * also do nothing at all on the web target, which the app still exports to.
+ * Three URLs opened with `Linking` behave the same in Expo Go, in a real build
+ * and in a browser.
  *
  * ── Why the builders come from `@kgc/shared` ────────────────────────────────
  *
@@ -122,8 +138,8 @@ function calendarLinks(session: Session): CalendarLinks | null {
     // Stated once and passed to all three, so the two compose links and the
     // download cannot end up naming different hosts. `SITE_ORIGIN` and not the
     // builders' own `publicSiteOrigin()` default: that one reads a server
-    // variable the phone does not have and falls back to the conference's front
-    // door rather than to this Next deployment — see its docblock.
+    // variable the phone does not have, so it cannot follow a build that points
+    // this app at another host. See `SITE_ORIGIN`'s docblock.
     const origin = SITE_ORIGIN;
     const entry = {
       id: session.id,
@@ -183,6 +199,7 @@ function CalendarSheet({
   onClose: () => void;
 }) {
   const colors = useTheme();
+  const demo = isDemoConference();
 
   // `openURL` rejects on an address the platform cannot handle — a phone with no
   // browser, an OS that refuses the scheme. Out of a press handler that would be
@@ -195,76 +212,57 @@ function CalendarSheet({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable
-        onPress={onClose}
-        accessibilityRole="button"
-        accessibilityLabel="Close calendar options"
-        style={{ flex: 1, justifyContent: 'flex-end', backgroundColor: colors.scrim }}>
-        <Pressable
-          // Swallows the backdrop's press without becoming a control itself.
-          onPress={() => {}}
-          accessible={false}
-          style={{
-            backgroundColor: colors.background,
-            borderTopLeftRadius: Radius.lg,
-            borderTopRightRadius: Radius.lg,
-            paddingBottom: Spacing.xl,
-            gap: Spacing.md,
-          }}>
-          <Text
-            variant="label"
-            tone="secondary"
-            accessibilityRole="header"
-            style={{
-              paddingHorizontal: Spacing.md,
-              paddingTop: Spacing.md,
-            }}>
-            ADD TO MY CALENDAR
-          </Text>
+    <BottomSheet
+      visible={visible}
+      onClose={onClose}
+      backdropLabel="Close calendar options"
+      testID="calendar-sheet"
+      style={{ backgroundColor: colors.background, paddingBottom: Spacing.xl, gap: Spacing.md }}>
+      <Text
+        variant="title3"
+        accessibilityRole="header"
+        style={{
+          paddingHorizontal: Layout.titleGutter,
+          paddingTop: Spacing.sm,
+        }}>
+        Add to calendar
+      </Text>
 
-          <View
-            style={{
-              marginHorizontal: Spacing.md,
-              borderRadius: Radius.lg,
-              overflow: 'hidden',
-            }}>
-            <ListRow
-              title="Google Calendar"
-              subtitle="Opens a pre-filled event in your browser."
-              trailing={<Chevron />}
-              first
-              onPress={() => open(links.google)}
-            />
-            <ListRow
-              title="Outlook.com"
-              subtitle="Opens a pre-filled event in your browser."
-              trailing={<Chevron />}
-              onPress={() => open(links.outlook)}
-            />
-            <ListRow
-              // Apple Calendar is the one most attendees on this screen are
-              // holding, so it leads the label — but the file is a plain `.ics`
-              // and opens in anything, which the subtitle says rather than
-              // leaving Android readers to guess the row is not for them.
-              title="Apple Calendar or other"
-              subtitle={`Downloads an .ics file for ${title}.`}
-              trailing={<Chevron />}
-              last
-              onPress={() => open(links.ics)}
-            />
-          </View>
+      <View style={{ marginHorizontal: Layout.cardGutter }}>
+        <ListRow
+          title="Google Calendar"
+          trailing={<Chevron />}
+          first
+          onPress={() => open(links.google)}
+        />
+        <ListRow
+          title="Outlook.com"
+          trailing={<Chevron />}
+          last={demo}
+          onPress={() => open(links.outlook)}
+        />
+        {/* The .ics file is served from the live website, which has no demo sessions (T522). */}
+        {demo ? null : <ListRow
+          // Apple Calendar is the one most attendees on this screen are
+          // holding, so it leads the label — but the file is a plain `.ics`
+          // and opens in anything, which the subtitle says rather than
+          // leaving Android readers to guess the row is not for them.
+          title="Apple Calendar or other"
+          subtitle={`Downloads an .ics file for ${title}.`}
+          trailing={<Chevron />}
+          last
+          onPress={() => open(links.ics)}
+        />}
+      </View>
 
-          {/* The same sentence the website prints under its three links. The
-              entries carry UTC instants, so every calendar app shows them in the
-              reader's own zone — correct, and the moment somebody joining from
-              London wonders whether the agenda lied to them. */}
-          <Text variant="caption" tone="tertiary" style={{ paddingHorizontal: Spacing.md }}>
-            Times are local to the venue. Your calendar converts them to whatever zone you are in.
-          </Text>
-        </Pressable>
-      </Pressable>
-    </Modal>
+      {/* The same sentence the website prints under its three links. The
+          entries carry UTC instants, so every calendar app shows them in the
+          reader's own zone — correct, and the moment somebody joining from
+          London wonders whether the agenda lied to them. */}
+      <Text variant="subhead" tone="tertiary" style={{ paddingHorizontal: Layout.titleGutter }}>
+        Your calendar shows times in your own time zone.
+      </Text>
+    </BottomSheet>
   );
 }
 
@@ -278,8 +276,17 @@ function CalendarSheet({
  * at conferences.
  */
 export default function SessionDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, section: tabParam } = useLocalSearchParams<{ id: string; section?: string }>();
   const colors = useTheme();
+  const [tab, setTab] = useState<SessionTab>(asTab(tabParam));
+  // A link that arrives while this screen is mounted (Home's "Ask a
+  // question", a notification) moves the tab: state that follows a prop,
+  // applied during render rather than in an effect.
+  const [appliedTab, setAppliedTab] = useState(tabParam);
+  if (tabParam !== appliedTab) {
+    setAppliedTab(tabParam);
+    if (tabParam) setTab(asTab(tabParam));
+  }
   const { isSaved, toggle } = useSavedSessions();
 
   const [session, setSession] = useState<Session | null>(null);
@@ -288,6 +295,23 @@ export default function SessionDetailScreen() {
   const [error, setError] = useState<Error | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [choosingCalendar, setChoosingCalendar] = useState(false);
+  // A capped or ticket-restricted session: the count, the caller's own place,
+  // and whatever the last press was refused with.
+  const seat = useSessionSeat(session);
+  const [seatMessage, setSeatMessage] = useState<string | null>(null);
+  const [seatBusy, setSeatBusy] = useState(false);
+  // The handouts on this talk. A failure here is deliberately not surfaced —
+  // the section simply does not appear, and the session's own detail, which is
+  // what the reader came for, is unaffected.
+  const { documents } = useDocuments();
+  // "Sponsored by" (T523), from the sponsor document rather than a copy on the
+  // session, so a hidden sponsor's chip goes and a new logo shows at once.
+  const { byId: sponsorsById } = useSponsors();
+  const { branding } = useEventSettings();
+  // The count beside the Q&A tab, as the design has it ("Q&A 14"). The same
+  // query the Q&A tab itself listens to, so the SDK shares one listener.
+  const { questions: tabQuestions } = useQuestions(session?.qaEnabled ? id : undefined);
+  const sessionMaterials = (documents ?? []).filter((d) => d.sessionId === id && openable(d));
 
   useEffect(() => {
     if (!id) return;
@@ -296,6 +320,13 @@ export default function SessionDetailScreen() {
     // session pushes another, so a `missing` left over from the previous id
     // reported the new session as withdrawn before its first snapshot arrived.
     setMissing(false);
+    // A sample session (the real programme is empty) comes from the bundle,
+    // never from Firestore. See `fixture-fallback-core.ts`.
+    const sample = fixtureSession(id);
+    if (sample) {
+      setSession(sample);
+      return;
+    }
     return onSnapshot(
       doc(getDb(), COLLECTIONS.sessions, id),
       (snap) => {
@@ -335,6 +366,11 @@ export default function SessionDetailScreen() {
   useEffect(() => {
     if (!speakerIds?.length) {
       setSpeakers([]);
+      return;
+    }
+    const samples = speakerIds.map(fixtureSpeaker).filter((s): s is Speaker => s !== null);
+    if (samples.length) {
+      setSpeakers(samples);
       return;
     }
     // Fetched one by one rather than with a `documentId() in [...]` query.
@@ -379,7 +415,13 @@ export default function SessionDetailScreen() {
   // A link opened cold spends a second or two in `!session` and a removed
   // session stays in `missing` for good; drawn only on success, the back
   // button was missing in exactly the two states you most need it.
-  const header = <PushedHeader backTitle="Agenda" backHref="/agenda" />;
+  const header = (
+    <PushedHeader
+      backTitle="Agenda"
+      backHref="/agenda"
+      headerRight={() => (session ? <ShareButton session={session} agendaPublic={branding.showAgenda} /> : null)}
+    />
+  );
 
   // Before the error branch: "Session not found — it may have been removed from
   // the programme" is a specific and reassuring account of a refused read, and it
@@ -421,7 +463,7 @@ export default function SessionDetailScreen() {
         <Screen grouped>
           <SkeletonScreen
             label="session details"
-            slowNotice="Still loading. The app cannot reach the server.">
+            slowNotice="Still loading. Check your connection.">
             <View style={{ gap: Spacing.sm }}>
               <SkeletonBlock width="35%" height={12} />
               <SkeletonBlock width="90%" height={26} />
@@ -440,144 +482,177 @@ export default function SessionDetailScreen() {
     );
   }
 
-  const saved = isSaved(session.id);
-  const accent = session.primaryTrackColor ?? colors.tint;
+  // With a cap or a ticket list, being in the agenda means holding a place. A
+  // bookmark from before the session was capped does not count as one.
+  const saved = seat.gated ? seat.mine !== null : isSaved(session.id);
+  const seated = seat.gated ? seat.mine === 'seated' : saved;
+  const onToggle = async () => {
+    if (!seat.gated) {
+      void toggle(session.id, session);
+      return;
+    }
+    if (seatBusy) return;
+    setSeatBusy(true);
+    setSeatMessage(null);
+    const result = await toggle(session.id, session);
+    // A waitlist place is not a refusal; the lines under the button say it.
+    setSeatMessage(result.ok ? null : result.message);
+    setSeatBusy(false);
+  };
+  const tabs: { key: SessionTab; label: string; count?: number }[] = [
+    { key: 'about', label: 'About' },
+    ...(session.qaEnabled
+      ? [{ key: 'qa' as const, label: 'Q&A', count: tabQuestions?.length || undefined }]
+      : []),
+    ...(session.pollsEnabled ? [{ key: 'poll' as const, label: 'Poll' }] : []),
+  ];
+  const current = tabs.some((t) => t.key === tab) ? tab : 'about';
+  const sponsor = sessionSponsor(session, sponsorsById);
+  const speakerList = speakers.length
+    ? speakers
+    : (session.speakerNames ?? []).map((n) => ({ id: '', name: n }) as Speaker);
 
   return (
     <>
       {header}
-      <Screen grouped>
-        <View style={{ gap: Spacing.sm }}>
+      <Screen avoidKeyboard padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+        <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 12 }}>
           {session.primaryTrackName ? (
-            <Text variant="label" style={{ color: accent }}>
-              {session.primaryTrackName.toUpperCase()}
-            </Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
+              <View
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: 4,
+                  backgroundColor: session.primaryTrackColor ?? colors.teal,
+                }}
+                {...DECORATIVE}
+              />
+              <Text variant="subhead" tone="teal" style={{ fontWeight: '600' }}>
+                {session.primaryTrackName}
+              </Text>
+            </View>
           ) : null}
-          {/* `title2`, not `title`: session titles here run to sixty characters
-              and at 28pt the longest of them filled four lines before any of the
-              detail below it. Whova sets its own at about 22. */}
-          <Text variant="title2">{session.title}</Text>
-          <Text tone="secondary">
-            {formatDayTab(session.day)} · {formatTime(session.startsAtLocal)} –{' '}
-            {formatTime(session.endsAtLocal)}
+          <Text variant="title" accessibilityRole="header">
+            {session.title}
           </Text>
-          {session.roomName ? <Text tone="secondary">{session.roomName}</Text> : null}
+          {sponsor ? <SponsoredChip sponsor={sponsor} /> : null}
+          <View style={{ gap: 8, paddingTop: 2 }}>
+            <MetaLine icon="clock">
+              {[formatDayLong(session.day), formatTimeRange(session.startsAtLocal, session.endsAtLocal)]
+                .filter(Boolean)
+                .join(', ')}
+            </MetaLine>
+            {session.roomName ? <MetaLine icon="mappin">{session.roomName}</MetaLine> : null}
+            <FindRoomLink roomId={session.roomId} roomName={session.roomName} />
+          </View>
           {session.status === 'cancelled' ? (
             <Text tone="danger" variant="heading">
               This session has been cancelled.
             </Text>
           ) : null}
+          {/* Who the session is for, when it is limited to a ticket type. */}
+          {seat.ticketLine ? <Text variant="callout" tone="secondary">{seat.ticketLine}</Text> : null}
         </View>
 
         {/*
-          Worded and drawn to match the control on every agenda row — same verb,
-          same calendar-plus glyph. It was "Add to my schedule" with a star here
-          and "Add to Agenda" with a calendar in the list, which reads as two
-          different features to anyone who has not written the code.
+          Add to agenda, or the seat control for a capped or ticket-limited
+          session; the square button beside it opens the calendar choices.
         */}
-        <Pressable
-          onPress={() => toggle(session.id)}
-          accessibilityRole="button"
-          accessibilityState={{ selected: saved }}
-          accessibilityLabel={saved ? 'Remove from my agenda' : 'Add to my agenda'}
-          style={({ pressed }) => ({
-            backgroundColor: saved ? colors.surface : colors.accent,
-            borderWidth: 1,
-            borderColor: colors.tint,
-            borderRadius: Radius.md,
-            paddingVertical: Spacing.md,
-            alignItems: 'center',
-            minHeight: HIT_TARGET,
-            justifyContent: 'center',
-            opacity: pressed ? 0.8 : 1,
-          })}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
-            <Icon
-              name={saved ? 'checkmark.circle.fill' : 'calendar.badge.plus'}
-              size={20}
-              color={saved ? colors.tint : colors.onAccent}
+        <View style={{ flexDirection: 'row', gap: 10, paddingHorizontal: Layout.titleGutter, paddingTop: 18 }}>
+          <Button
+            label={seat.gated ? seat.buttonLabel : saved ? 'In your agenda' : 'Add to agenda'}
+            accessibilityLabel={
+              seat.gated ? seat.buttonLabel : saved ? 'Remove from your agenda' : 'Add to your agenda'
+            }
+            icon={seat.barred ? undefined : seated ? 'checkmark' : 'plus'}
+            variant={saved || seat.barred ? 'secondary' : 'primary'}
+            disabled={seat.barred || (seat.gated && !seat.ready)}
+            busy={seatBusy}
+            onPress={onToggle}
+            style={{ flex: 1 }}
+          />
+          {calendar ? (
+            <SquareIconButton
+              icon="calendar"
+              label="Add to calendar"
+              onPress={() => setChoosingCalendar(true)}
             />
-            <Text variant="heading" tone={saved ? 'tint' : 'onAccent'}>
-              {saved ? 'In My Agenda' : 'Add to Agenda'}
-            </Text>
+          ) : null}
+        </View>
+
+        {seat.gated && !seat.barred && (seat.seatLine || seat.mySeatLine || seatMessage) ? (
+          <View style={{ gap: Spacing.xs, paddingHorizontal: Layout.titleGutter, paddingTop: 10 }}>
+            {seatMessage ? <Text tone="danger">{seatMessage}</Text> : null}
+            {seat.mySeatLine ? <Text>{seat.mySeatLine}</Text> : null}
+            {seat.seatLine ? <Text tone="secondary">{seat.seatLine}</Text> : null}
           </View>
-        </Pressable>
+        ) : null}
 
         {/*
-          A *different* feature from the button above, and drawn so it reads that
-          way: no fill, so it never competes with the primary action, and a plain
-          `calendar` glyph rather than the calendar-plus one the agenda uses for
-          "Add to Agenda". The agenda is this app's own schedule; this exports
-          the session to Google, Outlook or the phone's own calendar, which is
-          the thing the app had no answer for at all.
+          The video sits above the tabs, not inside About (T540), so it keeps
+          playing while somebody reads or asks questions: Q&A and polls are
+          under the player, the way a livestream is watched. It renders
+          nothing for the sessions that have no stream or recording.
         */}
-        {calendar ? (
-          <Pressable
-            onPress={() => setChoosingCalendar(true)}
-            accessibilityRole="button"
-            accessibilityHint="Choose Google, Outlook or a downloadable calendar file"
-            style={({ pressed }) => ({
-              backgroundColor: pressed ? colors.surfacePressed : colors.surface,
-              borderWidth: 1,
-              borderColor: colors.border,
-              borderRadius: Radius.md,
-              paddingVertical: Spacing.md,
-              alignItems: 'center',
-              minHeight: HIT_TARGET,
-              justifyContent: 'center',
-            })}>
-            <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
-              <Icon name="calendar" size={20} color={colors.tint} />
-              <Text variant="heading" tone="tint">
-                Add to My Calendar
-              </Text>
-            </View>
-          </Pressable>
-        ) : null}
+        <SessionWatch session={session} style={{ paddingHorizontal: Spacing.md, paddingTop: 16 }} />
 
-        {session.description ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="heading">About</Text>
-            <Text>{session.description}</Text>
+        {tabs.length > 1 ? (
+          <UnderlineTabs tabs={tabs} value={current} onChange={setTab} />
+        ) : (
+          <View style={{ height: 8 }} />
+        )}
+
+        {current === 'about' ? (
+          <View style={{ gap: 0, paddingTop: 16 }}>
+            {session.description ? (
+              <Text variant="paragraph" tone="body" style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 4 }}>
+                {session.description}
+              </Text>
+            ) : null}
+            {speakerList.length ? (
+              <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: 18, gap: 10 }}>
+                {speakerList.map((sp, i) => (
+                  <SpeakerRow key={sp.id || `${sp.name}-${i}`} speaker={sp} />
+                ))}
+              </View>
+            ) : null}
+            {sessionMaterials.length ? (
+              <View style={{ paddingTop: 8 }}>
+                <SectionHeader>Materials</SectionHeader>
+                {sessionMaterials.map((d, i, arr) => (
+                  <ListRow
+                    key={d.id}
+                    title={d.title}
+                    subtitle={d.description}
+                    meta={[kindLabel(d.kind), linkHost(d.url)].filter(Boolean).join(', ')}
+                    chevron
+                    first={i === 0}
+                    last={i === arr.length - 1}
+                    style={{ marginHorizontal: Layout.cardGutter }}
+                    onPress={() => {
+                      Linking.openURL(d.url).catch((e: unknown) => {
+                        console.warn('[session] could not open', d.url, e);
+                      });
+                    }}
+                  />
+                ))}
+              </View>
+            ) : null}
           </View>
         ) : null}
 
-        {session.pollsEnabled ? <SessionPoll sessionId={session.id} /> : null}
-
-        {session.qaEnabled ? <SessionQA sessionId={session.id} /> : null}
-
-        {speakers.length || session.speakerNames?.length ? (
-          <View style={{ gap: Spacing.sm }}>
-            <Text variant="heading">
-              {speakers.length > 1 ? 'Speakers' : 'Speaker'}
-            </Text>
-            {(speakers.length
-              ? speakers
-              : (session.speakerNames ?? []).map((n) => ({ id: n, name: n }) as Speaker)
-            ).map((sp) => (
-              <View
-                key={sp.id}
-                style={{
-                  backgroundColor: colors.surface,
-                  borderRadius: Radius.md,
-                  borderWidth: 1,
-                  borderColor: colors.border,
-                  padding: Spacing.md,
-                  gap: Spacing.xs,
-                }}>
-                <Text variant="heading">{sp.name}</Text>
-                {sp.title || sp.company ? (
-                  <Text variant="caption" tone="secondary">
-                    {[sp.title, sp.company].filter(Boolean).join(' · ')}
-                  </Text>
-                ) : null}
-                {sp.bio ? <Text variant="caption">{sp.bio}</Text> : null}
-              </View>
-            ))}
+        {current === 'qa' ? (
+          <View style={{ padding: Spacing.md }}>
+            <SessionQA sessionId={session.id} />
+          </View>
+        ) : null}
+        {current === 'poll' ? (
+          <View style={{ padding: Spacing.md }}>
+            <SessionPoll sessionId={session.id} />
           </View>
         ) : null}
       </Screen>
-
       {calendar ? (
         <CalendarSheet
           visible={choosingCalendar}
@@ -587,5 +662,184 @@ export default function SessionDetailScreen() {
         />
       ) : null}
     </>
+  );
+}
+
+type SessionTab = 'about' | 'qa' | 'poll';
+
+/** The invisible part of a session tab's target; see `UnderlineTabs`. */
+const TAB_SLOP = { top: 4, bottom: 4, left: 12, right: 12 };
+
+/** `?section=qa` from a link (Home's "Ask a question", the preview tour) or About. */
+function asTab(value: string | undefined): SessionTab {
+  return value === 'qa' || value === 'poll' ? value : 'about';
+}
+
+/** A clock or pin glyph beside one line of session facts. */
+function MetaLine({ icon, children }: { icon: IconName; children: string }) {
+  const colors = useTheme();
+  return (
+    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+      <Icon name={icon} size={18} weight="regular" color={colors.textTertiary} />
+      <Text variant="callout" style={{ flex: 1 }}>
+        {children}
+      </Text>
+    </View>
+  );
+}
+
+/**
+ * About / Q&A / Poll: 15pt labels with a 2pt accent underline under the
+ * selected one and a hairline under the row. A `tablist`, so a screen reader
+ * says "Q&A, tab, 2 of 3".
+ */
+function UnderlineTabs({
+  tabs,
+  value,
+  onChange,
+}: {
+  tabs: { key: SessionTab; label: string; count?: number }[];
+  value: SessionTab;
+  onChange: (next: SessionTab) => void;
+}) {
+  const colors = useTheme();
+  return (
+    <View
+      accessibilityRole="tablist"
+      style={{
+        flexDirection: 'row',
+        gap: 24,
+        marginHorizontal: Layout.titleGutter,
+        marginTop: 22,
+        borderBottomWidth: HAIRLINE,
+        borderBottomColor: colors.hairline,
+      }}>
+      {tabs.map((t) => {
+        const selected = t.key === value;
+        return (
+          <Pressable
+            key={t.key}
+            onPress={() => onChange(t.key)}
+            accessibilityRole="tab"
+            accessibilityState={{ selected }}
+            accessibilityLabel={
+              t.count ? `${t.label}, ${t.count} ${t.count === 1 ? 'question' : 'questions'}` : t.label
+            }
+            // Drawn 36 high and as wide as the label ("Poll" is 26pt). The
+            // slop takes every tab to 44 by at least 44: 4 above and below,
+            // and half of the 24pt gap on each side, so neighbours never
+            // overlap.
+            hitSlop={TAB_SLOP}
+            style={{
+              ...webSlop({}, TAB_SLOP),
+              minHeight: HIT_TARGET - 8,
+              justifyContent: 'flex-end',
+              paddingBottom: 10,
+              borderBottomWidth: 2,
+              borderBottomColor: selected ? colors.accent : 'transparent',
+              marginBottom: -HAIRLINE,
+            }}>
+            <Text
+              variant="callout"
+              style={{
+                fontWeight: selected ? '600' : '500',
+                color: selected ? colors.text : colors.textSecondary,
+              }}>
+              {t.label}
+              {t.count ? <Text variant="callout" tone="tertiary">{` ${t.count}`}</Text> : null}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/**
+ * A speaker as a card row: avatar, name, title and company, and a chevron to
+ * their profile. Names cached on the session with no speaker document behind
+ * them are shown without the link.
+ */
+function SpeakerRow({ speaker }: { speaker: Speaker }) {
+  const colors = useTheme();
+  const router = useRouter();
+  const line = [speaker.title, speaker.company].filter(Boolean).join(', ');
+  const body = (pressed: boolean) => (
+    <View
+      style={{
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        paddingHorizontal: 14,
+        paddingVertical: 12,
+        borderRadius: Radius.lg,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
+        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+      }}>
+      <Avatar name={speaker.name} photoURL={speaker.photoURL} seed={speaker.id} company={speaker.company} />
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="heading" style={{ fontSize: 15, lineHeight: 20 }}>
+          {speaker.name}
+        </Text>
+        {line ? (
+          <Text variant="subhead" tone="secondary">
+            {line}
+          </Text>
+        ) : null}
+      </View>
+      {speaker.id ? <Chevron /> : null}
+    </View>
+  );
+  if (!speaker.id) return body(false);
+  return (
+    <Pressable
+      onPress={() => router.push({ pathname: '/people/speaker/[id]', params: { id: speaker.id } })}
+      accessibilityRole="button"
+      accessibilityLabel={line ? `${speaker.name}, ${line}` : speaker.name}>
+      {({ pressed }) => body(pressed)}
+    </Pressable>
+  );
+}
+
+/**
+ * Share, in the session header as the design has it: the system share sheet
+ * with the title, the day and time in the event's zone, the room and a link to
+ * the session on the website. Cancelling the sheet is not an error.
+ */
+function ShareButton({ session, agendaPublic }: { session: Session; agendaPublic: boolean }) {
+  const colors = useTheme();
+  const onPress = () => {
+    const content = sessionShareContent(
+      {
+        id: session.id,
+        title: session.title,
+        day: session.day,
+        startsAtLocal: session.startsAtLocal,
+        endsAtLocal: session.endsAtLocal,
+        timeZone: session.timeZone,
+        roomName: session.roomName,
+        startsAtMs: session.startsAt?.toMillis?.() ?? null,
+      },
+      SITE_ORIGIN,
+      // The website has no demo sessions to link to (T522).
+      agendaPublic && !isDemoConference(),
+    );
+    void Share.share({ title: content.title, message: content.message }).catch(() => undefined);
+  };
+  return (
+    <Pressable
+      onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel="Share"
+      style={({ pressed }) => ({
+        minWidth: HIT_TARGET,
+        minHeight: HIT_TARGET,
+        alignItems: 'center',
+        justifyContent: 'center',
+        opacity: pressed ? 0.5 : 1,
+      })}>
+      <Icon name="square.and.arrow.up" size={22} color={colors.tint} />
+    </Pressable>
   );
 }

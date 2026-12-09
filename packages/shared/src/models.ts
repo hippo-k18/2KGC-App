@@ -1,5 +1,7 @@
-import type { CommunityCategory } from "./community.js";
+import type { PricePhase } from "./price-phases.js";
 import type { SettingsKey, SettingsValues } from "./settings.js";
+import type { StreamProvider, StreamState } from "./stream-core.js";
+import type { ReportReason, ReportTargetType } from "./moderation-core.js";
 
 /**
  * A structural stand-in for `firebase/firestore`'s `Timestamp` (and the
@@ -52,8 +54,13 @@ export interface BaseDoc {
  * with a size weight each — Platinum 3, Gold 2, Silver 1, Bronze 1. There is no
  * Diamond tier and no startup tier. Read in that order, this union is also the
  * sort order, so nothing needs a separate ranking table beyond `TIER_ORDER`.
+ *
+ * Those four are now the defaults rather than the whole set. The tier list is
+ * `settings/sponsorTiers`, edited on Sponsor Tiering, and this field holds the
+ * `id` of one entry — so the type is a string, and order and display name come
+ * from `sponsor-tiers.ts`, never from this value.
  */
-export type SponsorTier = "platinum" | "gold" | "silver" | "bronze";
+export type SponsorTier = string;
 export type SkillLevel = "beginner" | "intermediate" | "advanced";
 export type SessionFormat =
   | "keynote"
@@ -62,6 +69,14 @@ export type SessionFormat =
   | "workshop"
   | "poster"
   | "social";
+
+/**
+ * What a submitter can offer work as on a call (T276). The agenda's own
+ * formats plus two the call for speakers takes and the agenda has no format
+ * for: the HCLS symposium and tools and demonstrations. Promotion onto the
+ * agenda maps those two onto a talk (`agendaFormat` in cfp-core).
+ */
+export type CallSessionType = SessionFormat | "hcls" | "demo";
 
 /**
  * A person may hold several of these at once, which is why this is a list and
@@ -89,11 +104,26 @@ export type PublishStatus = "draft" | "published" | "cancelled";
 export interface UserDoc extends BaseDoc {
   email: string;
   name: string;
+  /**
+   * Made by an app sign-in (Google or emailed code) for an address with no
+   * ticket (T477/T478). Written by the server only; no client may set or clear
+   * it (it is not on the `users` update allowlist). Organizer attendee views
+   * leave such a profile out unless a registration exists for its address, so
+   * the attendee list, segments, exports and "all attendees" mail stay ticket
+   * holders plus the staff and speaker profiles they always included. Cleared
+   * when the address gets a ticket.
+   */
+  appOnly?: boolean;
   photoURL?: string;
   title?: string;
   company?: string;
   bio?: string;
   interests: string[];
+  /**
+   * LinkedIn and X (T509), each in the one canonical form `social-links.ts`
+   * produces and the rules require. `github` and `website` were never written
+   * by anything and the rules refuse them.
+   */
   social?: { linkedin?: string; x?: string; github?: string; website?: string };
   /** False until onboarding is completed. */
   onboarded: boolean;
@@ -113,6 +143,31 @@ export interface UserDoc extends BaseDoc {
   };
   /** Written only by Cloud Functions; mirrored into the custom claim. */
   roles: Role[];
+  /**
+   * This account's own registration, as an id — the pointer `firestore.rules`
+   * needs to find out which ticket the caller holds.
+   *
+   * ── Why a pointer the client writes, and why that is safe ──────────────────
+   *
+   * Gating a stream by ticket type means a rule has to answer "what ticket does
+   * this token hold", and nothing in the token says. The ticket is on
+   * `registrations/{id}`, whose id is `reg_` + sha256(email) — and the rules
+   * language has no hash function, so a rule cannot address the caller's own
+   * registration from their address. The seat rules get around it by having the
+   * client name the registration *in the write*; a read has no such field, only
+   * the document path, so the pointer has to be stored.
+   *
+   * It is written by the app, so it is not trusted, and it does not need to be:
+   * the rule reads the registration this points at and then checks that it
+   * belongs to the caller with `registrationIsMine()` — the same address fold
+   * the badge uses. Pointing it at somebody else's registration gets a denial,
+   * not their ticket.
+   *
+   * Absent on every profile written before 2026-09-23, and absent reads as "no
+   * ticket type known", which passes an unrestricted stream and is refused by a
+   * restricted one. That is the safe direction.
+   */
+  registrationId?: string;
   /**
    * True while this account still holds the temporary password it was
    * provisioned with, and the app must not let the attendee past the change
@@ -147,6 +202,32 @@ export interface UserDoc extends BaseDoc {
    * two situations the attendee is in. Cleared together with it.
    */
   mustSetPassword?: boolean;
+  /**
+   * When this attendee answered the event code prompt.
+   *
+   * Its presence is the whole of it: the prompt is asked once, and this is how
+   * the app remembers it was. It is not a credential and nothing gates on it —
+   * `firestore.rules` lets the owner write it once and never move it, so a
+   * client can record its own answer and cannot un-join anybody, itself
+   * included.
+   *
+   * Absent on every account that signed in before a code was set, and on every
+   * account while no code is required. An organizer who switches the code on
+   * mid-event is asking the whole room, not only the people who arrive after —
+   * so absent means "ask", and that is the intended direction.
+   */
+  joinedAt?: Timestamp;
+  /**
+   * When this account finished or dismissed the first-run welcome (T498), so
+   * it is shown once per account. Absent until then. Written once by the app.
+   */
+  welcomedAt?: Timestamp;
+  /**
+   * @deprecated Since T498 there is one graph avatar for everyone and no
+   * picker, so the app neither writes nor reads this. Older builds wrote an
+   * integer from 0 to 3, and the rules still accept it so they keep saving.
+   */
+  avatarVariant?: number;
 }
 
 /**
@@ -165,6 +246,13 @@ export interface DirectoryDoc {
   company?: string;
   photoURL?: string;
   interests: string[];
+  /** @deprecated See `UserDoc.avatarVariant`. Older builds still write it. */
+  avatarVariant?: number;
+  /**
+   * The profile's LinkedIn and X links (T509), canonical URLs only
+   * (`publicSocial` in social-links.ts). Absent when there are none.
+   */
+  social?: { linkedin?: string; x?: string };
   updatedAt: Timestamp;
 }
 
@@ -176,7 +264,29 @@ export interface DirectoryDoc {
  * illegal Firestore path segment; and an email-keyed collection is a membership
  * oracle — anyone who can attempt a read learns who holds a ticket.
  */
+/** One extra ticket on a registration. See `RegistrationDoc.extras`. */
+export interface RegistrationExtra {
+  /** `ticketTypes` id, e.g. `workshops`. */
+  tierId: string;
+  /** The tier's name when it was added, e.g. "Workshops". */
+  name: string;
+  /** The order that paid for it. Absent on one an organizer added by hand. */
+  orderId?: string;
+  /** The seat on that order, for a cart that bought it beside other tickets. */
+  seat?: number;
+  addedAt: Date | Timestamp;
+}
+
 export interface RegistrationDoc extends BaseDoc {
+  /**
+   * The paid order and seat this ticket came from, when it came from one.
+   * Written by `ensureRegistration` when a purchase passes them, and read back
+   * so a replayed webhook updates this ticket rather than issuing another. One
+   * address can hold several tickets, each with its own `orderId` and `seat`.
+   * Absent on imported, hand-added and pre-2026-09-26 registrations.
+   */
+  orderId?: string;
+  seat?: number;
   /**
    * The six-digit password this registration's account was provisioned with,
    * held only until the attendee replaces it.
@@ -200,17 +310,115 @@ export interface RegistrationDoc extends BaseDoc {
   /** Addresses an attendee may also sign in with — assistants, forwards, aliases. */
   altEmails: string[];
   name?: string;
+  /**
+   * What an organizer typed for a badge, from Attendees. The attendee's own
+   * profile (`users/{uid}`) wins wherever both exist; these are what a ticket
+   * holder who never opens the app is printed with.
+   */
+  title?: string;
+  company?: string;
   ticketType?: string;
+  /**
+   * Extra tickets added to this badge after it was issued, such as Workshops
+   * bought in December by somebody who bought Main Conference in October. One
+   * person keeps one registration, one QR code and one claim code; each extra
+   * names the tier and the order that paid for it, so refunding that order
+   * takes off exactly this entry. `ticketType` stays the admission ticket.
+   * Written only by the server (`ensureRegistration`, `removeOrderExtras` and
+   * `releaseAdmission` in `@kgc/scripts`). Absent on a badge with no extras.
+   *
+   * A Workshops-only badge (2026-10-07) has `ticketType: "Workshops"` and no
+   * extras. A conference ticket bought later joins it: `ticketType` becomes
+   * the conference ticket and Workshops moves in here, keeping its order.
+   */
+  extras?: RegistrationExtra[];
+  /**
+   * `extras[].name`, kept in step with `extras` by the same writes. A plain
+   * list because `firestore.rules` checks session access with
+   * `hasAny`, and rules cannot map over a list of maps.
+   */
+  extraNames?: string[];
+  /**
+   * Orders whose admission ticket was refunded or disputed while the badge
+   * stayed active for an extra still paid for: Main Conference refunded on a
+   * "Main Conference + Workshops" badge, leaving it Workshops-only
+   * (2026-10-07). Written by `releaseAdmission`, and what makes a replay of
+   * that refund leave the badge alone.
+   */
+  releasedAdmissions?: string[];
   status: "active" | "cancelled" | "transferred";
+  /**
+   * The two ends of a transfer, or of a corrected address. A registration's id
+   * is derived from its email, so moving a ticket to another address is a new
+   * document rather than an edit, and these are the only link between the two.
+   */
+  transferredTo?: string;
+  transferredFrom?: string;
+  /**
+   * Present while an organizer's cancellation is holding a paid seat out of
+   * `quantitySold`. Names the order and tier it was taken from, so reinstating
+   * puts back exactly what cancelling released. See `OrderDoc.releasedSeats`.
+   */
+  seatRelease?: { orderId: string; ticketTypeId: string };
+  /**
+   * The same for the extras on the badge (Workshops), each from the order that
+   * paid for it: cancelling a Main Conference + Workshops badge gives both
+   * seats back, and reinstating takes both again.
+   */
+  extraSeatReleases?: { orderId: string; ticketTypeId: string }[];
   /** Set once the holder has signed in and claimed the registration. */
   claimedByUid?: string;
+  /**
+   * The shared demo login handed out with the Expo Go QR code (T223). Its badge
+   * works in the app, but it is not a person coming to the event, so the
+   * dashboard leaves it out of attendee counts and check-in totals.
+   */
+  demo?: boolean;
   /** Printed on the badge as a fallback sign-in door for a wrong-address attendee. */
   claimCode?: string;
+  /**
+   * This attendee's own referral code, e.g. `KGC27-7QF2`. Minted at fulfilment
+   * by `ensureReferralCode` and reserved in `referralCodes/{code}`, which is what
+   * keeps it unique. It goes into the personal link in the confirmation email's
+   * "Bring your team" block.
+   */
+  referralCode?: string;
+  /**
+   * Who brought this attendee: the referral code their buyer arrived with. Only
+   * ever written for a code that resolved to somebody else, and never
+   * overwritten, so a replayed webhook cannot move the credit. See
+   * `scripts/src/lib/referrals.ts`.
+   *
+   * ⚠️ The code only, never the referrer's registration id. The holder can read
+   * this document, and a registration id is a hash of an email address, so it
+   * would let them confirm a guessed address for their referrer. The owner is
+   * resolved server-side through `referralCodes/{code}`, which no client reads.
+   */
+  referredBy?: { code: string; at: Date | Timestamp };
+  /**
+   * The `utm_*` values on the link the buyer arrived through, kept as a backup
+   * to `referredBy` for links shared onward or pasted without the code.
+   */
+  utm?: { source?: string; medium?: string; campaign?: string };
   /**
    * Random and opaque, and the only thing that goes into a badge QR. A uid in a
    * QR payload would let anyone who photographs a badge learn an identity.
    */
   qrSecret: string;
+
+  /**
+   * The organizer's label for this person: an id from `settings/
+   * attendeeCategories`, the name it had when it was set, and who set it.
+   *
+   * `category` is a copy on purpose. The holder's phone can read this document
+   * and cannot read the settings bag, so the name travels with the ticket; a
+   * rename on the dashboard rewrites it. `categorySource: "manual"` is what
+   * stops a repeat purchase from undoing a hand assignment. Not a role and not
+   * a claim: nothing in `firestore.rules` reads it.
+   */
+  categoryId?: string;
+  category?: string;
+  categorySource?: "manual" | "ticket";
 
   /**
    * Answers to the registration question form, keyed by `QuestionFieldDef.id`.
@@ -227,15 +435,29 @@ export interface RegistrationDoc extends BaseDoc {
    * not orphan every answer already given to it.
    */
   answers?: Record<string, string | string[] | boolean>;
+  /**
+   * Set by the Resend webhook when mail to this address bounced, or the reader
+   * marked it as spam. Shown beside the attendee on the dashboard, so the desk
+   * can answer "I never got my ticket" with "it bounced".
+   */
+  bouncedAt?: Timestamp;
+  complainedAt?: Timestamp;
 }
 
 /**
  * One question on a registration form.
  *
- * A closed set of kinds, deliberately. An open builder with conditional logic
- * is the project Whova has been iterating on for years; a fixed set covers
- * dietary requirements, t-shirt size, job function and a consent box, which is
- * what a conference actually asks.
+ * A closed set of kinds, deliberately. An open builder is the project Whova has
+ * been iterating on for years; a fixed set covers dietary requirements, t-shirt
+ * size, job function and a consent box, which is what a conference actually
+ * asks.
+ *
+ * The one piece of logic it does carry is `showIf`, one level deep: a question
+ * revealed by a particular answer to an earlier choice or tick box. The shared
+ * builder in `@kgc/scripts/src/lib/question-forms.ts` has held the rules for it
+ * since the call for abstracts was built, and both forms use the same ones — a
+ * second notion of "is this question being asked?" is how a checkout comes to
+ * reject an answer its own page never showed a field for.
  */
 export interface QuestionFieldDef {
   /**
@@ -269,6 +491,14 @@ export interface QuestionFieldDef {
    * form's audience — which is what most questions want.
    */
   ticketTypeIds?: string[];
+  /**
+   * Present on a sub-question: the earlier answer that reveals it.
+   *
+   * Sub-questions live in the same flat `fields` array as everything else rather
+   * than nested inside their parent, because answers are a flat map keyed by
+   * field id at every depth. One level deep, and the validator enforces that.
+   */
+  showIf?: FieldTrigger;
   order: number;
 }
 
@@ -329,7 +559,7 @@ export interface FieldTrigger {
  * is a valid `FormFieldDef`, so `questionForms/{audience}` documents flow
  * through the shared builder untouched and every existing caller keeps its own
  * narrower type. Nothing changes for registration until somebody defines a field
- * that uses one of the three properties below.
+ * that uses one of the two properties below.
  *
  * The builder, the validator and the version planner that operate on this shape
  * live in `@kgc/scripts/src/lib/question-forms.ts` rather than here, for the
@@ -352,15 +582,12 @@ export interface FormFieldDef extends Omit<QuestionFieldDef, "kind"> {
   maxLength?: number;
   /** Who may see the answer. Absent means `organizers`. */
   visibility?: FieldVisibility;
-  /**
-   * Present on a sub-question: the parent answer that reveals it.
-   *
-   * Sub-questions live in the same flat `fields` array as everything else rather
-   * than nested inside their parent, because answers are a flat map keyed by
-   * field id at every depth. The nesting is one level deep and the validator
-   * enforces that.
+  /*
+   * `showIf` is inherited from `QuestionFieldDef` rather than declared here.
+   * It started on this type, for the call for abstracts, and moved up when the
+   * registration form began using it too — one declaration, so the two forms
+   * cannot drift into two shapes of the same idea.
    */
-  showIf?: FieldTrigger;
 }
 
 /**
@@ -519,23 +746,226 @@ export interface SessionDoc extends BaseDoc {
   qaEnabled: boolean;
   pollsEnabled: boolean;
   /**
-   * Absent means uncapped.
+   * Seats. Absent or 0 means uncapped.
    *
-   * ⚠️ **Nothing enforces this.** This comment used to read "enforced in a
-   * transaction, not by rules"; there is no such transaction. Nothing in
-   * `app/`, `apps/web/`, `apps/organizer/` or `functions/` reads this field
-   * except `conflicts-core.ts`, which only warns when a cap exceeds what the
-   * room seats. Adding a session to a schedule writes a private
-   * `savedSessions` bookmark with no count and no ceiling, so an attendee can
-   * save a full workshop and nothing objects.
-   *
-   * It is therefore a **stated intent**, useful for planning and for the
-   * over-capacity warning, and it is not a limit. `attendees/session-cap` says
-   * so on screen. Making it real needs a counter and a transaction that does
-   * not exist yet — and a decision about what happens at the door when somebody
-   * turns up to a session they were never counted into.
+   * Enforced twice: the app takes a seat in a transaction over
+   * `sessionSeats/{sessionId}`, and `firestore.rules` re-checks the same
+   * arithmetic with `getAfter()`, so a hand-built request cannot take seat 41
+   * of 40. The cases live in `session-seats.ts` beside this file. Lowering a
+   * cap below the seats already taken removes nobody; the session just stops
+   * promoting from its waitlist until it is back under.
    */
   capacity?: number;
+  /**
+   * Ticket types that may take a seat, as the names `RegistrationDoc.ticketType`
+   * holds. Absent or empty means every ticket. Names rather than ticket type
+   * ids because the registration carries the name and the rules compare the
+   * two directly. Edited on Attendees, Ticket Session Mapping.
+   */
+  eligibleTicketTypes?: string[];
+  /**
+   * That this session has a stream, and how it is running. Display only.
+   *
+   * ── Why a flag here and the link in a subcollection ─────────────────────────
+   *
+   * `firestore.rules` filters documents, not fields (see the security model in
+   * `AGENTS.md`), so a stream URL restricted to one ticket tier cannot live on
+   * the session document — every attendee may read a published session, and a
+   * field on it is a field they have. The URL lives in
+   * `sessions/{id}/watch/{stream|recording}`, which is gated on its own.
+   *
+   * What is left here is the part that is not a secret: that something is on,
+   * and whether it needs a particular ticket. That is what an agenda row needs
+   * to draw a "Live now" pill without a second read per session, and what the
+   * dashboard's Streaming Setup counts. Absent means no stream has been set up.
+   *
+   * Written only by the dashboard, alongside the watch document, and cleared
+   * with `FieldValue.delete()` rather than by omission — under `merge` an
+   * `undefined` writes no key at all (AGENTS.md gotcha 9), so a removed stream
+   * would leave a "Live now" pill on the agenda for ever.
+   */
+  streamState?: "scheduled" | "live" | "ended";
+  /**
+   * Who hosts the stream: `youtube`, `vimeo`, `zoom` or `embed` (T540). Not a
+   * secret, and on the session so Watch can offer "Join in app" for a Zoom
+   * session without reading every gated stream document. Written and cleared
+   * beside `streamState`.
+   */
+  streamProvider?: "youtube" | "vimeo" | "zoom" | "embed";
+  /** A recording exists for this session. The link itself is gated. */
+  hasRecording?: boolean;
+  /**
+   * The stream or the recording names ticket types. The agenda says "included
+   * with your ticket" or does not, without anybody having to be refused first.
+   */
+  watchRestricted?: boolean;
+  /**
+   * The ticket type **names** that may watch this session live, and the ones
+   * that may watch the recording. Empty or absent means every ticket type.
+   *
+   * ── Why the names are out here and the links are not ────────────────────────
+   *
+   * The link is the thing that is sold; the tier that bought it is on the
+   * website's pricing page. So the names are not a secret, and a reader who is
+   * about to be refused needs them: "this is for All Access and Gold tickets"
+   * is something a person can act on, and "you are not allowed to watch this"
+   * is not. They cannot be read out of the watch document itself, because the
+   * whole point of that document is that the reader who needs this sentence is
+   * the one being denied it.
+   *
+   * Two lists rather than one union, and that distinction is load-bearing: a
+   * free live stream with a recording sold to the video-library tiers is the
+   * ordinary arrangement here, and a union would put "not on your ticket" on a
+   * stream anybody may watch. `watchRestricted` stays as the one-bit summary
+   * the dashboard already counts.
+   *
+   * Written by the dashboard beside the watch documents, always either written
+   * or `FieldValue.delete()`d (AGENTS.md gotcha 9), so lifting a restriction
+   * really lifts it.
+   */
+  streamTicketTypes?: string[];
+  recordingTicketTypes?: string[];
+  /**
+   * When the recording stops being available, if it ever does.
+   *
+   * Out here for the same reason as the names: a list of recordings has to be
+   * able to say "available until 31 December" without one gated read per row,
+   * and a reader whose library has closed is owed the date rather than a
+   * refusal. The authoritative window is still the one on the recording
+   * document, which is what the player checks.
+   */
+  recordingUntil?: Timestamp;
+  /**
+   * The `sponsors/{id}` that sponsors this session (T523). The agenda, the
+   * session screen and Watch draw "Sponsored by <name>" from the sponsor
+   * document itself, so a new logo shows without touching the session. Absent
+   * means not sponsored; cleared with `FieldValue.delete()` (gotcha 9).
+   */
+  sponsorId?: string;
+}
+
+/**
+ * `sessions/{sessionId}/watch/{WATCH_STREAM_DOC}` — where to watch this session
+ * live, and who may.
+ *
+ * A subcollection document rather than fields on the session, because rules
+ * filter documents and not fields, and this is the one thing about a session
+ * that is not for everybody. The session carries `streamState` so the agenda
+ * can say a talk is live without being allowed to say where.
+ *
+ * Server-written. Every write is the dashboard with the Admin SDK; the client
+ * rule is read-only, and the read is the ticket check.
+ */
+export interface SessionStreamDoc {
+  eventId: string;
+  sessionId: string;
+  provider: StreamProvider;
+  /**
+   * What the organizer pasted, kept verbatim so the editor round-trips and so
+   * a mis-parse can be diagnosed from the document rather than from memory.
+   * Nothing renders it.
+   */
+  source: string;
+  /** Normalised by `parseStreamSource`. Where a person watches it. */
+  watchUrl: string;
+  /** Normalised. Equal to `watchUrl` when the provider refuses to be framed. */
+  embedUrl: string;
+  /** The provider's own id, where it has one. */
+  videoId?: string;
+  /** False for Zoom, which sends `X-Frame-Options` and cannot be embedded. */
+  embeddable: boolean;
+  state: StreamState;
+  /**
+   * Ticket type **names** that may watch, as `RegistrationDoc.ticketType`
+   * holds them. Empty means every ticket type, and the writer always stores the
+   * array so that "I removed the restriction" cannot silently keep it.
+   */
+  allowedTicketTypes: string[];
+  updatedAt: Timestamp;
+}
+
+/**
+ * `sessionZoom/{sessionId}` — what joins a Zoom session, kept from clients
+ * (T540).
+ *
+ * Server-only: no `match` block in `firestore.rules`, so no client can read or
+ * list it, and the dashboard writes it with the Admin SDK beside the stream
+ * document. `POST /api/zoom/signature` reads it for an attendee who passes the
+ * same ticket check as the stream document and returns the passcode with a
+ * Meeting SDK signature. The stream document keeps only a link without `pwd`.
+ */
+export interface SessionZoomDoc {
+  eventId: string;
+  sessionId: string;
+  /** Digits, or null for a link that names no meeting (handoff only). */
+  meetingNumber: string | null;
+  kind: "meeting" | "webinar";
+  /** As attendees type it. '' when the organizer gave none. */
+  passcode: string;
+  /** The join link with its `pwd`, for the "Open in Zoom" fallback. */
+  joinUrl: string;
+  updatedAt: Timestamp;
+}
+
+/**
+ * `sessions/{sessionId}/watch/{WATCH_RECORDING_DOC}` — the recording, once
+ * there is one.
+ *
+ * Same document-level gating as the stream, and independent of it: a session
+ * may have a stream, a recording, both or neither, and the two are separate
+ * documents so an organizer can take the stream down without taking the
+ * recording with it.
+ */
+export interface SessionRecordingDoc {
+  eventId: string;
+  sessionId: string;
+  provider: StreamProvider;
+  source: string;
+  watchUrl: string;
+  embedUrl: string;
+  videoId?: string;
+  embeddable: boolean;
+  /** What the library lists it as. Defaults to the session title. */
+  title: string;
+  /** Absent when nobody typed one. Never 0 — 0 would read as an empty talk. */
+  durationSeconds?: number;
+  /** Absent means it is up as soon as it is saved. */
+  availableFrom?: Timestamp;
+  /** Absent means it stays up. The expiry a video library is usually sold with. */
+  availableUntil?: Timestamp;
+  allowedTicketTypes: string[];
+  updatedAt: Timestamp;
+}
+
+/**
+ * `sessionSeats/{sessionId}` — the seat counter for a capped or restricted
+ * session. Created by the first attendee to take a seat.
+ *
+ * A separate document and not fields on the session, because attendees write
+ * it and may not write a session.
+ */
+export interface SessionSeatsDoc {
+  eventId: string;
+  sessionId: string;
+  taken: number;
+  /** Uids waiting, first in line first. See `session-seats.ts` for why a list. */
+  waitlist: string[];
+  updatedAt: Timestamp;
+}
+
+/**
+ * `sessionSeats/{sessionId}/seats/{uid}` — one attendee's place, seated or
+ * waiting. Tied to a registration so a seat always belongs to a ticket.
+ */
+export interface SessionSeatDoc {
+  eventId: string;
+  sessionId: string;
+  uid: string;
+  registrationId: string;
+  status: "seated" | "waitlisted";
+  createdAt: Timestamp;
+  /** Set when a waitlisted seat becomes a real one. */
+  promotedAt?: Timestamp;
 }
 
 /** `speakers/{id}` */
@@ -586,6 +1016,22 @@ export interface SpeakerDoc extends BaseDoc {
   /** Set when the speaker also holds a ticket, so the two identities join up. */
   userId?: string;
   /**
+   * Kept off the website's speaker page, its speaker count and the app's
+   * People tab, while still being a speaker everywhere in the dashboard.
+   *
+   * Set on a speaker the call for papers creates the moment a submission is
+   * accepted (T249). Accepting is not announcing: Min's plan announces each
+   * week's speakers the week after, once a bio and a headshot are in, and a
+   * name with no photo appearing on the public page the second François
+   * clicks Accept is the opposite of that. Speaker Manager clears it.
+   * Absent means listed, which is every speaker that existed before this.
+   */
+  unlisted?: boolean;
+  /**
+   * ⚠️ Legacy: nothing writes this any more. Addresses live in
+   * `speakerContacts/{id}` (T252), and readers fall back to this field only so
+   * a record written before the move still has its address.
+   *
    * How to reach them before they hold a ticket.
    *
    * Contact details otherwise live only on `users`, joined by `userId` — which
@@ -600,6 +1046,117 @@ export interface SpeakerDoc extends BaseDoc {
    * whichever address they later bought a ticket with.
    */
   contactEmail?: string;
+}
+
+/**
+ * `speakerContacts/{speakerId}` — how to reach one speaker (T252).
+ *
+ * Off the speaker record because `speakers` is readable by every ticket
+ * holder and rules filter documents, not fields: an address on the speaker
+ * was an address anybody with the SDK could list. Server-only, read and
+ * written with the Admin SDK by the dashboard and the website.
+ */
+export interface SpeakerContactDoc {
+  eventId: string;
+  speakerId: string;
+  /** Lower case. */
+  email: string;
+  updatedAt: Timestamp;
+}
+
+/**
+ * What a speaker typed into their own profile link, before an organizer has
+ * looked at it.
+ *
+ * Every key is optional and an absent key means "they left it alone", which is
+ * not the same as "they cleared it" — an empty string is how the form says
+ * cleared, and the approval writes that through as a deletion. The two have to
+ * stay distinguishable or a speaker who only fixed their job title would wipe
+ * their own bio.
+ */
+export interface SpeakerProfileDraft {
+  title?: string;
+  company?: string;
+  bio?: string;
+  /**
+   * A link to a headshot, as typed.
+   *
+   * Not an upload. Files enter this project through one path only
+   * (`apps/organizer/src/lib/uploads.ts`), which holds the Admin SDK credential
+   * and lives in the dashboard; the public website has no writer for the bucket
+   * and must not grow one just for this form. So a speaker sends a link and the
+   * organizer, who already has the file picker on Speaker Manager, uploads the
+   * file if one is sent instead. The portal page says so rather than offering a
+   * control that cannot work.
+   */
+  photoURL?: string;
+  social?: { linkedin?: string; x?: string; website?: string };
+  /**
+   * `sessions/{id}` → the slides link for that one session.
+   *
+   * Keyed by session rather than a single field on the speaker because a
+   * speaker with a keynote and a workshop has two decks, and the field the
+   * agenda reads is `SessionDoc.slidesUrl`. Only sessions that already name
+   * this speaker are accepted; the approval re-checks that rather than trusting
+   * whatever keys arrived.
+   */
+  slides?: Record<string, string>;
+}
+
+/**
+ * Where one speaker's self-service link has got to.
+ *
+ * Deliberately linear, because it is a chase list and the only question an
+ * organizer asks is "who is still holding me up". `sent` is set when a link
+ * goes out, `opened` the first time the page is loaded, `submitted` when they
+ * press the button, and the last two when an organizer decides.
+ */
+export type SpeakerProfileEditStatus =
+  | "sent"
+  | "opened"
+  | "submitted"
+  | "approved"
+  | "rejected";
+
+/**
+ * `speakerProfileEdits/{speakerId}` — the self-service link for one speaker,
+ * what they sent back, and where it stands.
+ *
+ * Server-only, and `collections.ts` says why it is not a field on the speaker.
+ * Keyed by the speaker id so there is exactly one of these per speaker: a
+ * second submission replaces the first, which is what "I sent the wrong bio"
+ * should do.
+ */
+export interface SpeakerProfileEditDoc extends BaseDoc {
+  speakerId: string;
+  status: SpeakerProfileEditStatus;
+  /** When a link was last mailed, and to which address. */
+  linkSentAt?: Timestamp;
+  linkSentTo?: string;
+  openedAt?: Timestamp;
+  submittedAt?: Timestamp;
+  decidedAt?: Timestamp;
+  /** The organizer who approved or turned it down. */
+  decidedBy?: string;
+  /** An organizer's note on why it was turned down. Their record, not a reply. */
+  note?: string;
+  /**
+   * Epoch milliseconds. A link minted before this instant no longer opens.
+   *
+   * Milliseconds rather than a `Timestamp` because it is compared against the
+   * token's own `iat`, which is epoch ms — `scripts/src/lib/speaker-token.ts`
+   * has the argument for keeping revocation out of the token and here instead.
+   */
+  linksValidFrom?: number;
+  /** The last thing they sent. Kept after a decision, as the record of it. */
+  draft?: SpeakerProfileDraft;
+  /**
+   * Accepted submissions this speaker is still sending details for, so the
+   * self-service page can ask for the final title and description before any
+   * session exists. Server-only, like the rest of this document: submission
+   * ids must not reach the public `speakers` record.
+   */
+  submissionIds?: string[];
 }
 
 /** `sessions/{sessionId}/materials/{id}` */
@@ -648,6 +1205,12 @@ export interface ThreadDoc {
   lastMessage?: string;
   lastMessageAt?: Timestamp;
   lastSenderId?: string;
+  /**
+   * The message `lastMessage` previews. The rules require it on every client
+   * write that changes the summary, and the message must be created in the
+   * same batch (T459). Absent on threads written before that, or by the desk.
+   */
+  lastMessageId?: string;
   /** Unread count per participant uid. */
   unread: Record<string, number>;
 }
@@ -657,17 +1220,22 @@ export interface MessageDoc {
   senderId: string;
   body: string;
   sentAt: Timestamp;
+  /**
+   * Set by an organizer from the dashboard's Reports queue (Admin SDK; the
+   * rules let no client edit a message). The app leaves hidden messages out.
+   */
+  hidden?: boolean;
 }
 
 /** `communityPosts/{id}` */
 export interface CommunityPostDoc extends BaseDoc {
   authorId: string;
   /**
-   * One of `COMMUNITY_CATEGORIES`, which also carries the name each id is
-   * printed under. The union used to be spelled out here and the labels lived
-   * in three separate consts; see `community.ts` for why they are one list now.
+   * The topic this post is filed under: a `communityTopics` id, which for the
+   * built-in topics is also the old category id (T541, `community-topics.ts`).
+   * A plain string because attendees create topics.
    */
-  category: CommunityCategory;
+  category: string;
   title: string;
   body: string;
   editedAt?: Timestamp;
@@ -679,12 +1247,60 @@ export interface CommunityPostDoc extends BaseDoc {
 }
 
 /**
- * `communityPosts/{postId}/reactions/{uid}` — one document per reacting user.
+ * `communityTopics/{key}` (T541). A topic people file posts under.
+ *
+ * The id is `topicKey(title)` (`community-topics.ts`), so one name is one
+ * topic. Created by a person, from the composer or the New topic button;
+ * after that only the post counter moves from a client, and only an organizer
+ * (on the dashboard) renames, pins, hides or deletes it. Its creator may
+ * delete it while it is empty.
+ */
+export interface CommunityTopicDoc {
+  eventId: string;
+  title: string;
+  description?: string;
+  /** The creator's uid. */
+  createdBy?: string;
+  status: "visible" | "hidden" | "removed";
+  /** Listed above the rest. Organizers only. */
+  pinned?: boolean;
+  /**
+   * Posts filed here, moved by the poster's own client in the same batch as
+   * the post (the rules check the pair), so a topic's creator can be told
+   * whether it is empty. Never decremented: a hidden post still counts.
+   */
+  postCount: number;
+  lastPostAt?: Timestamp;
+  lastPostId?: string;
+  createdAt: Timestamp;
+  updatedAt?: Timestamp;
+}
+
+/**
+ * `communityTopicQuota/{uid}` (T541): how many topics this person has created
+ * today. Moved in the same batch as each topic they create; the rules allow
+ * `TOPICS_PER_DAY` per UTC day.
+ */
+export interface CommunityTopicQuotaDoc {
+  /** UTC day number (`utcDayIndex`). */
+  day: number;
+  count: number;
+  lastTopicId: string;
+}
+
+/**
+ * `communityPosts/{postId}/reactions/{uid}__{key}`, and the same under
+ * `replies/{replyId}/reactions/`: one document per person per emoji (T498).
  *
  * A subcollection rather than a map on the post, because security rules cannot
  * verify that a writer only touched their own entry inside an array or nested
- * map. Keying by uid makes "you may only write your own reaction" trivially
- * enforceable.
+ * map. The id is `{uid}__{key}`: since T505 the key is the emoji's code points
+ * in hex (`reaction-emoji.ts`), and build 4's short names from
+ * `COMMUNITY_REACTIONS` still pass, so a person holds each emoji once and only
+ * their own.
+ *
+ * Documents from before T498 are keyed by the bare uid and carry 👍. They still
+ * read, count, and can be deleted by their owner; nothing new is written there.
  */
 export interface PostReactionDoc {
   uid: string;
@@ -706,8 +1322,46 @@ export interface PostReactionDoc {
 export interface CommunityReplyDoc {
   authorId: string;
   body: string;
+  /**
+   * The reply this one answers, in the same post (T498). Absent for a reply
+   * to the post itself. Set once on create; the rules check the parent exists.
+   */
+  parentId?: string;
   editedAt?: Timestamp;
   status: 'visible' | 'hidden' | 'removed';
+  createdAt: Timestamp;
+}
+
+/**
+ * `reports/{reporterId}__{targetKey}`: one person's report of one thing.
+ *
+ * Written by the app, read only by the dashboard (Admin SDK). The id makes a
+ * second report of the same thing by the same person a refused create, which
+ * is the de-duplication (`reportTargetKey` in `moderation-core.ts`).
+ */
+export interface ReportDoc {
+  eventId: string;
+  reporterId: string;
+  targetType: ReportTargetType;
+  targetKey: string;
+  /** Where the dashboard finds what was reported, e.g. `communityPosts/abc`. */
+  targetPath: string;
+  /** Who wrote it, when the app knew. The dashboard re-reads the target rather than trusting this. */
+  targetAuthorId?: string;
+  reason: ReportReason;
+  note?: string;
+  status: "open" | "actioned" | "dismissed";
+  createdAt: Timestamp;
+  /** Set by the dashboard. */
+  resolvedBy?: string;
+  resolvedAt?: Timestamp;
+  /** What the organizer did: hid the content, or decided it was fine. */
+  resolution?: "hidden" | "kept";
+}
+
+/** `users/{uid}/blocks/{blockedUid}`: this user no longer sees, or hears from, `blockedUid`. */
+export interface BlockDoc {
+  blockedUid: string;
   createdAt: Timestamp;
 }
 
@@ -774,6 +1428,15 @@ export interface PollDoc {
   totalVotes: number;
   talliesUpdatedAt?: Timestamp;
   open: boolean;
+  /**
+   * Keep the published result up to date without anybody pressing a button.
+   *
+   * Off, the numbers attendees see move only when an organizer publishes the
+   * count, which is the safe default for a poll whose result is meant to land
+   * as a reveal. On, the room view recounts and republishes while it is open,
+   * so the phones in the room follow the screen at the front of it.
+   */
+  liveResults?: boolean;
   createdAt: Timestamp;
 }
 
@@ -791,6 +1454,12 @@ export interface AnnouncementDoc extends BaseDoc {
   authorId: string;
   /** Also delivered over FCM, as a topic broadcast rather than per-device writes. */
   push: boolean;
+  /**
+   * A sponsor message (T523): an announcement posted on a sponsor's behalf
+   * from the sponsor area. The in-app banner shows the sponsor's logo and
+   * opens the sponsor. Absent on an ordinary announcement.
+   */
+  sponsorId?: string;
 }
 
 /** `users/{uid}/notifications/{id}` — per-attendee inbox. Written by functions. */
@@ -846,6 +1515,126 @@ export interface SponsorDoc extends BaseDoc {
    */
   contactName?: string;
   contactEmail?: string;
+
+  // ── T523: one list for sponsors and exhibitors ───────────────────────────
+  //
+  // Every field below is optional, and absent means exactly what the app and
+  // the website did before T523, so no existing document needs a write to stay
+  // readable. `sponsorListing()` in `sponsors-core.ts` is the one reader that
+  // turns these into "shown or not" and "Exhibitor tag or not"; nothing else
+  // should test the raw fields.
+
+  /**
+   * Has a booth or stand in the hall, so the app puts an "Exhibitor" tag next
+   * to the tier. Absent on documents written before T523: the reader then
+   * falls back to "has a `boothLocation`", which is what those documents
+   * meant. `false` is a real answer (a booth number kept for the record of a
+   * stand that was given up) and wins over the fallback.
+   */
+  exhibitor?: boolean;
+  /**
+   * Taken off the app and the website without being archived, for a sponsor
+   * whose page is not ready. Absent means shown.
+   *
+   * ⚠️ A display filter, not a secret. `sponsors/{id}` is readable by every
+   * registered attendee and rules filter documents, not fields, so a hidden
+   * sponsor's name is still on the wire. Anything that must not be seen lives
+   * in `sponsorContacts/{id}` or `sponsorInvites/{id}`, which no client reads.
+   */
+  hidden?: boolean;
+  /**
+   * Archived on the sponsor area: off every surface, kept for its leads, its
+   * audit trail and its logo files (there is still no delete, see
+   * `sponsor-manager/actions.ts`). Epoch-free `Timestamp`; absent means live.
+   */
+  archivedAt?: Timestamp;
+  /** Extra links beside `website`: LinkedIn, a careers page, a demo. */
+  links?: { label: string; url: string }[];
+}
+
+/**
+ * `sponsorContacts/{sponsorId}` — the people at a sponsor (T523). Server-only.
+ *
+ * No `firestore.rules` match block, and it must not get one: it holds names
+ * and email addresses of a company's staff, and `sponsors/{id}` is readable by
+ * every attendee. Written by the dashboard's sponsor area and by the approval
+ * of an onboarding form; read by the dashboard only.
+ */
+export interface SponsorContactsDoc {
+  eventId: string;
+  sponsorId: string;
+  /** Booth and event staff, in the order the sponsor gave them. */
+  staff: { name: string; email: string; role?: string }[];
+  /** What the sponsor asked for on the onboarding form: power, a table, a screen. */
+  boothNeeds?: string;
+  /** The talk title a sponsor with a session gave on the form. A session is made by hand. */
+  sessionTitle?: string;
+  updatedAt: Timestamp;
+  updatedBy?: string;
+}
+
+/** Where a sponsor is in onboarding. `none` is never stored: it is "no invite yet". */
+export type SponsorOnboardingStatus = "invited" | "submitted" | "approved" | "revoked";
+
+/**
+ * What a sponsor typed on the onboarding form at `/sponsor-onboarding/{token}`
+ * on www. Nothing here is shown anywhere until a sponsor manager approves it.
+ */
+export interface SponsorDraft {
+  name: string;
+  description?: string;
+  website?: string;
+  links?: { label: string; url: string }[];
+  /** A download-token URL under `sponsorInvites/{inviteId}/`, never public before approval. */
+  logoURL?: string;
+  /** Wants a booth or stand. */
+  wantsBooth?: boolean;
+  boothNeeds?: string;
+  staff?: { name: string; email: string; role?: string }[];
+  sessionTitle?: string;
+}
+
+/**
+ * `sponsorInvites/{inviteId}` — one onboarding link and the draft behind it
+ * (T523). Server-only, no rules match block.
+ *
+ * The link is `/sponsor-onboarding/{token}` on www, where the token is
+ * `sponsor-token.ts`: an HMAC over `{ t: 'spn', iid, iat }`, the same scheme as
+ * the exhibitor lead desk. Whose draft a request edits comes out of the
+ * verified token only, never out of the form, so a link can edit its own
+ * invite and nothing else.
+ *
+ * ── The lifecycle ───────────────────────────────────────────────────────────
+ *
+ * `invited` (link made) → `submitted` (the sponsor pressed Submit; still
+ * editable until approved) → `approved` (a sponsor manager copied the draft to
+ * `sponsors/{sponsorId}` and `sponsorContacts/{sponsorId}`; the link becomes
+ * read-only). `revoked` closes the link at any point before approval. Only an
+ * approval writes anything an attendee can see.
+ */
+export interface SponsorInviteDoc {
+  eventId: string;
+  /** The sponsor this onboards: an existing `sponsors/{id}`, or the id an approval will create. */
+  sponsorId: string;
+  /** What the sponsor manager typed when inviting, shown as the form's starting name. */
+  companyName: string;
+  /** Set by the sponsor manager. A sponsor cannot pick their own tier. */
+  tier: SponsorTier;
+  status: SponsorOnboardingStatus;
+  draft: SponsorDraft;
+  /** Epoch ms. The link stops opening after this, whatever the token's own age. */
+  expiresAt: number;
+  /** Epoch ms. A token minted before this is refused (Copy link again revokes older links). */
+  linksValidFrom?: number;
+  invitedAt: Timestamp;
+  invitedBy: string;
+  /** Who the link was emailed to, when somebody pressed "Email it". */
+  emailedTo?: string;
+  emailedAt?: Timestamp;
+  submittedAt?: Timestamp;
+  approvedAt?: Timestamp;
+  approvedBy?: string;
+  updatedAt: Timestamp;
 }
 
 /** `sponsors/{sponsorId}/leads/{uid}` — attendee requested info. */
@@ -885,6 +1674,16 @@ export interface CheckInDoc {
   checkedInAt: Timestamp;
   stationId: string;
   operatorUid?: string;
+  /**
+   * How an unattended kiosk found the person (T535): their badge QR, or a name
+   * search confirmed with their email address. Absent at a staffed desk.
+   */
+  kiosk?: "scan" | "search";
+  /**
+   * On the Main Door list only: the Day list whose check-in also wrote this
+   * one. An undo on that Day list removes it; nothing else does.
+   */
+  mirroredFrom?: string;
 }
 
 /**
@@ -910,6 +1709,46 @@ export interface CheckInStationDoc extends BaseDoc {
   label: string;
   deviceId: string;
   lastSeenAt?: Timestamp;
+  /**
+   * `kiosk` for an unattended kiosk (T535), whose id is `kiosk_{kioskStationId}`.
+   * Absent on a staffed scanner.
+   */
+  kind?: "desk" | "kiosk";
+}
+
+/** The two badge layouts a browser prints (T535). */
+export type BadgeSize = "4x3" | "a6";
+
+/**
+ * `kioskStations/{id}` (T535). Written only by the dashboard's server actions.
+ *
+ * The PIN is stored as a salted scrypt hash and never leaves the server. The
+ * wrong-PIN count lives here rather than in the browser, so reloading the
+ * kiosk does not reset it.
+ */
+export interface KioskStationDoc {
+  eventId: string;
+  /** What the station is called on the check-in screens, e.g. "Kiosk 1". */
+  name: string;
+  /** The check-in list it counts into. */
+  listId: string;
+  badge: { enabled: boolean; size: BadgeSize };
+  pinHash: string;
+  pinSalt: string;
+  pinFailures: number;
+  pinLockedUntil?: Timestamp | Date | null;
+  /** The organizer whose session the kiosk runs on. */
+  startedBy: string;
+  startedAt: Timestamp | Date;
+  /** Set when somebody exits with the PIN. */
+  endedAt?: Timestamp | Date | null;
+  /**
+   * The organizer's session while the kiosk runs, AES-GCM sealed under the
+   * server secret and a key held only in the kiosk's cookie (T538). Removed by
+   * the PIN exit. Never sent to any client, the kiosk included.
+   */
+  heldSession?: string | null;
+  updatedAt: Timestamp | Date;
 }
 
 /** `badgeTemplates/{id}` — the renderer's input. No visual designer is planned. */
@@ -968,8 +1807,23 @@ export type TicketAudience = "attendee" | "exhibitor" | "sponsor";
  */
 export interface TicketTypeDoc extends BaseDoc {
   name: string;
-  /** Minor units. Never a float — this is money. */
+  /**
+   * Minor units. Never a float — this is money.
+   *
+   * The flat price, and the whole price for a ticket with no `pricePhases`.
+   * With phases it is only a fallback for display; the current phase's price is
+   * what checkout charges (`priceNow` in `price-phases.ts`).
+   */
   priceCents: number;
+  /**
+   * The price ladder, in order: Super Early Bird, Early Bird, Standard,
+   * Extended. Each phase starts on a day in `salesTimeZone` and runs until the
+   * next one, so the price moves on its own on 1 December. Absent on exhibitor
+   * and sponsor packages, which sell at `priceCents`.
+   */
+  pricePhases?: PricePhase[];
+  /** A short label over the ticket on the tickets page, such as "Best value". */
+  badge?: string;
   currency: string;
   includesVideoLibrary: boolean;
   includesWorkshops: boolean;
@@ -1038,6 +1892,49 @@ export interface TicketTypeDoc extends BaseDoc {
    * are not necessarily the same product for tax purposes.
    */
   taxCode: string;
+
+  /**
+   * Set on an add-on: the id of the tier it is sold with, never alone.
+   *
+   * The continuing-education add-on is sold on top of Main Conference. The
+   * website refuses to sell this document by itself, so a direct link to it
+   * cannot buy it without the conference. An extra (`kind: 'extra'`,
+   * Workshops) is the exception: it keeps this field for the record and is
+   * sold on its own.
+   */
+  addOnFor?: string;
+  /**
+   * `extra` marks a ticket sold on its own that is added to the holder's
+   * existing badge rather than issuing a new one: Workshops since 2026-10-06.
+   * Since 2026-10-07 it needs no other ticket: somebody holding none gets a
+   * badge of its own, and a conference ticket bought later joins that badge.
+   * Its `addOnFor` is kept for the record and no longer read for an extra.
+   * Holders of a ticket that `includesWorkshops` (All Access) are refused it.
+   * An extra never counts toward the group rate and never gets it. Absent
+   * means an ordinary admission ticket.
+   */
+  kind?: "admission" | "extra";
+  /**
+   * Set on a bundle: the ids whose prices it adds up, base tier first.
+   *
+   * "Main Conference + Workshops" is what a buyer who ticks the add-on actually
+   * purchases. It is an ordinary hidden tier, so entitlements, seat counts,
+   * refunds and the badge name all work as for any other ticket. Its price is
+   * the sum of these documents' `priceCents`, worked out when it is read, so
+   * raising Main Conference raises the bundle with it. Its own `priceCents` is
+   * ignored by the website.
+   */
+  bundleOf?: string[];
+  /**
+   * The Stripe Product this tier sells as, once a discount code has been
+   * limited to it.
+   *
+   * Created by the dashboard's Discount Codes screen the first time a code is
+   * restricted to this tier. Checkout then sells the tier as this product
+   * rather than a throwaway one per session, which is what lets Stripe apply a
+   * "Main Conference only" code to the Main Conference line and nothing else.
+   */
+  stripeProductId?: string;
 
   /**
    * How many attendee registrations **one unit** of this package entitles the
@@ -1127,7 +2024,12 @@ export interface OrderLine {
   /** Denormalised: the tier may be renamed or deleted after the sale. */
   ticketTypeName: string;
   quantity: number;
+  /** What the seat was charged before tax and any promotion code: the group rate already off. */
   unitPriceCents: number;
+  /** The catalogue price, when the group rate took something off it. */
+  listPriceCents?: number;
+  /** What the group rate took off this seat (5+ in-person tickets, 10%). */
+  groupDiscountCents?: number;
   attendeeName?: string;
   attendeeEmail?: string;
 }
@@ -1139,6 +2041,20 @@ export interface OrderLine {
  * invoice-plus-seat-index), so a webhook replay rewrites one document instead
  * of creating a second. See `orderIdFor()` in `apps/web/src/lib/registrations.ts`.
  */
+/** One purchase confirmation's progress. See `OrderDoc.confirmations`. */
+export interface OrderConfirmation {
+  /**
+   * `pending` while a run is sending it, `sent` only once the provider took it,
+   * `failed` after a failed attempt (claimable again), and `skipped` when no
+   * email provider is configured.
+   */
+  state: 'pending' | 'sent' | 'failed' | 'skipped';
+  /** Epoch milliseconds of the last change, so a stale `pending` can be reclaimed. */
+  at: number;
+  /** Sends attempted so far. */
+  attempts: number;
+}
+
 export interface OrderDoc extends BaseDoc {
   externalId: string;
   provider: "cvent" | "stripe" | "tito" | "manual";
@@ -1171,6 +2087,21 @@ export interface OrderDoc extends BaseDoc {
 
   purchasedAt: Timestamp;
   refundedAt?: Timestamp;
+  /** The group rate's total across the order's seats, in minor units. Absent when it did not apply. */
+  groupDiscountCents?: number;
+  /** When a chargeback cancelled the order. Tells a disputed sale from an abandoned checkout. */
+  disputedAt?: Timestamp;
+  /**
+   * Registrations this order paid for that were erased on the dashboard. They
+   * leave `registrationIds`, and their seat is in `releasedSeats` (T135B, TK-502).
+   */
+  erasedRegistrationIds?: string[];
+  /**
+   * When this order's seats were counted in `quantitySold`. Written in the same
+   * transaction as the counts, so the dashboard's mark-paid and Stripe's
+   * `invoice.paid` count an invoice once between them (T139, N2).
+   */
+  seatsCountedAt?: Timestamp;
 
   stripeCustomerId?: string;
   stripePaymentIntentId?: string;
@@ -1199,6 +2130,46 @@ export interface OrderDoc extends BaseDoc {
 
   /** Every registration this order paid for, so refunds know what to withdraw. */
   registrationIds?: string[];
+  /**
+   * The registrations in `registrationIds` that this order only added an
+   * extra to (Workshops on a Main Conference badge another order issued). A
+   * refund of this order takes the extra off those badges and leaves them
+   * valid, and this order never keeps one of them alive when the order that
+   * issued it is refunded.
+   */
+  extraRegistrationIds?: string[];
+
+  /**
+   * Each registration's purchase confirmation, keyed by registration id.
+   *
+   * A card purchase is fulfilled by both the return redirect and the webhook,
+   * and either may be replayed or run at the same moment; this is what makes it
+   * one email per seat rather than one per delivery, and what tells the webhook
+   * an email has not gone out yet. See `fulfil-order.ts`.
+   *
+   * An invoice's seats are keyed the same way. The refund receipt is keyed
+   * `refund:{refundedCents}` and the withdrawn-ticket mail `withdrawn:{rid}`,
+   * so a redelivered `charge.refunded` sends neither again.
+   */
+  confirmations?: Record<string, OrderConfirmation>;
+
+  /**
+   * The first shape of `confirmations`: ids whose email was claimed. Written
+   * only by a build that never reached production; read as `sent` for safety.
+   */
+  confirmationsSent?: string[];
+
+  /**
+   * Seats an organizer gave back by cancelling an attendee without refunding
+   * the order, as `registrationId → ticketTypeId`.
+   *
+   * A map keyed by registration rather than a count, so cancelling twice is one
+   * entry and reinstating deletes exactly that entry. `soldByTier` and
+   * `decideRefund` both subtract it: the first so that reconciling stock from
+   * orders agrees with `quantitySold`, the second so a later refund of this
+   * order does not hand the same seat back a second time.
+   */
+  releasedSeats?: Record<string, string>;
 
   /**
    * An organizer accepting a purchase order as payment, out of band.
@@ -1210,6 +2181,22 @@ export interface OrderDoc extends BaseDoc {
    */
   markedPaidBy?: string;
   markedPaidAt?: Timestamp;
+
+  /**
+   * Merch bought on this order, picked up at the conference (T380). Priced on
+   * the server at checkout and carried to the webhook in session metadata.
+   * Already inside `totalCents`; never a seat, never in `items`.
+   */
+  merch?: import("./merch.js").MerchLine[];
+  /** The sum of `merch`, before tax. */
+  merchCents?: number;
+  /**
+   * `merch` on an order that bought merch only, from `/tickets/merch`. It has
+   * no seats and never creates or cancels a registration.
+   */
+  kind?: "merch";
+  /** On a merch-only order: the ticket holder it was bought against. */
+  holderRegistrationId?: string;
 }
 
 /**
@@ -1224,13 +2211,89 @@ export interface OrderDoc extends BaseDoc {
  * webhook that triggered it — a non-2xx makes Stripe retry the event for ever
  * and eventually disable the endpoint, taking fulfilment down with it.
  */
+/**
+ * A Stripe event about money that is not a ticket, which the webhook ignored.
+ *
+ * The KGC Stripe account is shared: sponsorships, Payment Links, invoices
+ * raised by hand in the Stripe dashboard and anything else the account takes
+ * all reach the ticketing webhook. Ticketing acts only on what its own code
+ * created (T142), and records the rest here: informational, never an alarm,
+ * and kept out of `auditLog` so a sponsorship payment does not push real
+ * warnings off Tools › Report. Enough is kept to spot a ticket bought the
+ * wrong way. Keyed `{eventType}_{stripeObjectId}`, so a redelivery rewrites
+ * its own row.
+ */
+export interface StripeIgnoredDoc {
+  eventId: string;
+  /** The Stripe event type, e.g. `checkout.session.completed`. */
+  eventType: string;
+  /** What it was, in a word: `payment`, `invoice`, `refund` or `dispute`. */
+  kind: "payment" | "invoice" | "refund" | "dispute";
+  /** The Stripe object the event is about (session, invoice, charge or dispute id). */
+  stripeId: string;
+  amountCents: number;
+  currency: string;
+  email?: string;
+  name?: string;
+  /** Stripe's own description, Payment Link id or invoice number, when there is one. */
+  description?: string;
+  at: Timestamp;
+}
+
+/** Where a change request has got to (T428). Only `built` and `live` send an email. */
+export type ChangeRequestStatus = "new" | "building" | "built" | "live" | "declined";
+
+/**
+ * `changeRequests/{id}`: one change somebody asked for on the public form at
+ * `/request` on the dashboard host (T428). Written and read by the dashboard's
+ * Admin SDK only.
+ */
+export interface ChangeRequestDoc {
+  email: string;
+  description: string;
+  /** A page on the site the change is about, as typed. Always http or https. */
+  pageUrl?: string;
+  /** Storage object paths, `change-requests/{id}/shot-1.png`. Never public URLs. */
+  screenshots: string[];
+  status: ChangeRequestStatus;
+  /** An organizer's own note. Never shown to the sender. */
+  notes?: string;
+  /**
+   * When each status email was claimed. Set in the same transaction that moves
+   * the status, before the send, so a second move to `built` (or a double
+   * press) never mails the sender again.
+   */
+  emailed?: { built?: Timestamp; live?: Timestamp };
+  /** A keyed hash of the sender's IP, to spot one sender behind many emails. Never the IP. */
+  ipHash?: string;
+  /** Who last changed the status or note, by dashboard email. */
+  updatedBy?: string;
+  /**
+   * True when an owner took it off the public list on `/request` (T433).
+   * Missing means shown: the list is opt-out, so spam text can be hidden.
+   */
+  hiddenFromPublic?: boolean;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
 export interface EmailLogDoc {
   eventId: string;
   to: string;
   template:
     | "purchase-confirmation"
+    | "extra-added"
+    /** Merch bought on its own from `/tickets/merch` (T380). */
+    | "merch-confirmation"
     | "invoice-raised"
     | "refund-confirmation"
+    /**
+     * The other half of a refund, when the ticket had been transferred: the
+     * receipt goes to whoever paid, and this goes to whoever was holding the
+     * badge that just stopped scanning. Two readers, two rows, because "was the
+     * new holder ever told?" is a question the buyer's row cannot answer.
+     */
+    | "ticket-cancelled"
     /**
      * The six-digit sign-in code from `requestOtp`. The only row in this log
      * that records the delivery of a **credential**, which is why nothing about
@@ -1266,8 +2329,99 @@ export interface EmailLogDoc {
      * same mail with a different first sentence and splitting them is how the
      * rejection quietly loses the paragraph explaining what happens next.
      */
-    | "submission-decision";
+    | "submission-decision"
+    /** A reviewer's invitation, carrying the link to their review page. */
+    | "reviewer-invitation"
+    /** A dashboard team member's link to choose their passphrase. */
+    | "team-invitation"
+    /**
+     * One person's link to sign one consent form, at one version.
+     *
+     * Written once per recipient, like `bulk-message` and for the same reason:
+     * the question asked afterwards is "was Ada ever sent this?", and a single
+     * row saying "sent to 137 people" cannot answer it. The version is in the
+     * subject, because a second request after the wording moved is a different
+     * mail about a different document.
+     */
+    | "consent-request"
+    /**
+     * One speaker's link to fill in their own profile, and every reminder.
+     *
+     * Written once per recipient, like `consent-request`, because the question
+     * afterwards is "was Ada ever asked?" and a row saying "sent to 137
+     * speakers" cannot answer it. Transactional and not governed by the
+     * suppression list: a speaker who unsubscribed from the newsletter still
+     * has to be asked for the bio their own talk is published with.
+     */
+    | "speaker-profile-request"
+    /**
+     * One exhibitor's link to the lead desk their booth staff scan badges on,
+     * and every re-send.
+     *
+     * Written once per recipient, like `speaker-profile-request`, because the
+     * question afterwards is "does that stand have a working link?" and a row
+     * counting a batch cannot answer it. Transactional: an exhibitor who
+     * unsubscribed from the newsletter has still paid for the booth this link
+     * is the tooling for.
+     */
+    | "exhibitor-lead-link"
+    /** A sponsor's onboarding form link (T523), only when a sponsor manager presses "Email it". */
+    | "sponsor-onboarding-link"
+    /** The blog editor's six-digit sign-in code. Never carries the code itself. */
+    | "blog-sign-in-code"
+    /** The organizer dashboard's sign-in or confirmation code. Never carries the code. */
+    | "dashboard-sign-in-code"
+    /** A ticket holder signing in on a website session page to watch. Never carries the code. */
+    | "ticket-sign-in-code"
+    /** An editor asking someone to write for the blog. */
+    | "blog-invitation"
+    /** A writer submitted a post: one row per editor told. */
+    | "blog-review-request"
+    /** An editor published a post or sent it back: the row for its writer. */
+    | "blog-review-decision"
+    /**
+     * The KGC 2027 call for papers (T249), Min's emails by her own numbers:
+     * E1 on submission, E2 on acceptance, E3 the nudge five days later, the two
+     * E4 versions after the close, E6 the mid-point note, the notice to the
+     * onboarding inbox on every acceptance, and the Thursday reminder to the
+     * reviewer. One template name each, so "did they get E3?" is one query.
+     */
+    | "cfp-received"
+    | "cfp-accepted"
+    | "cfp-nudge"
+    | "cfp-decision-accepted"
+    | "cfp-decision-declined"
+    | "cfp-still-open"
+    | "cfp-accept-notice"
+    | "cfp-weekly-reminder"
+    /**
+     * One message an organizer wrote to a submission's author from the
+     * weekly review or the submission page (T378). Also kept, with its body,
+     * in `submissions/{id}/contactMessages`.
+     */
+    | "cfp-contact"
+    /**
+     * The one reminder to somebody who reached the payment page and left
+     * without paying (T363). Carries an unsubscribe link, unlike the receipts.
+     */
+    | "checkout-reminder"
+    /**
+     * The two emails to whoever sent a change request (T428): one when an
+     * organizer marks it built, one when it is marked live. Each is sent once
+     * per request, on the first move to that status.
+     */
+    | "change-request-built"
+    | "change-request-live";
   subject: string;
+  /**
+   * The From header the mail went out with, e.g.
+   * `Knowledge Graph Conference <contact@knowledgegraph.tech>` (T305). Written
+   * on every row since T305, skips included, so "which address did that come
+   * from?" has an answer in the log itself. Older rows have none; the Email Log
+   * shows "Not recorded" for them rather than guessing, because the address
+   * changed on 2026-10-19 and not every sender was redeployed at the same time.
+   */
+  from?: string;
   status: "sent" | "failed" | "skipped";
   /** Resend's message id, for correlating with their dashboard. */
   providerId?: string;
@@ -1275,13 +2429,178 @@ export interface EmailLogDoc {
   error?: string;
   /** Why a send was skipped — usually "no RESEND_API_KEY configured". */
   reason?: string;
+  /** How many requests one send took, when it needed more than one (429, 5xx, timeout). */
+  attempts?: number;
+  /**
+   * Set by the Resend webhook (`/api/resend/webhook`) when the provider later
+   * reports this message bounced or was marked as spam. `status` stays `sent`:
+   * the provider did accept it, and this says what happened next.
+   */
+  bouncedAt?: Timestamp;
+  complainedAt?: Timestamp;
   orderId?: string;
   registrationId?: string;
   /** Groups every row of one bulk send, so a campaign can be counted. */
   campaignId?: string;
+  /** The submission a call-for-papers email is about. */
+  submissionId?: string;
   /** Who pressed send. Absent on automated transactional mail. */
   actor?: string;
+  /**
+   * True when `emailBodies/{this row's id}` holds the message as it was built
+   * (T274). Rows written before the Email Log existed have no body; the
+   * dashboard re-creates a preview for those where the data still exists.
+   */
+  hasBody?: boolean;
   at: Timestamp;
+}
+
+/**
+ * `emailBodies/{emailLogId}` — the message one `emailLog` row recorded, as the
+ * recipient's mail client got it (T274, the dashboard's Email Log).
+ *
+ * Its own collection rather than fields on the row, so the log list stays a
+ * light query: a ticket confirmation is around 15 KB of HTML and the list reads
+ * hundreds of rows at a time. Same id as the row, so the preview is one `get`.
+ *
+ * Written by `send()` in `@kgc/scripts` with the Admin SDK; no client path and
+ * no rules match block, so default-deny covers it. Only owners can open the
+ * screen that reads it.
+ *
+ * ⚠️ Sign-in codes are masked before this is written, never after: the code is
+ * replaced in the subject, the HTML and the text. Capability links (a ticket's
+ * `/order/…`, a speaker's `/speaker/…`) are kept, because the preview should be
+ * the mail that went and only organizers can read it.
+ */
+export interface EmailBodyDoc {
+  eventId: string;
+  from: string;
+  replyTo: string;
+  to: string;
+  subject: string;
+  html: string;
+  text: string;
+  /** Extra headers sent, e.g. `List-Unsubscribe`. */
+  headers?: Record<string, string>;
+  template: EmailLogDoc["template"];
+  /** Set when the HTML was too large to keep and only the text was stored. */
+  htmlDropped?: boolean;
+  /** True when a sign-in code was found and masked. */
+  masked?: boolean;
+  at: Timestamp;
+  /**
+   * When this may be deleted. A Firestore TTL policy on this field does the
+   * deleting once it is switched on; until then nothing is removed.
+   */
+  expireAt: Timestamp;
+}
+
+/**
+ * `settings/checkoutReminder` — the automatic reminder to people who left the
+ * payment page (T363), edited on Tickets › Ticket Setup › 1.6 Abandoned
+ * Registration. Off until an owner switches it on.
+ */
+export interface CheckoutReminderSettings {
+  enabled: boolean;
+  /**
+   * When it was last switched on. Only checkouts that closed after this are
+   * reminded, so switching it on never mails a backlog of old abandonments.
+   */
+  enabledAt?: Timestamp;
+  enabledBy?: string;
+  /** How long after the checkout closed the reminder goes. */
+  delayHours: number;
+  subject: string;
+  /** Plain text. Blank lines are paragraphs; `{first name}` is filled in. */
+  body: string;
+  replyTo: string;
+  /** Extra addresses never reminded (staff, testers). Matched without any `+tag`. */
+  skipList: string[];
+  updatedAt?: Timestamp;
+  updatedBy?: string;
+}
+
+/**
+ * `checkoutReminders/{personKey}` — one per person (the key is
+ * `hubspotPersonKey` of the address), not per checkout, so one person who
+ * left three carts gets one mail.
+ *
+ * Written only by the dashboard with the Admin SDK; no rules match block.
+ * `sending` is claimed in a transaction before the send, which is what stops
+ * two runs mailing the same person.
+ */
+export interface CheckoutReminderDoc {
+  eventId: string;
+  email: string;
+  /** The not-completed order the latest decision was about. */
+  orderId: string;
+  /** When that checkout closed. A later checkout can be reminded 30 days after `sentAt`. */
+  closedAt: Timestamp;
+  status: "sending" | "sent" | "failed" | "skipped";
+  /** Why not sent, for `skipped`; the provider's message, for `failed`. */
+  reason?: string;
+  /** Send attempts for this order. A failed send is tried at most three times in all. */
+  attempts: number;
+  claimedAt?: Timestamp;
+  sentAt?: Timestamp;
+  updatedAt: Timestamp;
+}
+
+/**
+ * `sendLocks/{campaignId}` — a bulk send that is running right now.
+ *
+ * Written and deleted by the dashboard with the Admin SDK; no client path.
+ * `heldAt` is what makes it safe to abandon: a send is killed at 26 seconds, so
+ * a lock older than that is nobody's and may be taken over. Without the field
+ * one crashed send would block that campaign for ever.
+ */
+export interface SendLockDoc {
+  campaignId: string;
+  /** The organizer who took it, so the next press can be told who is sending. */
+  actor: string;
+  heldAt: Timestamp;
+}
+
+/**
+ * `sendJobs/{campaignId}` — one bulk send run in the background (T265).
+ *
+ * Email Campaign and Message Speakers / Sponsors / Exhibitors used to send
+ * inside the browser's request. A list of 2,000 outlasted Apache's five-minute
+ * timeout, the organizer saw an error and pressed again, and the whole list was
+ * mailed twice. Now the press starts this job and returns; the screen polls it.
+ *
+ * Written by the dashboard with the Admin SDK; no client path. The id is the
+ * campaign id, which is derived from the audience and the message, so pressing
+ * Send again with the same message finds this job and resumes it. Who has been
+ * reached is read from `emailLog` (`status: 'sent'` only), never from these
+ * counters, which are progress for the screen.
+ */
+export interface SendJobDoc {
+  eventId: string;
+  campaignId: string;
+  kind: "campaign" | "message";
+  /** The contact list, or `speakers` / `sponsors` / `exhibitors`: which screen shows it. */
+  audience: string;
+  /** "Contact list KGC 2026 attendees", "Speakers (all)": for the progress line. */
+  label: string;
+  subject: string;
+  actor: string;
+  status: "running" | "done" | "stopped";
+  /** Distinct addresses in the audience, after folding case. */
+  total: number;
+  /** Already sent before this run started, from `emailLog`. */
+  alreadySent: number;
+  /** Sent and failed in this run so far. */
+  sent: number;
+  failed: number;
+  /** Fixed for the life of the campaign, so a resumed send builds identical mail. */
+  issuedAt: number;
+  startedAt: Timestamp;
+  /** Bumped while the runner is alive. A running job with an old heartbeat was interrupted. */
+  heartbeatAt: Timestamp;
+  finishedAt?: Timestamp;
+  /** Why it stopped, when it did not finish. */
+  error?: string;
 }
 
 /**
@@ -1409,6 +2728,109 @@ export interface ExhibitorDoc extends BaseDoc {
   passesAllocated?: number;
   passesUsed?: number;
   status: "confirmed" | "provisional" | "cancelled";
+  /** Set while cancelled: what Reinstate puts back (T262). */
+  statusBeforeCancel?: "confirmed" | "provisional";
+
+  /**
+   * Lead capture: the state of the capability link this exhibitor's booth staff
+   * open to scan badges. `exhibitor-token.ts` holds no state, so all three of
+   * these live here.
+   *
+   * `leadLinksValidFrom` is epoch milliseconds and is the revocation: the token
+   * carries `iat`, and refusing every link minted before an instant is one
+   * comparison the store makes per request. It stops one exhibitor's links and
+   * nobody else's, which rotating the signing secret could not do. The speaker
+   * portal does the same thing with `SpeakerProfileEditDoc.linksValidFrom`.
+   *
+   * ⚠️ Plain numbers and a `Timestamp`, not a nested map. Under `merge: true` a
+   * map merges key by key, so a partial write would keep a stale half — see
+   * AGENTS.md gotcha 9 and the nested case found live in `submissions.ts`.
+   */
+  leadLinksValidFrom?: number;
+  /**
+   * Epoch milliseconds: when a link was last handed to this stand.
+   *
+   * ⚠️ Separate from `leadLinkSentAt` because they answer different questions
+   * and the screen needs both. *Issued* means an organizer pressed Send, a
+   * fresh token was minted, and this stand is meant to have a working link —
+   * true whether or not the mail left. *Sent* means the mail provider accepted
+   * it. Collapsing the two is what let the dashboard show "stopped" beside a
+   * link that opened: revocation is `iat < leadLinksValidFrom`, so whether a
+   * stand is locked out depends on when a link was last **minted**, and the
+   * only stamp the screen had moved when a mail left instead.
+   */
+  leadLinkIssuedAt?: number;
+  leadLinkSentAt?: Timestamp;
+  /** The address the last link went to, so the screen can say where it went. */
+  leadLinkSentTo?: string;
+}
+
+/**
+ * `exhibitors/{exhibitorId}/leads/{registrationId}` — one attendee who agreed
+ * to be contacted by one exhibitor.
+ *
+ * ── Keyed by registration, for the reason `checkIns` is ─────────────────────
+ *
+ * A booth scans the same badge twice — the attendee came back, or the phone
+ * fired twice at one badge held up. The id makes that land on the same
+ * document, so a second scan is a repeat rather than a duplicate row, and the
+ * page can say "you already have them, scanned at 11:04" instead of quietly
+ * counting them twice in an export somebody is billed against.
+ *
+ * ── Why it is under the exhibitor and not under the attendee ────────────────
+ *
+ * The containment *is* the access rule. An exhibitor's link opens exactly
+ * `exhibitors/{their id}/leads`, so there is no query that could return
+ * somebody they did not scan, and no filter to get wrong. A top-level `leads`
+ * collection filtered by exhibitor id would be one missing `where` away from
+ * handing one company the whole floor's contacts.
+ *
+ * ── What is copied in, and what is not ──────────────────────────────────────
+ *
+ * Name, company, job title and email, copied at scan time — the four things
+ * the consent sentence names and nothing else. Not the uid, not `qrSecret`, not
+ * the ticket type, not the check-in history. Copied rather than joined because
+ * a lead is a record of a conversation on a particular day: an attendee who
+ * later changes employer has not retrospectively met this booth on behalf of
+ * the new one, and an attendee who deletes their account has still been
+ * lawfully given this exhibitor their card.
+ *
+ * Server-written, from the website's Admin SDK, through the capability link.
+ * There is no `firestore.rules` block for it and there must not be one: no
+ * client anywhere in this project may read or write a lead.
+ */
+export interface ExhibitorLeadDoc {
+  eventId: string;
+  exhibitorId: string;
+  /** Matches the document id. Duplicated so an export row is self-describing. */
+  registrationId: string;
+  name: string;
+  email: string;
+  company?: string;
+  title?: string;
+  /** What the booth typed about the conversation. Capped at 500 characters. */
+  note?: string;
+  scannedAt: Timestamp;
+  /**
+   * The agreement, recorded with the record it authorises.
+   *
+   * `wording` is the exact sentence the attendee was shown, stored for the same
+   * reason `ConsentFormDoc` stores its body: "they consented" is worth nothing
+   * without what they consented to, and a sentence that lives only in a
+   * component is a sentence a tidy-up can silently rewrite under every lead
+   * already taken. Built by `leadConsentWording()`.
+   */
+  consent: {
+    grantedAt: Timestamp;
+    wording: string;
+    /**
+     * How the agreement was obtained. One value today — the attendee tapped
+     * agree on the booth's screen straight after the scan — and it is stored
+     * rather than assumed so that a second channel later cannot be mistaken for
+     * this one after the fact.
+     */
+    source: "badge-scan";
+  };
 }
 
 /**
@@ -1616,11 +3038,35 @@ export interface ContactDoc extends BaseDoc {
    * A hard bounce. Kept separate from an unsubscribe because they mean
    * different things: one is a person's decision, the other is a dead mailbox,
    * and only the first is permanent from the recipient's side.
+   *
+   * Written by the Resend webhook (`/api/resend/webhook` on www) when a send
+   * bounces, so a dead address is suppressed from the next campaign.
    */
   bouncedAt?: Timestamp;
+  /**
+   * The reader marked a mail from us as spam. Suppressed like an unsubscribe,
+   * because mailing a complainer again is what costs a domain its reputation.
+   * Written by the Resend webhook.
+   */
+  complainedAt?: Timestamp;
   /** True once this address appears in `registrations` — computed at import. */
   converted?: boolean;
 }
+
+/**
+ * `ContactDoc.source` on a contact the checkout reminder made (T363), only so
+ * its unsubscribe link has a record to land on. These people never asked for
+ * marketing, so while `lists` is empty no campaign audience includes them
+ * (T364); an organizer who adds one to a list has decided otherwise.
+ */
+export const REMINDER_CONTACT_SOURCE = "Checkout not completed (reminder)";
+
+/**
+ * The checkout reminder mails a person at most once in this many days (T363).
+ * Shared because the rule and the email's footer both state it, and the
+ * footer must say what the rule does (T366).
+ */
+export const CHECKOUT_REMINDER_INTERVAL_DAYS = 30;
 
 /**
  * `campaignLinks/{code}` — one tracked link.
@@ -1955,7 +3401,9 @@ export interface ConsentResponseDoc {
    */
   channel: "app" | "link";
   /**
-   * The first hop of `x-forwarded-for`, recorded for the `link` channel only.
+   * The last hop of `x-forwarded-for` (the address the droplet's Apache saw),
+   * recorded for the `link` channel only. Before T264 it was the first hop,
+   * which the client can set to anything.
    *
    * ⚠️ It is corroboration, not identification. It is the address of whatever
    * proxy or phone network the browser came through, it is trivially not the
@@ -2035,6 +3483,13 @@ export type SubmissionStatus =
   | "under-review"
   | "accepted"
   | "rejected"
+  /**
+   * Held in reserve: good enough to take if an accepted author drops out. A
+   * decision like the other two, so it carries a `decision` map and is undone
+   * the same way, and it is its own value rather than a flag on `rejected`
+   * because the acceptance rate must not count it as a rejection.
+   */
+  | "waitlisted"
   | "withdrawn";
 
 /** Where a reviewer is in the invitation, before any submission is assigned. */
@@ -2078,7 +3533,20 @@ export type ReviewStatus = "assigned" | "submitted" | "declined";
  * is worse than either identical or different, because it typechecks until the
  * day somebody adds a property to one of them.
  */
-export type CallFormFieldDef = Omit<FormFieldDef, "ticketTypeIds">;
+export type CallFormFieldDef = Omit<FormFieldDef, "ticketTypeIds"> & {
+  /**
+   * Ask this question only of these session types. Empty or absent means
+   * every type, which is what every question written before T249 means.
+   *
+   * The call-for-papers counterpart of `ticketTypeIds`, and the reason the
+   * Omit above is not the whole story: one call takes talks and workshops,
+   * and a workshop has to say what attendees must install while a talk must
+   * not be asked. A question hidden from a type is not validated for it
+   * either, so "required" on a workshop-only question means required of
+   * workshops.
+   */
+  sessionTypes?: CallSessionType[];
+};
 
 /**
  * A superseded version of a call's form, kept so an old submission can still be
@@ -2138,7 +3606,25 @@ export interface CallDoc extends BaseDoc {
    * are asked to trust.
    */
   instructions: string;
+  /**
+   * The same text with formatting (T277): a TipTap document as a JSON string,
+   * in the shape `call-text-core.ts` allows. Written by the dashboard's editor
+   * together with `instructions`, which then holds its plain-text copy.
+   *
+   * Absent on a call nobody has edited since the editor arrived, and the page
+   * then renders `instructions` exactly as before. A string rather than a map
+   * so Firestore does not index every node, and because the website parses and
+   * sanitises it on every read whatever is stored.
+   */
+  instructionsDoc?: string;
   status: PublishStatus;
+  /**
+   * "Show on website" (T277). While set on a published call that has not
+   * closed, the site header shows an "Apply to speak" button that links to
+   * `/submit/{id}`, and the footer's "Speak at KGC" link points there too. At
+   * most one call has it: saving it on one clears it on the others.
+   */
+  showOnWebsite?: boolean;
 
   /**
    * Local wall time is the authoring truth and the UTC instants are derived from
@@ -2170,12 +3656,29 @@ export interface CallDoc extends BaseDoc {
    * `sessions/{id}`, and a translation table between two vocabularies is a
    * translation table that will one day be missing a row.
    */
-  sessionTypes: SessionFormat[];
+  sessionTypes: CallSessionType[];
   /**
    * `tracks/{id}` ids, not names. Renaming a track then leaves every submission
    * still pointing at it, which is the same choice `SessionDoc.trackIds` makes.
    */
   trackIds: string[];
+  /**
+   * Adds "Other" to the end of the public Track list, with a short text box for
+   * the topic (T271). Not a track document, so it never reaches Track Manager,
+   * the agenda or the app. Absent means off.
+   */
+  allowOtherTrack?: boolean;
+  /**
+   * Ask the Track question at all (T276). On a call run with `cfp` settings
+   * absent means off, so the live call stopped asking without an edit; on
+   * any other call absent means on, as before.
+   */
+  askTrack?: boolean;
+  /**
+   * Ask a talk its length (T276). Only a `cfp` call ever asks, and absent
+   * means off.
+   */
+  askTalkLength?: boolean;
 
   /** The questions as they stand now. */
   form: CallFormFieldDef[];
@@ -2213,8 +3716,55 @@ export interface CallDoc extends BaseDoc {
   /** Addresses told about each new submission. Empty means nobody is told. */
   notifyEmails: string[];
 
+  /**
+   * The rolling-review settings Min's plan runs on (T249). Absent on a call
+   * made before it, which then behaves exactly as it always did.
+   */
+  cfp?: CallCfpSettings;
+
   /** Allowlisted organizer address, as `auditLog.actor` records it. */
   updatedBy?: string;
+}
+
+/**
+ * Dates and addresses the KGC 2027 call for papers reads, all optional.
+ *
+ * ── An unset date is left out, never printed as a placeholder ──────────────
+ *
+ * Every one of these was still undecided when the flow was built (Min's plan
+ * §7). The page and the emails therefore drop the sentence that would carry
+ * an unset date rather than show "[DECISION DATE]" to a submitter, and the
+ * dashboard warns while any is missing.
+ *
+ * Dates are `YYYY-MM-DD` in the call's own zone, because they are said to
+ * people ("by Friday 15 January 2027") and never compared to the clock, with
+ * one exception: `closeDate` is also written through to `closesAtLocal` as
+ * 23:59 that day, so the date on the page and the deadline the server enforces
+ * cannot disagree.
+ */
+export interface CallCfpSettings {
+  /** The last day submissions are taken. Shown on the page and in E1. */
+  closeDate?: string;
+  /** Everyone has an answer by this day. Page, E1, E6 and S1. */
+  decisionDate?: string;
+  /** E2: "Your session day and time will be shared by …". */
+  sessionNoticeDate?: string;
+  /** Who is told about every acceptance, to start onboarding. Min. */
+  acceptNoticeEmail?: string;
+  /** Who gets the Thursday reminder to review. François. */
+  reviewerReminderEmail?: string;
+  /** Abstract length, in words. 150 and 300 when absent. */
+  abstractMinWords?: number;
+  abstractMaxWords?: number;
+  /** The talk lengths offered, in minutes. 25 and 45 when absent. */
+  talkMinutes?: number[];
+  /**
+   * When the reviewer last finished a pass, epoch ms. The review screen lists
+   * what arrived since first. Set by "Finish this pass" on that screen.
+   */
+  lastPassAtMs?: number;
+  /** The ISO week (`2026-W46`) the last Thursday reminder went out in. */
+  lastReminderWeek?: string;
 }
 
 /**
@@ -2271,8 +3821,18 @@ export interface SubmissionDoc extends BaseDoc {
   abstract: string;
   /** One of the call's `trackIds`. Absent while the submission is still a draft. */
   trackId?: string;
+  /**
+   * The topic typed under "Other" when the call allows it (T271). Set only
+   * when `trackId` is absent. Shown as "Other: <text>".
+   */
+  trackOther?: string;
   /** One of the call's `sessionTypes`. Absent while still a draft. */
-  sessionType?: SessionFormat;
+  sessionType?: CallSessionType;
+  /**
+   * "Link to Additional Resources or Supporting Materials" (T276). A web
+   * address the author typed; optional.
+   */
+  resourceLink?: string;
   /** Answers to the call's form, keyed by `CallFormFieldDef.id`. */
   answers: Record<string, string | string[] | boolean>;
   /**
@@ -2312,6 +3872,42 @@ export interface SubmissionDoc extends BaseDoc {
   decision?: SubmissionDecision;
 
   /**
+   * A talk's length in minutes, one of the call's `cfp.talkMinutes`. Talks
+   * only; a workshop runs its half day and is never asked.
+   */
+  durationMinutes?: number;
+  /** What happened when this was accepted through the call-for-papers flow. */
+  acceptance?: SubmissionAcceptance;
+  /** What the speaker sent through their self-service link after acceptance. */
+  details?: SubmissionDetails;
+  /** E4, the decision after the close. Set once; it is never sent twice. */
+  closeDecision?: {
+    version: "accepted" | "declined";
+    /** The one-line reason in the declined version, as it was sent. */
+    reason?: string;
+    sentAt: Timestamp;
+    by: string;
+  };
+  /**
+   * The one-line reason the declined E4 will carry, typed ahead of the send.
+   * Editable per submission until E4 goes, and copied into `closeDecision`.
+   */
+  declineReason?: string;
+  /** E6, the mid-point note. Set once, by the one manual send. */
+  stillOpenSentAt?: Timestamp;
+  /**
+   * Leave, on the weekly review (T378): the latest press. Status does not
+   * change. The talk is off the list until the next "Finish this pass" (a
+   * pass later than `at`), then back, without the New tag.
+   */
+  reviewLeft?: { at: Timestamp; by: string };
+  /**
+   * E1, the acknowledgement. Claimed in a transaction before it is sent, so a
+   * double press of Submit mails it once (T258 #17).
+   */
+  e1SentAt?: Timestamp;
+
+  /**
    * Lower-case hex sha256 of the nonce inside the submitter's capability link.
    *
    * The token itself is an HMAC and verifies without a lookup, exactly as
@@ -2336,8 +3932,8 @@ export interface SubmissionDoc extends BaseDoc {
   reviewsAssigned: number;
   reviewsSubmitted: number;
   /**
-   * The mean of the submitted reviews' `overall` scores, absent until there is
-   * one. Stored rather than computed because the ranking screen sorts on it and
+   * The mean of the submitted reviews' `overall` scores, on the same 0 to 10
+   * scale, absent until there is one. Reviews under a conflict are left out. Stored rather than computed because the ranking screen sorts on it and
    * Firestore cannot order by a value it does not hold.
    */
   scoreAverage?: number;
@@ -2352,6 +3948,70 @@ export interface SubmissionDoc extends BaseDoc {
    * makes pressing the button twice harmless.
    */
   sessionId?: string;
+}
+
+/**
+ * The accept step of the KGC 2027 call (T249): one click creates the speaker,
+ * mails E2 with the self-service link and tells the onboarding inbox.
+ */
+export interface SubmissionAcceptance {
+  /**
+   * `speakers/{id}`, found or created from the author. Absent only for the
+   * moment between the accept claim and the speaker being written.
+   */
+  speakerId?: string;
+  at: Timestamp;
+  by: string;
+  /**
+   * When E2 went out, which starts the week. Absent while E2 is held for E4:
+   * an acceptance made after the close is announced by E4's accepted version,
+   * which promises that E2 follows it.
+   */
+  e2SentAt?: Timestamp;
+  /** E2 sent plus seven days: the date E2 and E3 both name. */
+  detailsDueAt?: Timestamp;
+  /** True while E2 waits for E4. Cleared when E4 sends it. */
+  e2HeldForE4?: boolean;
+  /**
+   * True while E2 is owed: it was due (on accept, or right after E4's accepted
+   * version) and the send failed. Its own state rather than a missing
+   * `e2SentAt`, because E4 is already stamped by then and nothing else would
+   * ever select it again (T258 #5). The hourly run and the E4 button retry it.
+   */
+  e2Owed?: boolean;
+  /** E3, the nudge. Sent at most once. */
+  nudgedAt?: Timestamp;
+  /**
+   * Set when an acceptance the author was already told about is changed to a
+   * rejection (T262). Such a submission is kept out of E4's "not accepted"
+   * send: the author was told yes, and the change is for a person to explain.
+   */
+  withdrawnAt?: Timestamp;
+  withdrawnBy?: string;
+  /**
+   * The acceptance email as the organizer edited it in the Accept dialog
+   * (T378). Kept so an hourly retry of a refused E2 sends the words that were
+   * approved, not the standard ones.
+   */
+  e2Edited?: { subject: string; text: string };
+}
+
+/**
+ * Final session details from the speaker, through `/speaker/{token}`.
+ *
+ * On the submission rather than on the speaker's profile draft because they
+ * describe this session and nothing else, and because "details received" is
+ * a status the inbox reads off the submission. Not published by arriving:
+ * the session is still written by Session Manager.
+ */
+export interface SubmissionDetails {
+  title?: string;
+  description?: string;
+  /** Workshops only. */
+  outline?: string;
+  /** Workshops only: what attendees must install or bring. */
+  install?: string;
+  receivedAt: Timestamp;
 }
 
 /** A co-author, as typed by the submitter. Nothing here is verified. */
@@ -2398,6 +4058,11 @@ export interface SubmissionIdentityDoc {
    */
   email: string;
   affiliation?: string;
+  /**
+   * Optional, typed by the author (T276). Here beside the email because it is
+   * contact data: organizers see it, reviewers and the public never do.
+   */
+  phone?: string;
   coAuthors: SubmissionCoAuthor[];
   /** Offered to the programme committee, and reused as the speaker bio on acceptance. */
   bio?: string;
@@ -2453,9 +4118,17 @@ export interface ReviewDoc {
    */
   scores?: Record<string, number>;
   /**
-   * The mean of `scores`, stored because the ranking screen sorts on it and
-   * Firestore cannot order by a value it does not hold. Written when the review
-   * is submitted, from the rubric in force at that moment.
+   * A remark per `RubricCriterionDef.id`, beside the score it explains. For the
+   * committee only, like `commentsToCommittee`. Only criteria that were given a
+   * remark have a key.
+   */
+  criterionComments?: Record<string, string>;
+  /**
+   * The mean of `scores` with each first placed on a 0 to 10 scale, so that
+   * criteria with different scales count the same (`overallOf` in
+   * `@kgc/scripts/src/lib/review-core.ts`). Stored because the ranking screen
+   * sorts on it and Firestore cannot order by a value it does not hold. Written
+   * when the review is submitted, from the rubric in force at that moment.
    */
   overall?: number;
   /**
@@ -2481,6 +4154,13 @@ export interface ReviewDoc {
    */
   conflict: boolean;
   conflictNote?: string;
+  /**
+   * The organizer address that excluded this reviewer from this submission.
+   * Absent when the reviewer declared the conflict themselves. Either way the
+   * document stays, `declined`, which is what stops the matcher handing the
+   * pair back.
+   */
+  excludedBy?: string;
 
   /**
    * How this assignment was made. Recorded because "random" is the one an
@@ -2527,6 +4207,8 @@ export interface ReviewerDoc extends BaseDoc {
 
   invitedAt?: Timestamp;
   respondedAt?: Timestamp;
+  /** When the invitation email was last sent. Absent until one has been. */
+  lastInvitationAt?: Timestamp;
   /**
    * Lower-case hex sha256 of the nonce in the reviewer's capability link. Same
    * shape and the same revocation argument as `SubmissionDoc.submitterTokenHash`
@@ -2645,4 +4327,164 @@ export interface CertificateDoc extends BaseDoc {
   issuedAt: Timestamp;
   /** The allowlisted organizer identity, as every other audited write records it. */
   issuedBy: string;
+}
+
+/**
+ * What a dashboard team member may open. `owner` is everything; the rest each
+ * name one area, and a member may hold several. The path rules behind each one
+ * live in `apps/organizer/src/lib/team-core.ts`.
+ */
+export type TeamRole = "owner" | "finance" | "agenda" | "sponsors" | "sponsorManager" | "checkin" | "reviews" | "learn" | "trackOwner" | "moderator";
+
+/**
+ * `teamMembers/{id}` — one person invited to the organizer dashboard.
+ *
+ * Server-only, like `orders`. These sit alongside the addresses in the
+ * dashboard's `CONSOLE_ALLOWLIST`, which stay owners and keep the shared
+ * passphrase; a member here signs in with a passphrase of their own.
+ *
+ * The id is derived from the address, so inviting the same person twice is one
+ * document rather than two with different roles.
+ */
+export interface TeamMemberDoc extends BaseDoc {
+  /** Lower case. What they type at sign-in, and the audit actor. */
+  email: string;
+  name?: string;
+  roles: TeamRole[];
+  /**
+   * With the `trackOwner` role (T444, T446): what part of the call for papers
+   * this person sees and manages, as scope keys. `type:<sessionType>` is one of
+   * a call's session types (`type:hcls`), which is what the live call calls its
+   * tracks; `track:<id>` is a `tracks/{id}`, for a call that asks for a track.
+   * A submission is theirs when its session type or its track matches any key.
+   * Ignored without the role, and deleted when the role is taken away, so a
+   * missing field means nothing.
+   */
+  cfpScopes?: string[];
+  /**
+   * `invited` until they open the link in their invitation or first sign in,
+   * whichever comes first. Either way access still needs an emailed code.
+   */
+  status: "invited" | "active";
+  /**
+   * The random value in the invitation link. Opening a link that carries it
+   * turns `invited` into `active`; it is deleted when that happens, and a
+   * re-invite (a new document) gets a new one.
+   */
+  inviteToken?: string;
+  /** `scrypt$N$salt$hash`. Absent until the link has been used. */
+  passphraseHash?: string;
+  /**
+   * Lower-case hex sha256 of the nonce in the outstanding set-passphrase link.
+   * Deleted when the link is used, which is what makes it one-time, and
+   * replaced when a new link is issued, which is what kills the old one.
+   */
+  setupNonceHash?: string;
+  setupExpiresAt?: Timestamp;
+  /**
+   * Copied into the session cookie at sign-in and compared on every request.
+   * Changing it signs the member out everywhere; deleting the document does the
+   * same, because there is then nothing to compare against.
+   */
+  sessionEpoch: string;
+  invitedBy: string;
+  lastSignInAt?: Timestamp;
+  updatedBy: string;
+}
+
+/**
+ * `blogMembers/{email}`: who may sign in to the blog editor at
+ * blog.knowledgegraph.tech, and as what. Server-only. Written by the organizer
+ * dashboard (Attendees › Admin Settings), which is where the list is managed,
+ * and read by the website on every blog request.
+ *
+ * Every change to someone's access rotates `sessionEpoch`, which ends their
+ * sessions on their next request.
+ */
+export interface BlogMemberDoc {
+  email: string;
+  name: string;
+  /** Editors publish and review; writers draft their own posts and submit them. */
+  role: "editor" | "writer";
+  status: "invited" | "active" | "removed";
+  bio?: string;
+  /** A photo uploaded through the editor, served from `/blog-media`. */
+  avatar?: string;
+  invitedBy?: string;
+  invitedAt?: unknown;
+  lastSignInAt?: unknown;
+  /** As on `TeamMemberDoc`: opening the invitation link with it marks them active. */
+  inviteToken?: string;
+  sessionEpoch: string;
+}
+
+/**
+ * `submissions/{id}/contactMessages/{auto}`: one message an organizer wrote to
+ * the author (T378). A subcollection, not a field: the body names the author,
+ * and the submission document is what a blind reviewer is handed.
+ */
+export interface SubmissionContactMessageDoc {
+  eventId: string;
+  at: Timestamp;
+  /** The organizer who pressed Send. */
+  by: string;
+  to: string;
+  subject: string;
+  text: string;
+  /**
+   * `sending` while a message to every speaker of a track holds its place and
+   * has not been handed to Resend yet (T446). A retry finds it and skips it.
+   */
+  outcome: "sent" | "skipped" | "failed" | "sending";
+  /** Set when it was one of a message to every speaker of a track (T446). */
+  broadcast?: { key: string; scope: string };
+}
+
+export type FeedbackStatus = "new" | "done";
+
+/**
+ * `feedback/{id}`: one report sent from the app with the three-finger long
+ * press (T481). The attendee creates it, after uploading the marked-up
+ * screenshot to `imagePath`; `firestore.rules` pins every key on create.
+ * Organizers read it and move `status` between `new` and `done`.
+ */
+export interface FeedbackDoc {
+  eventId: string;
+  uid: string;
+  /** What the attendee typed. Up to 2,000 characters; may be empty. */
+  comment: string;
+  /** The route the attendee was on, e.g. `/agenda/abc123`. */
+  screen: string;
+  /** "iPhone 17 Pro", "Pixel 9". Empty when the device does not say. */
+  deviceModel: string;
+  os: "ios" | "android";
+  osVersion: string;
+  appVersion: string;
+  buildNumber: string;
+  /**
+   * `feedback/{uid}/{id}.png` in Storage. Never a download URL. Empty when
+   * no screenshot was sent (the demo login, T512).
+   */
+  imagePath: string;
+  status: FeedbackStatus;
+  /** Demo login only (T512): the name the tester typed, if any. */
+  senderName?: string;
+  createdAt: Timestamp;
+  /** Set by the dashboard when an organizer moves the status. */
+  updatedAt?: Timestamp;
+  updatedBy?: string;
+}
+
+/**
+ * `feedbackLimits/{uid}`: the per-attendee cap on in-app feedback (T481).
+ * Written by the attendee in the same batch as each `feedback/{id}`, and
+ * checked by `firestore.rules`: at least 30 s since `lastAt`, at most 20 in
+ * the day that started at `windowStart`.
+ */
+export interface FeedbackLimitDoc {
+  lastAt: Timestamp;
+  windowStart: Timestamp;
+  count: number;
+  /** The `feedback/{id}` this write admitted. */
+  lastId: string;
 }
