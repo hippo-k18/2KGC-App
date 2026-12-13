@@ -13,13 +13,14 @@ import { linksForSponsor, totalsForSponsor, unmatchedLinks } from './sponsor-rep
  * ── The honest version of this report is a short one ───────────────────────
  *
  * Whova's sponsor ROI report counts profile views, document downloads, booth
- * visits and lead scans. This project records none of those: the app opens a
- * sponsor's card and writes nothing, `sponsors/{id}/leads` is modelled and has
- * no writer, and a sponsor's `downloads` are links to other people's servers
- * that nothing here sits in front of.
+ * visits and lead scans. Of those this project records only the lead scans:
+ * since T563 booth staff scan badges in the app and the website writes each one
+ * to `sponsors/{id}/leads`. The app opens a sponsor's card and writes nothing,
+ * and a sponsor's `downloads` are links to other people's servers that nothing
+ * here sits in front of.
  *
  * So this report shows what is genuinely counted — tracked link clicks, the
- * purchases those links led to, and any lead documents that exist — and says in
+ * purchases those links led to, and the leads their staff scanned — and says in
  * one line that views and document opens are not recorded. That refusal is the
  * feature. A sponsor report with a plausible "1,240 profile views" in it is a
  * number somebody quotes in a renewal conversation, and inventing it would be a
@@ -42,7 +43,10 @@ export interface SponsorReportRow {
   /** Purchases attributed to those links, already net of demo and cancelled. */
   orders: number;
   lastClickAt?: string;
-  /** Documents under `sponsors/{id}/leads`. Nothing writes them yet. */
+  /**
+   * Documents under `sponsors/{id}/leads`: badges their booth staff scanned in
+   * the app (T563), plus any older "request info" documents on the same path.
+   */
   leads: number;
 }
 

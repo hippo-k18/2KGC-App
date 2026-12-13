@@ -162,6 +162,13 @@ const ANDROID_EQUIVALENT = {
   sparkles: 'auto-awesome',
   camera: 'photo-camera',
   'photo.on.rectangle': 'photo-library',
+  // T563: the scanner, My contacts and lead retrieval.
+  'qrcode.viewfinder': 'qr-code-scanner',
+  'person.badge.plus': 'person-add-alt',
+  'tray.and.arrow.down': 'download',
+  flame: 'local-fire-department',
+  tag: 'sell',
+  keyboard: 'keyboard',
 } as const satisfies Record<string, AndroidGlyph>;
 
 /** Every icon the app may draw. Keys are SF Symbol names. */

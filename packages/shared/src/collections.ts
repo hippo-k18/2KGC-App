@@ -108,6 +108,13 @@ export const COLLECTIONS = {
    * relationship `directory` has to `users`. See `ExhibitorListingDoc`.
    */
   exhibitorListings: "exhibitorListings",
+  /**
+   * `connectCodes/{token}` (T563): the token in a person's connect QR, mapped
+   * to their uid. Anybody registered may `get` one by id; only the owner lists.
+   */
+  connectCodes: "connectCodes",
+  /** `connections/{lo_hi}` (T563): one contact exchange per pair. See `ConnectionDoc`. */
+  connections: "connections",
   /** Server-only (T523). A sponsor's staff names and emails. See `SponsorContactsDoc`. */
   sponsorContacts: "sponsorContacts",
   /** Server-only (T523). Onboarding links and the drafts behind them. See `SponsorInviteDoc`. */
@@ -356,6 +363,10 @@ export const SUBCOLLECTIONS = {
   votes: "votes",
   materials: "materials",
   leads: "leads",
+  /** `sponsors/{id}/leadSettings/config` (T563): qualifier questions. */
+  leadSettings: "leadSettings",
+  /** `connections/{id}/notes/{uid}` (T563): one person's private note. */
+  notes: "notes",
   checkIns: "checkIns",
   responses: "responses",
   /**

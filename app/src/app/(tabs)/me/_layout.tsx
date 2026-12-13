@@ -13,6 +13,10 @@ export default function MeLayout() {
       <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
       <Stack.Screen name="delete-account" options={{ title: 'Delete account' }} />
       <Stack.Screen name="link-ticket" options={{ title: 'Link a ticket' }} />
+      <Stack.Screen name="contacts" options={{ title: 'My contacts' }} />
+      <Stack.Screen name="contact/[id]" options={{ title: 'Contact' }} />
+      <Stack.Screen name="leads" options={{ title: 'Lead retrieval' }} />
+      <Stack.Screen name="lead/[id]" options={{ title: 'Lead' }} />
     </Stack>
   );
 }

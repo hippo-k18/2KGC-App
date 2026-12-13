@@ -9,7 +9,9 @@ import {
   retryableStatus,
   sendBlogSignInCode,
   sendBulkMessage,
+  sendContactsExport,
   sendInvoiceRaised,
+  sendLeadsExport,
   sendPurchaseConfirmation,
   sendRefundConfirmation,
   sendSignInCode,
@@ -526,3 +528,33 @@ describe('the Email Log keeps what was sent', () => {
 
 const refund2 = (s: Firestore) =>
   sendRefundConfirmation(s, { to: 'ada@example.com', name: 'Ada', amountCents: 10_000, currency: 'usd' });
+
+describe('attachments (T563)', () => {
+  const csv = Buffer.from('Name,Email\nGrace Hopper,grace@navy.test\n').toString('base64');
+
+  it('go to the provider, and only their names anywhere else', async () => {
+    provider('ok');
+    expect(
+      await sendContactsExport(store, {
+        to: 'ada@example.com',
+        name: 'Ada',
+        count: 1,
+        formats: ['csv'],
+        attachments: [{ filename: 'contacts.csv', content: csv }],
+      }),
+    ).toBe('sent');
+    expect((requests[0] as unknown as { attachments: unknown }).attachments).toEqual([{ filename: 'contacts.csv', content: csv }]);
+    expect(logged[0]).toMatchObject({ template: 'contacts-export', status: 'sent' });
+    const stored = JSON.stringify([logged, [...bodies.values()]]);
+    expect(stored).not.toContain(csv);
+    expect(stored).not.toContain('grace@navy.test');
+  });
+
+  it('are left out of the request when there are none', async () => {
+    provider('ok');
+    await sendLeadsExport(store, { to: 'ada@example.com', sponsorName: 'Acme\r\nGraph', count: 2, attachments: [] });
+    expect('attachments' in requests[0]).toBe(false);
+    expect(requests[0].subject).toBe('Your leads from KGC 2027: Acme Graph');
+    expect(logged[0]).toMatchObject({ template: 'leads-export' });
+  });
+});

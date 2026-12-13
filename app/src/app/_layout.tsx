@@ -294,6 +294,8 @@ function RootNavigator() {
           swipe still works (T539).
         */}
         <Stack.Screen name="map" options={{ headerShown: false, fullScreenGestureEnabled: false }} />
+        {/* The QR scanner (T563), over any tab: contacts from People and Me, leads from Me. */}
+        <Stack.Screen name="scan" options={{ headerShown: false, presentation: 'fullScreenModal' }} />
         {/* Full screen rather than a modal — it gates the app. */}
         <Stack.Screen name="login" options={{ headerShown: false }} />
         {/*

@@ -1,15 +1,23 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
 import {
+  LEAD_RATING_LABELS,
   ONBOARDING_LABELS,
   SPONSOR_SELF_ONBOARDING,
   TIME_ZONE,
   groupSponsorsByTier,
+  leadTimestamp,
+  staffEmailsOf,
+  type LeadQualifier,
+  type LeadRating,
+  type SponsorLeadRow,
   type SponsorOnboardingStatus,
 } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { getSponsor, listSponsors, type SponsorRow } from '@/lib/data';
-import { sponsorTiers } from '@/lib/event';
+import { eventTimeZone, sponsorTiers } from '@/lib/event';
+import { getLeadSettings, listSponsorLeads, staffAppAccess } from '@/lib/sponsor-leads';
+import { STAFF_APP_LABELS, type StaffAppStatus } from '@/lib/sponsor-leads-core';
 import { isUploadedImageUrl } from '@/lib/uploads';
 import { ROUTES } from '@/lib/nav';
 import { linksWithoutASponsor, sponsorReport } from '@/lib/sponsor-report';
@@ -20,7 +28,8 @@ import {
   onboardingBySponsor,
   type InviteRow,
 } from '@/lib/sponsor-admin';
-import { Banner, Email, GapPanel, NotInputted, PageHeader, Panel, Tabs, Tag } from '../../../ui';
+import { Banner, Email, GapPanel, NotInputted, PageHeader, Panel, Table, Tabs, Tag } from '../../../ui';
+import { LeadSettingsForm } from './lead-forms';
 import { SponsorForm } from './sponsor-form';
 import { SponsorImportForm } from './import-form';
 import { SponsorReportView } from './report-view';
@@ -293,6 +302,100 @@ function isSelfHosted(url: string): boolean {
   return host === '127.0.0.1' || host === 'localhost' || host === '0.0.0.0';
 }
 
+const RATING_COLOR: Record<LeadRating, 'red' | 'orange' | 'blue'> = { hot: 'red', warm: 'orange', cold: 'blue' };
+const STAFF_APP_COLOR: Record<StaffAppStatus, 'green' | 'orange' | 'grey'> = {
+  scanning: 'green',
+  account: 'orange',
+  none: 'grey',
+};
+
+/** Booth staff and whether each can scan yet (T563). `access` is null when Auth was not asked. */
+function StaffAppTable({
+  staff,
+  access,
+}: {
+  staff: { name: string; email: string; role?: string }[];
+  access: Record<string, StaffAppStatus> | null;
+}) {
+  if (!staff.length) {
+    return (
+      <p className="muted" style={{ fontSize: 12 }}>
+        No staff yet. Add them under Staff in the form above.
+      </p>
+    );
+  }
+  return (
+    <Table
+      cols={[
+        { key: 'n', label: 'Name', className: 'cell-md' },
+        { key: 'e', label: 'Email', className: 'cell-fill' },
+        ...(access ? [{ key: 'a', label: 'KGC app', className: 'cell-md' }] : []),
+      ]}
+      rows={staff.map((p) => {
+        const st = access?.[p.email.trim().toLowerCase()] ?? 'none';
+        return [
+          p.name,
+          p.email,
+          ...(access
+            ? [
+                <Tag key="a" color={STAFF_APP_COLOR[st]} fill="outline" small>
+                  {STAFF_APP_LABELS[st]}
+                </Tag>,
+              ]
+            : []),
+        ];
+      })}
+    />
+  );
+}
+
+/** Every lead this sponsor's staff scanned, newest first, a column per question. */
+function LeadsTable({
+  leads,
+  qualifiers,
+  timeZone,
+}: {
+  leads: SponsorLeadRow[];
+  qualifiers: LeadQualifier[];
+  timeZone: string;
+}) {
+  return (
+    <Table
+      cols={[
+        { key: 'name', label: 'Name', className: 'cell-md' },
+        { key: 'company', label: 'Company', className: 'cell-sm' },
+        { key: 'title', label: 'Title', className: 'cell-sm' },
+        { key: 'email', label: 'Email', className: 'cell-md' },
+        { key: 'rating', label: 'Rating', className: 'cell-sm' },
+        { key: 'tags', label: 'Tags', className: 'cell-sm' },
+        ...qualifiers.map((q) => ({ key: `q-${q.id}`, label: q.label, className: 'cell-sm' })),
+        { key: 'note', label: 'Note', className: 'cell-md' },
+        { key: 'by', label: 'Scanned by', className: 'cell-sm' },
+        { key: 'at', label: `Scanned (${timeZone})`, className: 'cell-sm' },
+      ]}
+      empty={<span className="muted">No leads yet. They appear here as staff scan badges in the app.</span>}
+      rows={leads.map((r) => [
+        r.name,
+        r.company ?? '',
+        r.title ?? '',
+        r.email,
+        r.rating ? (
+          <Tag key="r" color={RATING_COLOR[r.rating]} small>
+            {LEAD_RATING_LABELS[r.rating]}
+          </Tag>
+        ) : (
+          ''
+        ),
+        (r.tags ?? []).join(', '),
+        ...qualifiers.map((q) => r.answers?.[q.id] ?? ''),
+        r.note ?? '',
+        r.scannedByName ?? r.scannedByEmail ?? '',
+        leadTimestamp(r.scannedAtMs, timeZone),
+      ])}
+    />
+  );
+}
+
 export default async function SponsorManagerPage({
   searchParams,
 }: {
@@ -335,6 +438,15 @@ export default async function SponsorManagerPage({
     ...(contactsDoc?.sessionTitle ? { sessionTitle: contactsDoc.sessionTitle } : {}),
   };
   const sessionChoices = editing ? await listSessionChoices() : [];
+  // T563: lead retrieval, on the sponsor's own page only.
+  const [leadSettings, leads, staffAccess, timeZone] = editing
+    ? await Promise.all([
+        getLeadSettings(editing.id),
+        listSponsorLeads(editing.id),
+        staffAppAccess(editing.id, staffEmailsOf(staff)),
+        eventTimeZone(),
+      ])
+    : [null, [], null, TIME_ZONE];
   const sponsorNames = Object.fromEntries(everyone.map((s) => [s.id, s.name]));
   /*
    * The form is a client component and `createdAt` / `updatedAt` are Firestore
@@ -498,6 +610,42 @@ export default async function SponsorManagerPage({
                 </p>
                 <SponsorMessageForm sponsorId={editing.id} disabled={Boolean(editing.archivedAt || editing.hidden)} />
 
+                <h2 className="section-header" style={{ marginTop: 28 }}>Lead retrieval</h2>
+                <p className="body-2" style={{ marginTop: 0 }}>
+                  Booth staff scan attendee badges in the KGC app. Each scan is a lead for {editing.name}, with a
+                  rating, tags, a note and the answers to the questions below. The exhibitor lead desk on the
+                  website is separate and stays under Exhibitor Manager.
+                </p>
+                <h3 style={{ fontSize: 14 }}>Booth staff</h3>
+                <p className="body-2" style={{ marginTop: 0 }}>
+                  Staff sign in to the KGC app with the address listed here to scan badges at the stand.
+                </p>
+                <StaffAppTable staff={staff} access={staffAccess} />
+
+                <h3 style={{ fontSize: 14, marginTop: 20 }}>Questions for each lead</h3>
+                <LeadSettingsForm
+                  sponsorId={editing.id}
+                  qualifiers={leadSettings?.qualifiers ?? []}
+                  tags={leadSettings?.tags ?? []}
+                />
+
+                <h3 style={{ fontSize: 14, marginTop: 20 }}>
+                  Leads <Tag color="blue">{leads.length}</Tag>
+                </h3>
+                {leads.length ? (
+                  <div className="toolbar">
+                    {/* A plain anchor: `/export/sponsor-leads` answers with a file, not a page. */}
+                    <a
+                      href={`/export/sponsor-leads?sponsor=${encodeURIComponent(editing.id)}`}
+                      className="btn btn-default"
+                      download
+                    >
+                      Download leads (CSV)
+                    </a>
+                  </div>
+                ) : null}
+                <LeadsTable leads={leads} qualifiers={leadSettings?.qualifiers ?? []} timeZone={timeZone} />
+
                 <h2 className="section-header" style={{ marginTop: 28 }}>Archive</h2>
                 <ArchiveSponsorForm sponsorId={editing.id} archived={Boolean(editing.archivedAt)} />
               </>
@@ -539,11 +687,9 @@ export default async function SponsorManagerPage({
                 behind a disabled button, which is the failure mode this
                 dashboard's own gap-note flag was invented to prevent.
 
-                There is no "Export lead lists" entry beside it, greyed out or
-                otherwise: `sponsors/{id}/leads` is modelled and ruled and has
-                never had a writer, so that file would always be empty, and an
-                empty download reads as "we lost your leads" rather than "there
-                are none". The gap note below says so in words instead.
+                Leads are downloaded one sponsor at a time, from that
+                sponsor's own page (Lead retrieval), because each file goes to
+                that sponsor and nobody else.
               */}
               <a href="/export/sponsors" className="btn btn-default" download>
                 Export sponsors to CSV
@@ -605,11 +751,12 @@ export default async function SponsorManagerPage({
             textarea second.
           </li>
           <li>
-            <strong>Lead retrieval.</strong> <code>sponsors/&#123;id&#125;/leads</code> is modelled,
-            ruled and empty — the rules permit an attendee to create one and nothing in the app
-            does. The badge QR that would feed it already works: a booth scan is the same write the
-            check-in desk does, against a different list. Until a scanner exists the export would
-            be an empty file, so there is no export.
+            <strong>Lead retrieval is per sponsor, not for every sponsor at once.</strong> Booth
+            staff scan badges in the KGC app and the website writes each lead to{' '}
+            <code>sponsors/&#123;id&#125;/leads</code>; each sponsor&rsquo;s page lists them and
+            downloads them. There is no combined file of every sponsor&rsquo;s leads. The
+            exhibitor lead desk on the website (exhibitor links) is a separate list under
+            Exhibitor Manager.
           </li>
           <li>
             <strong>The website can shadow an uploaded logo.</strong>{' '}

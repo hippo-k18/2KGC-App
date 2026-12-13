@@ -23,12 +23,14 @@ import {
   cfpStillOpenMessage,
   cfpWeeklyReminderMessage,
   consentRequestMessage,
+  contactsExportMessage,
   exhibitorLeadLinkMessage,
   sponsorOnboardingLinkMessage,
   extraAddedMessage,
   headerText,
   inviteForCode,
   invoiceRaisedMessage,
+  leadsExportMessage,
   merchConfirmationMessage,
   postalAddress,
   purchaseConfirmationMessage,
@@ -77,6 +79,8 @@ export type SenderName =
   | 'sendConsentRequest'
   | 'sendExhibitorLeadLink'
   | 'sendSponsorOnboardingLink'
+  | 'sendContactsExport'
+  | 'sendLeadsExport'
   | 'sendBlogSignInCode'
   | 'sendBlogInvitation'
   | 'sendBlogReviewRequest'
@@ -604,6 +608,32 @@ export const EMAIL_FORMATS: EmailFormat[] = [
       v('named', 'With a contact name', () =>
         sponsorOnboardingLinkMessage({ companyName: COMPANY, contactName: 'Sample Sponsor', link: site('/sponsor-onboarding/SAMPLE'), expiresLabel: '30 days' }),
       ),
+    ],
+  },
+
+  {
+    id: 'leads-export',
+    name: 'Lead export from the app',
+    template: 'leads-export',
+    sender: 'sendLeadsExport',
+    when: 'When booth staff ask the app to email them their stand\'s leads. At most five an hour per person.',
+    to: 'The staff member who asked, at the address they sign in with',
+    variants: [
+      v('many', 'Several leads', () => leadsExportMessage({ name: 'Sample Exhibitor', sponsorName: COMPANY, count: 12 })),
+      v('one', 'One lead', () => leadsExportMessage({ sponsorName: COMPANY, count: 1 })),
+    ],
+  },
+  {
+    id: 'contacts-export',
+    name: 'Contacts export from the app',
+    template: 'contacts-export',
+    sender: 'sendContactsExport',
+    when: 'When an attendee asks the app to email them their contacts. At most five an hour per person.',
+    to: 'The attendee who asked, at the address they sign in with',
+    variants: [
+      v('both', 'Spreadsheet and vCard', () => contactsExportMessage({ name: ATTENDEE, count: 8, formats: ['csv', 'vcard'] })),
+      v('vcard', 'vCard only', () => contactsExportMessage({ name: ATTENDEE, count: 1, formats: ['vcard'] })),
+      v('csv', 'Spreadsheet only', () => contactsExportMessage({ count: 3, formats: ['csv'] })),
     ],
   },
 

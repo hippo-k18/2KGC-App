@@ -1405,19 +1405,165 @@ service cloud.firestore {
       allow write: if isOrganizer();
     }
 
+    /**
+     * Booth staff for this sponsor (T563). The `exhibitorStaff` claim is a list
+     * of sponsor ids, minted only by the website from `sponsorContacts`, which
+     * only the team edits. Never the shared demo login.
+     */
+    function isLeadStaff(sponsorId) {
+      return isRegistered() && !isDemo()
+        && request.auth.token.get('exhibitorStaff', []) is list
+        && sponsorId in request.auth.token.get('exhibitorStaff', []);
+    }
+
     match /sponsors/{sponsorId} {
       allow read: if isRegistered();
       allow write: if isOrganizer();
 
       // An attendee may submit their own lead but must never read another's.
+      //
+      // T563: booth staff scan badges in the app. The website writes those
+      // leads with the Admin SDK (only it can resolve a badge to a person), so
+      // no client creates one. Staff of THIS sponsor read the whole stand's
+      // list and may change only how they rate it: rating, tags, note and the
+      // qualifier answers. Who, when, who scanned and the consent wording are
+      // the record and stay as the website wrote them.
       match /leads/{uid} {
         // `SponsorLeadDoc`'s keys only (T263), so a lead cannot carry a megabyte of junk.
         allow create: if isSelf(uid) && isRegistered() && !isDemo()
           && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'message', 'createdAt'])
           // A booth stamp (T555): the server's clock (T564).
           && request.resource.data.createdAt == request.time;
-        allow read: if isOrganizer();
-        allow update, delete: if false;
+        allow read: if isOrganizer() || isLeadStaff(sponsorId);
+        allow update: if isLeadStaff(sponsorId)
+          && resource.data.get('source', '') == 'app-scan'
+          && changed().hasOnly(['rating', 'tags', 'note', 'answers', 'updatedAt', 'updatedBy'])
+          && request.resource.data.updatedBy == request.auth.uid
+          && request.resource.data.updatedAt == request.time
+          && (!('rating' in request.resource.data)
+              || request.resource.data.rating in ['hot', 'warm', 'cold'])
+          && (!('tags' in request.resource.data)
+              || (request.resource.data.tags is list && request.resource.data.tags.size() <= 10))
+          && (!('note' in request.resource.data)
+              || (request.resource.data.note is string && request.resource.data.note.size() <= 500))
+          && (!('answers' in request.resource.data)
+              || (request.resource.data.answers is map && request.resource.data.answers.size() <= 10));
+        allow delete: if false;
+      }
+
+      // The sponsor's qualifier questions (T563). Written by the dashboard's
+      // Admin SDK; read by its own booth staff and organizers only.
+      match /leadSettings/{docId} {
+        allow read: if isOrganizer() || isLeadStaff(sponsorId);
+        allow write: if false;
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Contact exchange (T563)
+    //
+    // The connect QR holds a random token that is NOT the badge's `qrSecret`
+    // and is not derived from it, so a contact scan can never check anybody in.
+    // `connectCodes/{token}` maps it to its owner. Holding the token is the
+    // proof: a request to connect must name a token that resolves to the
+    // other person, so nobody can connect to somebody whose code they never
+    // scanned, and nobody can connect two other people.
+    // -----------------------------------------------------------------------
+
+    match /connectCodes/{code} {
+      // A `get` by id only: the token is the capability. Nobody but the owner
+      // may list, so the codes cannot be enumerated.
+      allow get: if isRegistered();
+      allow list: if isRegistered() && resource.data.uid == request.auth.uid;
+      allow create: if isRegistered() && !isDemo()
+        && code.matches('^[A-Za-z0-9_-]{32}$')
+        && request.resource.data.keys().hasOnly(['uid', 'eventId', 'createdAt'])
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.eventId is string
+        && request.resource.data.createdAt == request.time;
+      // "New code" retires the old one. No edits: a code cannot be moved to
+      // another person.
+      allow delete: if isRegistered() && resource.data.uid == request.auth.uid;
+      allow update: if false;
+    }
+
+    /**
+     * One card: the writer's own name, sign-in address and, optionally,
+     * company and job title. The address must be the writer's, so a card
+     * cannot claim somebody else's email.
+     */
+    function validCard(c) {
+      return c is map
+        && c.keys().hasAll(['name', 'email'])
+        && c.keys().hasOnly(['name', 'email', 'company', 'title'])
+        && cleanText(c.name, 200) && c.name.size() > 0
+        && c.email is string && c.email.lower() == myEmail()
+        && (!('company' in c) || (cleanText(c.company, 200) && c.company.size() > 0))
+        && (!('title' in c) || (cleanText(c.title, 200) && c.title.size() > 0));
+    }
+
+    match /connections/{pairId} {
+      function newUsers() {
+        return request.resource.data.users;
+      }
+
+      function otherOf(us) {
+        return us[0] == request.auth.uid ? us[1] : us[0];
+      }
+
+      // Both verbs read `resource.data.users`, so the app's query must be
+      // `where('users', 'array-contains', me)`.
+      allow get, list: if isRegistered() && request.auth.uid in resource.data.users;
+
+      // A request: from me, to the person whose code I scanned.
+      allow create: if isRegistered() && appTakesWrites()
+        && request.resource.data.keys().hasAll(['eventId', 'users', 'requestedBy', 'viaCode', 'status', 'cards', 'createdAt'])
+        && request.resource.data.keys().hasOnly(['eventId', 'users', 'requestedBy', 'viaCode', 'status', 'cards', 'createdAt'])
+        && newUsers() is list && newUsers().size() == 2
+        && newUsers()[0] is string && newUsers()[1] is string
+        && newUsers()[0] < newUsers()[1]
+        && pairId == newUsers()[0] + '_' + newUsers()[1]
+        && request.auth.uid in newUsers()
+        && request.resource.data.requestedBy == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.eventId is string
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.viaCode is string
+        && request.resource.data.viaCode.matches('^[A-Za-z0-9_-]{32}$')
+        && get(/databases/$(database)/documents/connectCodes/$(request.resource.data.viaCode)).data.uid == otherOf(newUsers())
+        && request.resource.data.cards is map
+        && request.resource.data.cards.keys().hasOnly([request.auth.uid])
+        && validCard(request.resource.data.cards[request.auth.uid])
+        && !blockedBetween(newUsers()[0], newUsers()[1]);
+
+      // Accepting: only the person asked, only once, adding only their own
+      // card. The requester's card is left exactly as it was.
+      allow update: if isRegistered() && appTakesWrites()
+        && request.auth.uid in resource.data.users
+        && request.auth.uid != resource.data.requestedBy
+        && resource.data.status == 'pending'
+        && changed().hasOnly(['status', 'acceptedAt', 'cards'])
+        && request.resource.data.status == 'accepted'
+        && request.resource.data.acceptedAt == request.time
+        && request.resource.data.cards is map
+        && request.resource.data.cards.keys().hasOnly([resource.data.requestedBy, request.auth.uid])
+        && request.resource.data.cards[resource.data.requestedBy] == resource.data.cards[resource.data.requestedBy]
+        && validCard(request.resource.data.cards[request.auth.uid])
+        && !blockedBetween(resource.data.users[0], resource.data.users[1]);
+
+      // Declining a request or removing a contact: either person.
+      allow delete: if isRegistered() && request.auth.uid in resource.data.users;
+
+      // My private note about this person. Nobody else reads it, the other
+      // person included.
+      match /notes/{uid} {
+        allow read, delete: if isSelf(uid) && isRegistered();
+        allow create, update: if isSelf(uid) && isRegistered()
+          && request.auth.uid in get(/databases/$(database)/documents/connections/$(pairId)).data.users
+          && request.resource.data.keys().hasOnly(['note', 'updatedAt'])
+          && request.resource.data.note is string
+          && request.resource.data.note.size() <= 1000
+          && request.resource.data.updatedAt == request.time;
       }
     }
 

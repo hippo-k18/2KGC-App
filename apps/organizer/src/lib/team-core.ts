@@ -266,6 +266,8 @@ const EXPORT_ROLE: Record<string, Exclude<TeamRole, 'owner'>> = {
   sessions: 'agenda',
   sponsors: 'sponsors',
   'sponsor-report': 'sponsors',
+  // T563: one sponsor's scanned leads, downloaded from that sponsor's page.
+  'sponsor-leads': 'sponsors',
   'checked-in': 'checkin',
   'cfp-submissions': 'reviews',
 };
@@ -274,6 +276,7 @@ const EXPORT_ROLE: Record<string, Exclude<TeamRole, 'owner'>> = {
 const EXPORT_ALSO: Record<string, Exclude<TeamRole, 'owner'>> = {
   sponsors: 'sponsorManager',
   'sponsor-report': 'sponsorManager',
+  'sponsor-leads': 'sponsorManager',
 };
 
 export function canExport(roles: readonly TeamRole[], kind: string): boolean {

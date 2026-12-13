@@ -12,8 +12,9 @@ import { NotInputted, Panel, StatTiles, Table, Tag } from '../../../ui';
  * visits. None of those is recorded anywhere in this project: the app opens a
  * sponsor's card and writes nothing, and a sponsor's downloads are links to
  * other people's servers that nothing here sits in front of. So this shows what
- * is counted — tracked links, their clicks, the purchases they led to, and any
- * lead documents — and says the rest is not recorded, in one line, rather than
+ * is counted — tracked links, their clicks, the purchases they led to, and the
+ * leads their booth staff scanned in the app — and says the rest is not
+ * recorded, in one line, rather than
  * filling the gap with a plausible number.
  *
  * That refusal is the point. "1,240 profile views" is a figure somebody quotes
@@ -59,7 +60,7 @@ export function SponsorReportView({
           {
             label: 'Leads',
             value: report.leads,
-            sub: report.leads > 0 ? 'people asked for contact' : 'none recorded',
+            sub: report.leads > 0 ? 'badges scanned at their stand' : 'none scanned yet',
           },
           {
             label: 'Last click',
