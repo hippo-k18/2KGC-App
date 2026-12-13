@@ -4,7 +4,7 @@ import type { Firestore } from 'firebase-admin/firestore';
 
 import type { UserRecord } from 'firebase-admin/auth';
 
-import { ensureAppAccount, findAppAccount } from './app-sign-in.js';
+import { ensureAppAccount, findAppAccount, isPrivilegedAccount } from './app-sign-in.js';
 import { verifyGoogleIdToken, type KeyFetcher } from './google-id-token.js';
 import { ipCounterId, tickWindow, type WindowCounterDoc } from './rate-limit.js';
 
@@ -86,18 +86,8 @@ export async function signInWithGoogle(
   return { ok: true, uid, email: verified.identity.email, token: await auth.createCustomToken(uid) };
 }
 
-const PLAIN_CLAIMS = new Set(['registered', 'roles', 'eventId']);
-
-/**
- * An account holding more than a plain attendee's access: an organizer or
- * speaker role, the demo flag, or any other claim set by hand.
- */
-export function isPrivilegedAccount(user: UserRecord): boolean {
-  const claims = (user.customClaims ?? {}) as Record<string, unknown>;
-  const roles = Array.isArray(claims.roles) ? claims.roles : [];
-  if (roles.some((r) => r !== 'attendee')) return true;
-  return Object.entries(claims).some(([k, v]) => !PLAIN_CLAIMS.has(k) && Boolean(v));
-}
+// `isPrivilegedAccount` lives with the account lookup, which needs it too (T565).
+export { isPrivilegedAccount };
 
 /**
  * Whether a verified Google identity may sign in to this existing account

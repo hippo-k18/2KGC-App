@@ -2,7 +2,7 @@ import { COLLECTIONS } from '@kgc/shared';
 import type { Auth, UserRecord } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 
-import { ensureAppAccount, findAppAccount } from './app-sign-in.js';
+import { ensureAppAccount, findAppAccount, isPrivilegedAccount } from './app-sign-in.js';
 import { verifyAppleIdToken, type AppleIdentity, type AppleKeyFetcher } from './apple-id-token.js';
 import {
   appleRevocationConfig,
@@ -11,7 +11,6 @@ import {
   type AppleFetch,
   type AppleRevocationConfig,
 } from './apple-revoke.js';
-import { isPrivilegedAccount } from './google-sign-in.js';
 import { normaliseEmail } from './ids.js';
 import { consumeSignInCode, type ConsumeOutcome } from './otp-core.js';
 import { ipCounterId, tickWindow, type WindowCounterDoc } from './rate-limit.js';
