@@ -1,6 +1,8 @@
 import type { Auth } from 'firebase-admin/auth';
 import type { DocumentReference, Firestore } from 'firebase-admin/firestore';
 import { COLLECTIONS, DELETED_USER_ID, EVENT_ID, SUBCOLLECTIONS } from '@kgc/shared';
+import { forgetAppleSignIns } from '@kgc/scripts/src/lib/apple-sign-in';
+import type { AppleFetch, AppleRevocationConfig } from '@kgc/scripts/src/lib/apple-revoke';
 
 /**
  * Deleting an app account (App Store guideline 5.1.1(v), Google Play's
@@ -14,7 +16,9 @@ import { COLLECTIONS, DELETED_USER_ID, EVENT_ID, SUBCOLLECTIONS } from '@kgc/sha
  * Goes: the Auth account (and with it every way to sign in), `users/{uid}` and
  * everything under it (saved sessions and contacts, notifications, push tokens,
  * entitlements, gatherings, and blocks once they exist), `directory/{uid}`,
- * the person's reactions on community posts and upvotes on session questions.
+ * the person's reactions on community posts and upvotes on session questions,
+ * and any Sign in with Apple link, after Apple's token for it is revoked when
+ * the Sign in with Apple key is configured (guideline 5.1.1(v), T553).
  *
  * Stays, re-attributed to `DELETED_USER_ID`: their community posts and
  * replies, their session questions, and their messages. Other people replied to
@@ -55,6 +59,9 @@ export interface DeletionCounts {
   profile: boolean;
   directory: boolean;
   authAccount: boolean;
+  /** Sign in with Apple links removed, and how many Apple tokens were revoked. */
+  appleLinks: number;
+  appleRevoked: number;
 }
 
 /** Firestore allows 500 writes in a batch; stay under it with room to spare. */
@@ -92,7 +99,12 @@ class Writer {
  * `uid` must already be proven to belong to the caller (an ID token, or an
  * emailed code matched to the address): this function trusts it.
  */
-export async function deleteAccountData(auth: Auth, db: Firestore, uid: string): Promise<DeletionCounts> {
+export async function deleteAccountData(
+  auth: Auth,
+  db: Firestore,
+  uid: string,
+  opts: { appleRevocation?: AppleRevocationConfig | null; appleFetch?: AppleFetch } = {},
+): Promise<DeletionCounts> {
   if (!uid || uid === DELETED_USER_ID || uid.includes('/')) throw new Error('Not a deletable account id.');
 
   const counts: DeletionCounts = {
@@ -106,6 +118,8 @@ export async function deleteAccountData(auth: Auth, db: Firestore, uid: string):
     profile: false,
     directory: false,
     authAccount: false,
+    appleLinks: 0,
+    appleRevoked: 0,
   };
   const w = new Writer(db);
 
@@ -174,6 +188,12 @@ export async function deleteAccountData(auth: Auth, db: Firestore, uid: string):
   const directoryRef = db.collection(COLLECTIONS.directory).doc(uid);
   counts.directory = (await directoryRef.get()).exists;
   if (counts.directory) await directoryRef.delete();
+
+  // Apple's token is revoked and the link removed before the Auth account
+  // goes. A refused revocation is logged, not fatal: the deletion must finish.
+  const apple = await forgetAppleSignIns(db, uid, { revocation: opts.appleRevocation, fetch: opts.appleFetch });
+  counts.appleLinks = apple.links;
+  counts.appleRevoked = apple.revoked;
 
   // Last, so a failure above leaves the person able to sign in and retry.
   try {

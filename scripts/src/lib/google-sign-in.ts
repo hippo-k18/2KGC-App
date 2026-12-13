@@ -30,7 +30,8 @@ export const GOOGLE_IP_WINDOW_MINUTES = 15;
 export const GOOGLE_IP_MAX = 600;
 
 export type GoogleSignInOutcome =
-  | { ok: true; token: string; uid: string }
+  /** `email` is Google's verified address from this token: the only one a caller may treat as proven. */
+  | { ok: true; token: string; uid: string; email: string }
   | {
       ok: false;
       reason:
@@ -82,7 +83,7 @@ export async function signInWithGoogle(
     method: 'google',
   });
   await linkGoogle(auth, uid, verified.identity);
-  return { ok: true, uid, token: await auth.createCustomToken(uid) };
+  return { ok: true, uid, email: verified.identity.email, token: await auth.createCustomToken(uid) };
 }
 
 const PLAIN_CLAIMS = new Set(['registered', 'roles', 'eventId']);

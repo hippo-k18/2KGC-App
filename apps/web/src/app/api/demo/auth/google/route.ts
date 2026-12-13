@@ -57,9 +57,11 @@ export async function POST(req: NextRequest) {
   }
 
   try {
+    // Google's verified address from this token, never the account's stored
+    // one, which its holder can change (T560).
     const user = await auth.getUser(result.uid);
-    if (user.email && (await ensureDemoPass(store, user.email, user.displayName))) {
-      await ensureAppAccount(store, auth, { email: user.email, method: 'google' });
+    if (await ensureDemoPass(store, result.email, user.displayName)) {
+      await ensureAppAccount(store, auth, { email: result.email, method: 'google' });
     }
   } catch (err) {
     console.error('[web] demo.pass:', err);

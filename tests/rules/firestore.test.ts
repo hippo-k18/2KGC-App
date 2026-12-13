@@ -2066,6 +2066,12 @@ describe('the money collections are closed to every client', () => {
      */
     ['checkoutReminders', 'p_0123'],
     ['settings', 'checkoutReminder'],
+    /*
+     * Which Apple ID signs in to which account, and Apple's refresh token for
+     * it (T553). Reading another person's link would say which address is
+     * behind their Hide My Email relay.
+     */
+    ['appleSignIns', '001234.abcdef0123456789.1234'],
   ] as const;
 
   for (const [collectionName, id] of closed) {

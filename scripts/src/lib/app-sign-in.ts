@@ -46,15 +46,15 @@ const ALT_EMAIL_QUERY_LIMIT = 5;
  * proved the address to the live project, so like Google there is no password
  * to set and none is asked for.
  */
-export type SignInMethod = 'code' | 'google' | 'exchange';
+export type SignInMethod = 'code' | 'google' | 'apple' | 'exchange';
 
 /** Methods that never leave the app asking for a password. */
-const PASSWORDLESS: ReadonlySet<SignInMethod> = new Set(['google', 'exchange']);
+const PASSWORDLESS: ReadonlySet<SignInMethod> = new Set(['google', 'apple', 'exchange']);
 
 export interface AppAccountInput {
   email: string;
   method: SignInMethod;
-  /** From Google's profile, when there is one. Used only for a new profile. */
+  /** From Google's profile or Apple's first sign-in. Used only for a new profile. */
   name?: string;
 }
 
@@ -147,6 +147,30 @@ async function createAppAccount(auth: Auth, email: string, name?: string): Promi
   }
 }
 
+/**
+ * The app's claims on an existing account, stamped only when `registered` is
+ * missing and carrying every other claim forward. Nothing else: no address is
+ * read or marked verified, which is why Sign in with Apple uses this alone for
+ * an account whose current address it cannot vouch for (T560). True when it
+ * wrote.
+ */
+export async function stampAppClaims(auth: Auth, user: UserRecord): Promise<boolean> {
+  const claims = (user.customClaims ?? {}) as Record<string, unknown> & {
+    registered?: boolean;
+    roles?: unknown;
+  };
+  if (claims.registered === true) return false;
+  const roles = Array.isArray(claims.roles) && claims.roles.length > 0 ? claims.roles : ['attendee'];
+  await auth.setCustomUserClaims(user.uid, { ...claims, registered: true, roles, eventId: EVENT_ID });
+  return true;
+}
+
+/**
+ * ⚠️ `input.email` must be an address the caller proved in THIS request: a
+ * code just redeemed, or a provider token's own verified `email`. It is marked
+ * verified on the account. Never pass an account's stored address, which its
+ * holder can change through the public Auth API (T530, T560).
+ */
 export async function ensureAppAccount(
   db: Firestore,
   auth: Auth,
@@ -173,16 +197,7 @@ export async function ensureAppAccount(
   }
 
   const uid = user.uid;
-  const claims = (user.customClaims ?? {}) as Record<string, unknown> & {
-    registered?: boolean;
-    roles?: unknown;
-  };
-  let claimsStamped = false;
-  if (claims.registered !== true) {
-    const roles = Array.isArray(claims.roles) && claims.roles.length > 0 ? claims.roles : ['attendee'];
-    await auth.setCustomUserClaims(uid, { ...claims, registered: true, roles, eventId: EVENT_ID });
-    claimsStamped = true;
-  }
+  const claimsStamped = await stampAppClaims(auth, user);
 
   // The profile, written once and never merged over (see app-account-core.ts
   // for why a re-write would undo the attendee's own privacy choices). Hidden

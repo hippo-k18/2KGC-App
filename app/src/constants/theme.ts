@@ -123,6 +123,9 @@ export const Colors = {
     googleFace: '#FFFFFF',
     googleBorder: '#747775',
     googleText: '#1F1F1F',
+    /** Sign in with Apple: the face of Apple's own button (black on light), for its busy cover. */
+    appleFace: '#000000',
+    appleText: '#FFFFFF',
     /** The wash behind a modal sheet, identical in both schemes. */
     scrim: '#00000066',
     /** The selected segment's lift. The only shadow in the app. */
@@ -178,6 +181,8 @@ export const Colors = {
     googleFace: '#131314',
     googleBorder: '#8E918F',
     googleText: '#E3E3E3',
+    appleFace: '#FFFFFF',
+    appleText: '#000000',
     scrim: '#00000066',
     shadow: '#000000',
     markup: '#FF2D2D',
