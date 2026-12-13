@@ -231,6 +231,24 @@ export const COLLECTIONS = {
   /** Seat counters for capped or ticket-restricted sessions. See `SessionSeatsDoc`. */
   sessionSeats: "sessionSeats",
   /**
+   * Session chat (T555): one document per person, the send limit (3 s apart,
+   * 20 a minute). Moved in the same batch as each chat message; see
+   * `firestore.rules` and `session-chat.ts`.
+   */
+  sessionChatLimits: "sessionChatLimits",
+  /**
+   * Session chat (T555): one document per muted person, `all` for event-wide
+   * and `sessions` for single sessions. Written by the dashboard only.
+   */
+  sessionChatMutes: "sessionChatMutes",
+  /**
+   * Gamification (T555): one private document per person, their points and
+   * rank. Written by the server recompute only; see `engagement.ts`.
+   */
+  engagementScores: "engagementScores",
+  /** Gamification (T555): the public top 50, one document (`ENGAGEMENT_BOARD_DOC`). */
+  engagementBoard: "engagementBoard",
+  /**
    * Server-only: the people invited to the organizer dashboard, their roles and
    * their hashed passphrases. No `match` block in `firestore.rules`, and it must
    * not get one — a client that could read this could read who holds the keys.
@@ -349,6 +367,8 @@ export const SUBCOLLECTIONS = {
    * list. Gated by ticket type in `firestore.rules`; see `SessionStreamDoc`.
    */
   watch: "watch",
+  /** `sessions/{id}/chat/{messageId}`: the live session chat (T555). See `SessionChatMessageDoc`. */
+  chat: "chat",
   /** `submissions/{id}/contactMessages/{auto}`: organizer messages to the author (T378). */
   contactMessages: "contactMessages",
 } as const;

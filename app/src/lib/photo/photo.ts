@@ -211,3 +211,29 @@ export async function importGooglePhoto(
     return { ok: false, message: 'Could not import the Google photo.' };
   }
 }
+
+/**
+ * A photo for a community post (T555): the same square JPEG as a profile
+ * photo, under `communityPhotos/<uid>/<ms>.jpg`, which `storage.rules` and the
+ * post rule in `firestore.rules` both expect. Returns the stored URL.
+ */
+export async function uploadPostPhoto(
+  uid: string,
+  localUri: string,
+): Promise<{ ok: true; url: string } | { ok: false; message: string }> {
+  try {
+    const prepared = await preparePhoto(localUri);
+    const blob = await readBlob(prepared);
+    const size = checkEncoded(blob.size);
+    if (!size.ok) return size;
+    const object = ref(getFirebaseStorage(), `communityPhotos/${uid}/${Date.now()}.jpg`);
+    await uploadBytes(object, blob, {
+      contentType: 'image/jpeg',
+      cacheControl: 'public, max-age=31536000',
+    });
+    return { ok: true, url: canonicalStorageUrl(await getDownloadURL(object)) };
+  } catch (e) {
+    console.warn('[photo] post photo upload failed:', (e as Error).message);
+    return { ok: false, message: 'The photo did not upload. Post without it, or try again.' };
+  }
+}

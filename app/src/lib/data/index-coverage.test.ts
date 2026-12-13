@@ -58,3 +58,14 @@ describe('indexes the app queries need (T539)', () => {
     expect(orders).toContain('DESCENDING');
   });
 });
+
+describe('session chat (T555)', () => {
+  it('has (hidden, createdAt DESC) for the chat listener', () => {
+    expect(
+      hasComposite('chat', [
+        ['hidden', 'ASCENDING'],
+        ['createdAt', 'DESCENDING'],
+      ]),
+    ).toBe(true);
+  });
+});

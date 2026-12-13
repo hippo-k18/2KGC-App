@@ -19,6 +19,10 @@
  *     and `hasRecording` moved along with the clock, scheduled → live →
  *     ended with its recording up (T539, `planWatchClock` in watch.ts). Only
  *     a change is written, so an idle minute costs nothing extra.
+ *   - the leaderboard (T555): `recomputeEngagement()` with the sample
+ *     people's made-up day (engagement.ts), at most every ten minutes after a
+ *     tester posted, asked, voted or messaged, and at least hourly
+ *     (`shouldRecompute`). About 450 reads each, so 10k to 20k a day.
  * Every canned text ends "(auto-reply)". Idempotent: what it handled is kept
  * in `demoAlive/state` (server-only, no rules match), so a retry or an
  * overlapping lookback never answers twice. `--dry-run` writes nothing.
@@ -45,7 +49,9 @@ import {
   pruneHandled,
   type ThreadView,
 } from './alive-core.js';
+import { recomputeEngagement } from '../src/lib/engagement.js';
 import { localToday } from './dates.js';
+import { demoEngagementEvents, shouldRecompute } from './engagement.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
 import { DEFAULT_PHOTO_ORIGIN, buildDemoPlan, type FakePerson } from './plan.js';
 import { planWatchClock, watchPath, type WatchClockEntry } from './watch.js';
@@ -71,6 +77,10 @@ interface AliveState {
   dmReplies: Record<string, number>;
   leaseUntil?: number;
   lastRunAt?: number;
+  /** The last leaderboard recompute, epoch ms. */
+  engagementAt?: number;
+  /** The newest tester post, question, DM or ballot any run has seen, epoch ms. */
+  testerActivityAt?: number;
 }
 
 export interface AliveOptions {
@@ -89,6 +99,8 @@ export interface AliveSummary {
   upvotes: number;
   pollsTallied: number;
   watchChanges: number;
+  /** People ranked, when this run recomputed the leaderboard. */
+  engagementRanked?: number;
   skipped?: string;
 }
 
@@ -102,7 +114,14 @@ async function claimLease(db: Firestore, nowMs: number, dryRun: boolean): Promis
     const s = (snap.data() ?? {}) as Partial<AliveState>;
     if (!dryRun && (s.leaseUntil ?? 0) > nowMs) return null;
     if (!dryRun) tx.set(ref, { leaseUntil: nowMs + LEASE_MS }, { merge: true });
-    return { handled: s.handled ?? {}, dmReplies: s.dmReplies ?? {}, lastRunAt: s.lastRunAt, liveSessions: s.liveSessions };
+    return {
+      handled: s.handled ?? {},
+      dmReplies: s.dmReplies ?? {},
+      lastRunAt: s.lastRunAt,
+      liveSessions: s.liveSessions,
+      engagementAt: s.engagementAt,
+      testerActivityAt: s.testerActivityAt,
+    };
   });
 }
 
@@ -123,6 +142,10 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   const attendees = plan.people.filter((p) => p.role === 'attendee').map((p) => p.uid);
   const handled = { ...state.handled };
   const dmReplies = { ...state.dmReplies };
+  let testerActivityAt = state.testerActivityAt ?? 0;
+  const sawTester = (uid: unknown, atMs: number | undefined) => {
+    if (typeof uid === 'string' && !isFakeUid(uid) && atMs) testerActivityAt = Math.max(testerActivityAt, atMs);
+  };
 
   // --- DMs to sample people ----------------------------------------------
   const threads = await db.collection(COLLECTIONS.threads).where('lastMessageAt', '>=', since).get();
@@ -135,6 +158,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
       lastMessageId: d.lastMessageId,
       lastMessageAtMs: millis(d.lastMessageAt),
     };
+    sawTester(view.lastSenderId, view.lastMessageAtMs);
     const dm = planDm(view, dmReplies[doc.id] ?? 0, handled, people);
     if (!dm) continue;
     handled[dm.key] = nowMs;
@@ -170,6 +194,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   for (const doc of posts.docs) {
     const d = doc.data();
     if (d.status !== 'visible') continue;
+    sawTester(d.authorId, millis(d.createdAt));
     const p = planPost({ id: doc.id, authorId: d.authorId, category: d.category }, attendees, handled);
     if (!p) continue;
     handled[p.key] = nowMs;
@@ -256,6 +281,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
       for (const q of qs.docs) {
         const qd = q.data();
         if (qd.state === 'hidden') continue;
+        sawTester(qd.authorId, millis(qd.createdAt));
         const up = planUpvotes(q.id, qd.authorId, attendees, handled);
         if (!up) continue;
         handled[up.key] = nowMs;
@@ -284,6 +310,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
         const n = (await poll.ref.collection(SUBCOLLECTIONS.votes).count().get()).data().count;
         if (n === poll.get('totalVotes')) continue;
         sum.pollsTallied += 1;
+        testerActivityAt = Math.max(testerActivityAt, nowMs);
         log(`poll ${s.id}/${poll.id}: re-tally`);
         if (dry) continue;
         const options = (poll.get('options') ?? []) as { id: string }[];
@@ -297,8 +324,23 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
     }
   }
 
+  // --- the leaderboard ------------------------------------------------------
+  let engagementAt = state.engagementAt;
+  if (shouldRecompute(engagementAt, testerActivityAt, nowMs)) {
+    const r = await recomputeEngagement(db, {
+      now,
+      dryRun: dry,
+      extraEvents: demoEngagementEvents(plan.people.map((p) => p.uid), plan.days, now),
+    });
+    sum.engagementRanked = r.ranked;
+    log(`leaderboard: ${r.enabled ? `${r.ranked} ranked, ${r.writes} writes, ${r.sourceDocs} source documents` : 'off'}`);
+    engagementAt = nowMs;
+  }
+
   if (!dry) {
     await db.doc(ALIVE_STATE_PATH).set({
+      engagementAt: engagementAt ?? 0,
+      testerActivityAt,
       handled: pruneHandled(handled, nowMs),
       dmReplies,
       liveSessions: live,

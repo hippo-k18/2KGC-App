@@ -594,6 +594,8 @@ export const ROUTES = {
   discountCodes: '/tickets/ticket-setup/discount-codes',
   analyticsExports: '/attendees/manage-attendees/analytics-and-exports',
   moderateBoard: '/tools/moderator-tools/community-board',
+  sessionChats: '/tools/moderator-tools/session-chats',
+  gamification: '/engagement/gamification',
   appFeedback: '/tools/moderator-tools/app-feedback',
   communityReports: '/engagement/community/reports',
   qaManager: '/content/agenda-center/session-qanda-manager',

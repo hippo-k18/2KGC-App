@@ -22,6 +22,7 @@ import { useBadge } from '@/lib/data/badge';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { logout, useAuth } from '@/lib/auth/auth-provider';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
+import { useGamification } from '@/lib/data/engagement';
 import { useAppAccess } from '@/lib/data/app-access';
 import { totalUnread, useThreads } from '@/lib/data/messages';
 import { useBlocked } from '@/lib/data/safety';
@@ -61,6 +62,7 @@ export default function MeScreen() {
   const { blocked } = useBlocked();
   const unread = totalUnread(threads, user?.uid, blocked);
   const { messagingEnabled } = useAppAccess();
+  const { settings: gamification } = useGamification();
   // The category an organizer gave this attendee. It lives on their registration.
   const { badge } = useBadge();
   const appearance = useAppearance();
@@ -99,7 +101,10 @@ export default function MeScreen() {
     return () => clearTimeout(timer);
   }, [savedParam, router]);
 
-  async function setFlag(field: 'visibleInDirectory' | 'messagingEnabled', value: boolean) {
+  async function setFlag(
+    field: 'visibleInDirectory' | 'messagingEnabled' | 'leaderboardOptOut',
+    value: boolean,
+  ) {
     if (!user) return;
     setSaving(true);
     setError(null);
@@ -308,7 +313,7 @@ export default function MeScreen() {
           <ListRow
             title="Show me in the directory"
             first
-            last={!messagingEnabled}
+            last={!messagingEnabled && !gamification.enabled}
             trailing={
               <Switch
                 value={profile?.visibleInDirectory ?? false}
@@ -332,13 +337,34 @@ export default function MeScreen() {
               // attendee writing to you, because there is no rule on `threads`
               // that would.
               subtitle="Applies to messages from the organizers"
-              last
+              last={!gamification.enabled}
               trailing={
                 <Switch
                   value={profile?.messagingEnabled ?? false}
                   disabled={saving}
                   onValueChange={(v) => setFlag('messagingEnabled', v)}
                   accessibilityLabel="Allow direct messages"
+                  {...switchColors}
+                />
+              }
+            />
+          ) : null}
+          {/*
+            The leaderboard (T555). Off hides your name from the board; your
+            score stays, and only you can see it on the leaderboard screen.
+          */}
+          {gamification.enabled ? (
+            <ListRow
+              title="Show me on the leaderboard"
+              subtitle="When off, your points stay private to you"
+              last
+              trailing={
+                <Switch
+                  value={profile?.leaderboardOptOut !== true}
+                  disabled={saving}
+                  onValueChange={(v) => setFlag('leaderboardOptOut', !v)}
+                  accessibilityLabel="Show me on the leaderboard"
+                  testID="leaderboard-switch"
                   {...switchColors}
                 />
               }

@@ -9,6 +9,7 @@ import {
   type WatchOverviewRow,
 } from '@/lib/streaming';
 import { EmptyState, PageHeader, Panel, StatTiles, Table, Tag } from '../../../ui';
+import { setSessionChatAction } from '../../../tools/moderator-tools/session-chats/actions';
 
 export const dynamic = 'force-dynamic';
 
@@ -125,6 +126,7 @@ export default async function StreamingSetupPage({
             { key: 'stream', label: 'Stream', className: 'cell-sm' },
             { key: 'recording', label: 'Recording', className: 'cell-sm' },
             { key: 'who', label: 'Who can watch', className: 'cell-md' },
+            { key: 'chat', label: 'Chat', className: 'cell-xsm' },
           ]}
           rows={rows.map((r) => [
             <Link key="t" href={`${ROUTES.sessionManager}/${r.id}`}>
@@ -141,6 +143,7 @@ export default async function StreamingSetupPage({
             <StreamCell key="s" row={r} />,
             <RecordingCell key="r" row={r} />,
             <AudienceCell key="a" row={r} />,
+            <ChatCell key="c" row={r} />,
           ])}
           empty={
             <EmptyState>
@@ -191,6 +194,24 @@ export default async function StreamingSetupPage({
         </p>
       </Panel>
     </>
+  );
+}
+
+/** Session chat on or off (T555), switchable here as on the session editor. */
+function ChatCell({ row }: { row: WatchOverviewRow }) {
+  return (
+    <form action={setSessionChatAction} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <input type="hidden" name="sessionId" value={row.id} />
+      <input type="hidden" name="on" value={row.chatOn ? 'false' : 'true'} />
+      <span>
+        <Tag color={row.chatOn ? 'green' : 'grey'} small>
+          {row.chatOn ? 'On' : 'Off'}
+        </Tag>
+      </span>
+      <button type="submit" className="linkish" style={{ fontSize: 12, textAlign: 'left' }}>
+        {row.chatOn ? 'Turn off' : 'Turn on'}
+      </button>
+    </form>
   );
 }
 

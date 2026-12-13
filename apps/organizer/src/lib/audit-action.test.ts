@@ -58,4 +58,11 @@ describe('describeAction', () => {
     expect(describeAction('hubspot.createProperties')).toBe('Created the KGC properties in HubSpot');
     expect(describeAction('hubspot.syncAll')).toBe('Sent all attendees to HubSpot');
   });
+
+  it('reads the session chat and gamification actions as sentences (T555)', () => {
+    expect(describeAction('sessionChat.hide')).toBe('Hid a session chat message');
+    expect(describeAction('sessionChat.mute')).toBe('Muted someone in session chat');
+    expect(describeAction('sessionChat.turnOff')).toBe('Turned session chat off');
+    expect(describeAction('gamification.reset')).toBe('Reset the leaderboard scores');
+  });
 });

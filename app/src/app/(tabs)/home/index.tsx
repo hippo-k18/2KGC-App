@@ -7,7 +7,7 @@ import { EVENT, TIME_ZONE } from '@kgc/shared';
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { combineFailures, DataErrorBanner } from '@/components/data-error';
-import { Icon, type IconName } from '@/components/icon';
+import { Chevron, Icon, type IconName } from '@/components/icon';
 import {
   alsoLive,
   canWatchLive,
@@ -33,6 +33,7 @@ import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { Text } from '@/components/text';
 import { useEventSettings } from '@/lib/data/event-settings';
+import { useGamification, useMyScore } from '@/lib/data/engagement';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { perfMark } from '@/lib/perf/marks';
@@ -302,6 +303,8 @@ export default function HomeScreen() {
         <Enter index={order++}>
           <ExploreGrid unread={unread} messagingEnabled={messagingEnabled} />
         </Enter>
+
+        <LeaderboardCard />
 
         {venueMap ? (
           <Enter index={order++}>
@@ -868,4 +871,59 @@ function parseDay(day: string | undefined): { y: number; m: number; d: number } 
   if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d)) return null;
   if (m < 1 || m > 12) return null;
   return { y, m, d };
+}
+
+/**
+ * The leaderboard on Home (T555), Whova-style: your place and points, one tap
+ * from the board. Only while the organizers have gamification on.
+ */
+function LeaderboardCard() {
+  const colors = useTheme();
+  const router = useRouter();
+  const { settings } = useGamification();
+  const { score } = useMyScore();
+  if (!settings.enabled) return null;
+  const line = score?.rank
+    ? `You: #${score.rank}, ${score.points} points`
+    : score?.points
+      ? `${score.points} points`
+      : 'Earn points by taking part';
+  return (
+    <Pressable
+      onPress={() => router.push('/home/leaderboard' as Href)}
+      accessibilityRole="button"
+      accessibilityLabel={`Leaderboard. ${line}`}
+      testID="home-leaderboard"
+      style={({ pressed }) => ({
+        marginHorizontal: Layout.cardGutter,
+        marginTop: Layout.sectionTop,
+        padding: 16,
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        borderRadius: Radius.lg,
+        borderWidth: HAIRLINE,
+        borderColor: colors.hairline,
+        backgroundColor: pressed ? colors.surfacePressed : colors.surface,
+      })}>
+      <View
+        style={{
+          width: 40,
+          height: 40,
+          borderRadius: Radius.md,
+          alignItems: 'center',
+          justifyContent: 'center',
+          backgroundColor: colors.accentSoft,
+        }}>
+        <Icon name="trophy" color={colors.tint} size={22} />
+      </View>
+      <View style={{ flex: 1, gap: 2 }}>
+        <Text variant="heading">Leaderboard</Text>
+        <Text variant="callout" tone="secondary">
+          {line}
+        </Text>
+      </View>
+      <Chevron />
+    </Pressable>
+  );
 }

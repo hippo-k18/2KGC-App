@@ -566,7 +566,19 @@ export interface AuditEntry {
     | 'confirmationNote.test'
     /** The organizer's wording on the ticket confirmation (T515), and its Send me a test. */
     | 'confirmationWording.settings'
-    | 'confirmationWording.test';
+    | 'confirmationWording.test'
+    /** Session chat moderation (T555). */
+    | 'sessionChat.hide'
+    | 'sessionChat.unhide'
+    | 'sessionChat.delete'
+    | 'sessionChat.mute'
+    | 'sessionChat.unmute'
+    | 'sessionChat.turnOn'
+    | 'sessionChat.turnOff'
+    /** Engagement › Gamification (T555). */
+    | 'gamification.save'
+    | 'gamification.recompute'
+    | 'gamification.reset';
   /**
    * Which screen made the change, where more than one can. Only the blog
    * access list sets it today: `dashboard` for Admin Settings, `blog` for the

@@ -169,6 +169,11 @@ export interface UserDoc extends BaseDoc {
    */
   registrationId?: string;
   /**
+   * Gamification (T555): true hides this person from the public leaderboard.
+   * Their own score stays visible to them alone.
+   */
+  leaderboardOptOut?: boolean;
+  /**
    * True while this account still holds the temporary password it was
    * provisioned with, and the app must not let the attendee past the change
    * screen until it is false.
@@ -824,6 +829,12 @@ export interface SessionDoc extends BaseDoc {
    * really lifts it.
    */
   streamTicketTypes?: string[];
+  /**
+   * Session chat (T555). Absent or true means on; the dashboard writes `false`
+   * to turn one session's chat off. Who may read and post follows
+   * `streamTicketTypes`, the same audience as the live stream.
+   */
+  chatEnabled?: boolean;
   recordingTicketTypes?: string[];
   /**
    * When the recording stops being available, if it ever does.
@@ -1244,6 +1255,11 @@ export interface CommunityPostDoc extends BaseDoc {
   replyCount: number;
   /** Maintained by a Cloud Function trigger; never client-writable. */
   reactionCount: number;
+  /**
+   * One photo (T555, the "Say hi" post): the poster's own upload under
+   * `communityPhotos/<uid>/`, which the rules check.
+   */
+  imageUrl?: string;
 }
 
 /**

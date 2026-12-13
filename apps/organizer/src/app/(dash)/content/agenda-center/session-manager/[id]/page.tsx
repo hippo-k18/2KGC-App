@@ -7,11 +7,13 @@ import { ROUTES } from '@/lib/nav';
 import { stampOfInstant } from '@/lib/time';
 import { listTicketTypes } from '@/lib/commerce';
 import { getSessionWatch, watchPromiseTicketNames } from '@/lib/streaming';
-import { Banner, PageHeader, Panel, StatusTag } from '../../../../ui';
+import { Banner, PageHeader, Panel, StatusTag, Tag } from '../../../../ui';
 import { SessionForm } from '../session-form';
 import { RecordingForm, StreamForm } from '../watch-form';
 import { conflictsForSession } from '../session-core';
 import { SessionSponsorPicker } from '../sponsor-picker';
+import { ChatSwitch } from '../../../../tools/moderator-tools/session-chats/chat-switch';
+import { chatEnabledFor } from '@kgc/shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -173,6 +175,24 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
           ticketTypeNames={ticketTypeNames}
           promisedNames={promised.recording}
         />
+      </Panel>
+
+      {/* T555: the live chat beside the session and its stream. Same audience as the stream. */}
+      <Panel>
+        <div style={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <h2 className="section-header" style={{ margin: 0 }}>
+            Session chat
+          </h2>
+          <Tag color={chatEnabledFor(session) ? 'green' : 'grey'} small>
+            {chatEnabledFor(session) ? 'On' : 'Off'}
+          </Tag>
+          <span style={{ flex: 1 }} />
+          <ChatSwitch sessionId={session.id} on={chatEnabledFor(session)} />
+        </div>
+        <p className="body-2" style={{ marginBottom: 0 }}>
+          People who can watch this session can chat beside it in the app.{' '}
+          <Link href={`${ROUTES.sessionChats}?session=${session.id}`}>Moderate this chat</Link>
+        </p>
       </Panel>
 
       <Panel>

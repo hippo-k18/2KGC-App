@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { ROUTES } from '@/lib/nav';
-import { EmptyState, GapPanel, PageHeader, Panel } from '../../ui';
+import { EmptyState, PageHeader, Panel } from '../../ui';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,6 +26,10 @@ export const dynamic = 'force-dynamic';
  * Neither of those is a reason to describe the feature on screen. The
  * attendance data behind it is real and is reported without a score at
  * Analytics & Exports and Attendee Activity, both linked below.
+ *
+ * T555 answered both inside Engagement › Gamification: a check-in is one
+ * action among many with a daily limit, and the leaderboard has its own
+ * opt-out. This screen points there.
  */
 export default async function AttendanceGamificationPage() {
   await requireOrganizer();
@@ -47,29 +51,20 @@ export default async function AttendanceGamificationPage() {
       />
 
       <Panel>
-        <EmptyState>
-          <p className="empty-title">Not available yet</p>
+        <EmptyState
+          action={
+            <Link href={ROUTES.gamification} className="whova-btn-main secondary">
+              Open Gamification
+            </Link>
+          }
+        >
+          <p className="empty-title">Points for attending are part of Gamification</p>
           <p className="empty-sub">
-            Points, prizes and a leaderboard are not available yet. Attendee Activity shows who attended what.
+            Checking in to the event or a session earns points on the leaderboard. Set the points and the daily
+            limit on Engagement › Gamification.
           </p>
         </EmptyState>
       </Panel>
-
-      <GapPanel style={{ marginTop: 16 }}>
-        <h2 style={{ fontSize: 15, marginTop: 0 }}>Not built here</h2>
-        <ul className="muted" style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 0 }}>
-          <li>
-            <strong>No points, no leaderboard, no prizes.</strong> Nothing in{' '}
-            <code>packages/shared/src/models.ts</code> scores an attendee, and nothing should be
-            added speculatively.
-          </li>
-          <li>
-            <strong>Attendance is measured, just not scored.</strong>{' '}
-            <Link href={ROUTES.analyticsExports}>Analytics &amp; Exports</Link> reports real
-            check-in numbers from real scans, which is the useful half without the incentive.
-          </li>
-        </ul>
-      </GapPanel>
     </>
   );
 }

@@ -1,0 +1,21 @@
+# Gamification (T555): every 10 minutes, recompute the engagement scores and
+# the public leaderboard from what people did (posts, replies, questions,
+# votes, chat, check-ins, booth visits, messages). Reuses the call for papers
+# timer's secret file, like kgc-reminder-cron.
+#   cp kgc-engagement-cron.service kgc-engagement-cron.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now kgc-engagement-cron.timer
+# Needs /etc/kgc-cfp-cron.env (CRON_SECRET) and the same CRON_SECRET in
+# /opt/kgc/shared/organizer.env, both already there for kgc-cfp-cron. While
+# gamification is off in the dashboard a run reads two documents and stops.
+[Unit]
+Description=KGC engagement leaderboard recompute
+After=network-online.target kgc-dashboard.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/kgc-cfp-cron.env
+# A run reads every source collection; --max-time stops a hung one before the next.
+TimeoutStartSec=5min
+# The live dashboard port, as in kgc-cfp-cron.service (`$$` is a literal `$`).
+# -o /dev/null: the JSON reply would otherwise fill the journal.
+ExecStart=/bin/sh -c 'curl -fsS -o /dev/null --max-time 240 -X POST -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:$$(cat /opt/kgc/live/organizer.port 2>/dev/null || echo 3100)/api/cron/engagement'

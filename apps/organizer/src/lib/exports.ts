@@ -34,6 +34,8 @@ import { listCalls } from './calls';
 import { listSubmissions, type SubmissionRow } from './submissions';
 import { listTrackOptions } from './data';
 import { trackLabel, typeLabel } from '@kgc/scripts/src/lib/cfp-core';
+import { listLeaderboard } from './gamification';
+import { leaderboardCsv } from './gamification-core';
 
 /**
  * Every export the dashboard offers, as data.
@@ -71,7 +73,8 @@ export type ExportKind =
   | 'registration-answers'
   | 'sponsor-report'
   | 'cfp-submissions'
-  | 'merch-sold';
+  | 'merch-sold'
+  | 'engagement-leaderboard';
 
 export interface ExportDef {
   kind: ExportKind;
@@ -528,6 +531,21 @@ EXPORTS.push({
   build: async () => {
     const sold = await merchPickup();
     return { csv: merchSoldCsv(sold), rows: sold.rows.length + 1 };
+  },
+});
+
+/*
+ * The engagement leaderboard (T555): every score, ranked or not, with why a
+ * person is not on the public board. Owners only, like the Gamification page.
+ */
+EXPORTS.push({
+  kind: 'engagement-leaderboard',
+  title: 'Engagement leaderboard',
+  purpose: 'Picking prize winners and checking how people took part.',
+  contains: 'Rank, name, email, title, company, points, whether each person is on the public leaderboard, and points actions by type.',
+  build: async () => {
+    const rows = await listLeaderboard();
+    return { csv: leaderboardCsv(rows), rows: rows.length };
   },
 });
 

@@ -86,6 +86,8 @@ export interface WatchOverviewRow {
   roomName: string;
   stream: StreamRow | null;
   recording: RecordingRow | null;
+  /** Session chat (T555): absent or true on the session means on. */
+  chatOn: boolean;
 }
 
 const PROVIDER_LABELS: Record<StreamProvider, string> = {
@@ -267,6 +269,7 @@ export async function listWatchOverview(): Promise<WatchOverviewRow[]> {
         recording: recording.exists
           ? toRecordingRow(recording.data() as SessionRecordingDoc, now)
           : null,
+        chatOn: s.chatEnabled !== false,
       } satisfies WatchOverviewRow;
     }),
   );

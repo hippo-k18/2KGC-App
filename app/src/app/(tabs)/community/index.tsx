@@ -7,6 +7,7 @@ import { searchTopics, sortTopics, topicActivity, type Timestamp, type TopicReco
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { BottomSheet } from '@/components/bottom-sheet';
+import { IntroPostPrompt } from '@/components/intro-post-prompt';
 import { usePostComposer, useTopicComposer } from '@/components/community-composer';
 import { CommunityPostCard } from '@/components/community-post-card';
 import { DataError, DataErrorBanner } from '@/components/data-error';
@@ -312,6 +313,7 @@ export default function CommunityScreen() {
               topic={topicOfPost(item, byId)?.title}
               title={item.title}
               preview={item.body}
+              imageUrl={item.imageUrl}
               author={authorOf(item.authorId)}
               time={relative(item.createdAt)}
               pending={item.pending}
@@ -440,6 +442,14 @@ export default function CommunityScreen() {
         }}
       />
       {composer.element}
+      {/* "Say hi to everyone" on a first visit (T555). */}
+      {canWrite ? (
+        <IntroPostPrompt
+          topics={topicsState.topics}
+          hasPosted={!!(allPosts ?? []).some((p) => p.authorId === user?.uid && !isFixtureId(p.id))}
+          ready={!loading && !error && topicsState.ready}
+        />
+      ) : null}
       {topicComposer.element}
     </View>
   );

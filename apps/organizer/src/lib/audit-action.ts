@@ -119,6 +119,17 @@ const WEBSITE_ACTION: Record<string, string> = {
   'hubspot.settings': 'Changed the HubSpot sync settings',
   'hubspot.createProperties': 'Created the KGC properties in HubSpot',
   'hubspot.syncAll': 'Sent all attendees to HubSpot',
+  // Session chat and gamification (T555): "Hided session chat" otherwise.
+  'sessionChat.hide': 'Hid a session chat message',
+  'sessionChat.unhide': 'Unhid a session chat message',
+  'sessionChat.delete': 'Deleted a session chat message',
+  'sessionChat.mute': 'Muted someone in session chat',
+  'sessionChat.unmute': 'Unmuted someone in session chat',
+  'sessionChat.turnOn': 'Turned session chat on',
+  'sessionChat.turnOff': 'Turned session chat off',
+  'gamification.save': 'Changed the gamification settings',
+  'gamification.recompute': 'Recomputed the leaderboard',
+  'gamification.reset': 'Reset the leaderboard scores',
 };
 
 export function describeAction(action: string): string {
