@@ -4,6 +4,9 @@ import Link from 'next/link';
 import { buyerFeePercent, siteEvent, ticketSalesOpen } from '@/lib/data';
 import { SITE } from '@/lib/site';
 import { tiersOrNull } from '@/lib/catalogue';
+import { offerFromToken, withWaitlistClaim } from '@/lib/registration-policy';
+import { expiresLabel } from '@kgc/scripts/src/lib/waitlist-core';
+import { TIME_ZONE } from '@kgc/shared';
 import { demoCheckoutAllowed } from '@/lib/demo-checkout';
 import { activeForm } from '@/lib/question-forms';
 import { stripeEnabled } from '@/lib/stripe';
@@ -56,13 +59,19 @@ export const dynamic = 'force-dynamic';
 export default async function CheckoutPage({
   searchParams,
 }: {
-  searchParams: Promise<{ tier?: string; cancelled?: string }>;
+  searchParams: Promise<{ tier?: string; cancelled?: string; w?: string }>;
 }) {
   if (!(await ticketSalesOpen())) return <TicketSalesClosed />;
   const ev = await siteEvent();
   const params = await searchParams;
 
-  const [catalogue, form, merch] = await Promise.all([tiersOrNull(), activeForm('attendee'), activeMerch()]);
+  // A waitlist offer link (T567): the seat held for this person is on sale to them.
+  const offer = await offerFromToken(params.w, params.tier);
+  const [catalogue, form, merch] = await Promise.all([
+    withWaitlistClaim(offer?.id, () => tiersOrNull()),
+    activeForm('attendee'),
+    activeMerch(),
+  ]);
   const tiers = catalogue ?? [];
   const byId = new Map(tiers.map((t) => [t.id, t]));
   const initialTier = (byId.has(params.tier ?? '') ? params.tier! : tiers[0]?.id) as TicketId;
@@ -75,6 +84,18 @@ export default async function CheckoutPage({
             ← All tickets
           </Link>
         </p>
+
+        {offer && offer.offerExpiresAtMs ? (
+          <p className="notice">
+            We&rsquo;re holding a {offer.tierName} seat for you until{' '}
+            {expiresLabel(offer.offerExpiresAtMs, TIME_ZONE)}.
+          </p>
+        ) : params.w ? (
+          <p className="notice warn">
+            This waitlist link has expired or has already been used. If the ticket is still sold out,
+            you can join the waitlist again.
+          </p>
+        ) : null}
 
         {params.cancelled && (
           <p className="notice warn">Checkout was cancelled. Nothing was charged.</p>
@@ -92,6 +113,7 @@ export default async function CheckoutPage({
             titleAs="h1"
             buyerFeePercent={await buyerFeePercent()}
             merch={merch}
+            waitlistToken={offer ? params.w : undefined}
           />
         ) : (
           <div className="checkout checkout-closed">

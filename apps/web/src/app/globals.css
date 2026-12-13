@@ -11046,3 +11046,23 @@ body:has([data-home-venue]) .venue-home {
 .speaker-name a:focus-visible {
   text-decoration: underline;
 }
+
+/* T567: Transfer this ticket, under the pass on /order/{token}. */
+.order-transfer {
+  margin: 28px 0 8px;
+  max-width: 560px;
+}
+.order-transfer summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.order-transfer form {
+  margin-top: 12px;
+}
+.order-transfer-confirm {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 12px 0 16px;
+  font-size: 0.92rem;
+}

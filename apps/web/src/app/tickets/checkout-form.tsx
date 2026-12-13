@@ -82,7 +82,10 @@ export function CheckoutForm({
   buyerFeePercent,
   termsPublished = false,
   merch = [],
+  waitlistToken,
 }: {
+  /** A waitlist offer link's token (T567), posted back so checkout can sell the held seat. */
+  waitlistToken?: string;
   /** Merch items on sale, or none (T380). Empty hides the section. */
   merch?: MerchItem[];
   /** Name the terms in the consent line. Off until they are approved; see `lib/terms-core.ts`. */
@@ -292,6 +295,7 @@ export function CheckoutForm({
 
       <form action={action} className="checkout ticket-form">
         <Title className="checkout-title">Register</Title>
+        {waitlistToken ? <input type="hidden" name="waitlist" value={waitlistToken} /> : null}
 
         {shown.error && (
           <p className="notice bad" role="alert">

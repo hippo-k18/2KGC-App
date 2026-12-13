@@ -9,6 +9,9 @@ import { siteEvent } from '@/lib/data';
 import { OrderView, OrderVoidView } from '../order-view';
 import { activeMerch, merchBoughtBy } from '@/lib/merch';
 import { countImpressionQuietly, registrationBanner } from '@/lib/sponsor-banner-web';
+import { registrationPolicy } from '@/lib/registration-policy';
+import { deadlineLabel, transferWindow } from '@kgc/scripts/src/lib/ticket-transfer-core';
+import { TransferPanel } from './transfer-panel';
 
 export const metadata: Metadata = {
   title: 'Your ticket',
@@ -48,20 +51,38 @@ export default async function OrderPage({
   if (reg.status && reg.status !== 'active') return <OrderVoidView reg={reg} />;
 
   // Set only by the checkout return redirect for this registration. See `purchase-event.tsx`.
-  const [merch, onSale, banner] = await Promise.all([
+  const [merch, onSale, banner, policy] = await Promise.all([
     merchBoughtBy(reg.email, reg.registrationId),
     activeMerch(),
     registrationBanner(),
+    registrationPolicy(),
   ]);
   // One view of the sponsor banner, counted here on a real order and never on the preview. Never fails the page.
   if (banner) await countImpressionQuietly(banner);
+  // Transfer this ticket (T567): only while the organizers have it open.
+  const transferOpen = transferWindow(policy, new Date()).open;
   const merchUrl = onSale.length > 0 ? `/tickets/merch?t=${encodeURIComponent(decodeURIComponent(token))}` : undefined;
 
   const purchase = analyticsConfig() ? decodePurchase((await cookies()).get(PURCHASE_COOKIE)?.value) : null;
 
   return (
     <>
-      <OrderView ev={ev} reg={reg} merch={merch} merchUrl={merchUrl} merchJustBought={(await searchParams).merch === '1'} banner={banner} />
+      <OrderView
+        ev={ev}
+        reg={reg}
+        merch={merch}
+        merchUrl={merchUrl}
+        merchJustBought={(await searchParams).merch === '1'}
+        banner={banner}
+        transfer={
+          transferOpen ? (
+            <TransferPanel
+              token={decodeURIComponent(token)}
+              deadline={policy.transferDeadline ? deadlineLabel(policy.transferDeadline) : undefined}
+            />
+          ) : undefined
+        }
+      />
       {purchase && reg.orderId && purchase.transaction_id === reg.orderId && <PurchaseEvent purchase={purchase} cookie={PURCHASE_COOKIE} />}
     </>
   );

@@ -1,6 +1,19 @@
 import 'server-only';
 
-import { COLLECTIONS, EVENT, EVENT_ID, type CertificateDoc } from '@kgc/shared';
+import {
+  COLLECTIONS,
+  EVENT,
+  EVENT_ID,
+  TEMPLATE_ID_PATTERN,
+  certificateCode,
+  defaultCertificateTemplates,
+  parseCertificateDocId,
+  visibleCertificates,
+  type CertificateDoc,
+  type CertificateKind,
+  type CertificateTemplate,
+  type CertificateTemplateDoc,
+} from '@kgc/shared';
 import { db } from './firestore';
 import { recordError } from './errors';
 
@@ -71,6 +84,13 @@ export const DEFAULT_STATEMENT = `attended ${EVENT.name} at ${EVENT.venue}.`;
 export const DEFAULT_LOGO_URL = '/kgc/logo-colour.png';
 
 export interface CertificateRow {
+  /** The document id: `{templateId}__{registrationId}`, or a legacy registration id. */
+  id: string;
+  templateId: string;
+  kind: CertificateKind;
+  title: string;
+  certificateCode: string;
+  ceMinutes?: number;
   registrationId: string;
   name: string;
   email: string;
@@ -82,6 +102,7 @@ export interface CertificateRow {
   logoUrl?: string;
   issuedAt?: string;
   issuedBy: string;
+  emailedAt?: string;
 }
 
 export async function listCertificates(): Promise<CertificateRow[]> {
@@ -91,11 +112,19 @@ export async function listCertificates(): Promise<CertificateRow[]> {
       .where('eventId', '==', EVENT_ID)
       .get();
 
-    return snap.docs
+    const rows = snap.docs
       .map((d) => {
         const c = d.data() as CertificateDoc;
+        const parsed = parseCertificateDocId(d.id, c);
+        const kind: CertificateKind = c.kind ?? 'attendance';
         return {
-          registrationId: c.registrationId ?? d.id,
+          id: d.id,
+          templateId: parsed.templateId,
+          kind,
+          title: c.title || (kind === 'ce' ? 'Certificate of Continuing Education' : 'Certificate of Attendance'),
+          certificateCode: c.certificateCode || certificateCode(d.id),
+          ...(typeof c.ceMinutes === 'number' ? { ceMinutes: c.ceMinutes } : {}),
+          registrationId: parsed.registrationId,
           name: c.name ?? '',
           email: c.email ?? '',
           minutes: c.minutes ?? 0,
@@ -106,9 +135,11 @@ export async function listCertificates(): Promise<CertificateRow[]> {
           logoUrl: c.logoUrl,
           issuedAt: iso(c.issuedAt),
           issuedBy: c.issuedBy ?? '',
+          emailedAt: iso(c.emailedAt),
         };
-      })
-      .sort((a, b) => a.name.localeCompare(b.name));
+      });
+    // A legacy certificate is hidden once the attendance template replaced it.
+    return visibleCertificates(rows).sort((a, b) => a.name.localeCompare(b.name) || a.title.localeCompare(b.title));
   } catch (err) {
     recordError('certificates.list', err);
     return [];
@@ -145,4 +176,53 @@ export function lastWording(rows: CertificateRow[]): {
     signatoryRole: latest?.signatoryRole ?? '',
     logoUrl: latest ? latest.logoUrl : DEFAULT_LOGO_URL,
   };
+}
+
+/**
+ * The certificates this event issues (T567): what is saved in
+ * `certificateTemplates`, plus the two built-in defaults (attendance, CE) for
+ * any not saved yet. A default starts from the wording and mark of the last
+ * legacy run, so an organizer who issued before templates keeps their words.
+ */
+export async function listTemplates(issued: CertificateRow[] = []): Promise<CertificateTemplate[]> {
+  const legacy = lastWording(issued.filter((r) => r.id === r.registrationId));
+  const defaults = defaultCertificateTemplates(legacy.logoUrl).map((t) =>
+    t.id === 'attendance'
+      ? { ...t, statement: legacy.statement, signatoryName: legacy.signatoryName, signatoryRole: legacy.signatoryRole }
+      : { ...t, signatoryName: legacy.signatoryName, signatoryRole: legacy.signatoryRole },
+  );
+  let saved: CertificateTemplate[] = [];
+  try {
+    const snap = await db().collection(COLLECTIONS.certificateTemplates).where('eventId', '==', EVENT_ID).get();
+    saved = snap.docs
+      .filter((d) => TEMPLATE_ID_PATTERN.test(d.id))
+      .map((d) => {
+        const t = d.data() as CertificateTemplateDoc;
+        return {
+          id: d.id,
+          kind: t.kind === 'ce' ? 'ce' : 'attendance',
+          title: t.title ?? '',
+          statement: t.statement ?? '',
+          signatoryName: t.signatoryName ?? '',
+          signatoryRole: t.signatoryRole ?? '',
+          ...(t.logoUrl ? { logoUrl: t.logoUrl } : {}),
+          rule: t.rule === 'sessions' || t.rule === 'survey' ? t.rule : 'door',
+          ...(typeof t.minSessions === 'number' ? { minSessions: t.minSessions } : {}),
+          ...(t.surveyId ? { surveyId: t.surveyId } : {}),
+          ...(t.requiresTierId ? { requiresTierId: t.requiresTierId } : {}),
+          ...(typeof t.ceMinutes === 'number' && t.ceMinutes > 0 ? { ceMinutes: t.ceMinutes } : {}),
+          saved: true,
+        } satisfies CertificateTemplate;
+      });
+  } catch (err) {
+    recordError('certificates.templates', err);
+  }
+  const byId = new Map(saved.map((t) => [t.id, t]));
+  const out = defaults.map((d) => byId.get(d.id) ?? d);
+  for (const t of saved) if (!defaults.some((d) => d.id === t.id)) out.push(t);
+  return out;
+}
+
+export async function getTemplate(id: string): Promise<CertificateTemplate | null> {
+  return (await listTemplates(await listCertificates())).find((t) => t.id === id) ?? null;
 }

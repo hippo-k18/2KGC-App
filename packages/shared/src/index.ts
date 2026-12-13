@@ -71,3 +71,4 @@ export * from "./live-activity-timeline.js";
 export * from "./networking.js";
 export * from "./sponsor-roi.js";
 export * from "./passport.js";
+export * from "./certificates-core.js";

@@ -1439,6 +1439,106 @@ wrong, write to ${CONTACT}.`;
   return { subject: 'Your Knowledge Graph Conference ticket has been cancelled', html, text };
 }
 
+export interface TicketTransferredInput {
+  /** The person who held the ticket until now. */
+  to: string;
+  name?: string;
+  /** Who holds it now. */
+  toName: string;
+  ticketType?: string;
+  /** The old registration, now `transferred`. */
+  registrationId?: string;
+}
+
+/**
+ * Tells the old holder that their ticket now belongs to someone else (T567).
+ * Sent on every transfer, by the holder or by an organizer, so a transfer the
+ * holder did not start cannot happen silently.
+ */
+export async function sendTicketTransferred(store: Firestore, input: TicketTransferredInput): Promise<SendOutcome> {
+  return send(store, {
+    to: input.to,
+    ...ticketTransferredMessage(input),
+    template: 'ticket-transferred',
+    registrationId: input.registrationId,
+  });
+}
+
+/** The transferred-ticket notice, built and not sent. */
+export function ticketTransferredMessage(input: TicketTransferredInput): EmailMessage {
+  const greeting = firstNameOf(input.name) ? `Hi ${esc(firstNameOf(input.name))},` : 'Hi,';
+  const what = input.ticketType ? ` for ${esc(input.ticketType)}` : '';
+  const html = shell(
+    'Your ticket has been transferred',
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} your Knowledge Graph Conference ticket${what} now belongs to ${esc(input.toName)}. They have been sent their own ticket and badge.</p>
+     <p style="margin:14px 0 0;font-size:15px;line-height:1.6;"><strong>Your old badge and ticket link no longer work.</strong> If you did not ask for this, write to ${CONTACT} straight away.</p>`,
+  );
+  const text = `${firstNameOf(input.name) ? `Hi ${firstNameOf(input.name)},` : 'Hi,'} your Knowledge Graph Conference ticket${input.ticketType ? ` for ${input.ticketType}` : ''} now belongs to ${input.toName}.
+They have been sent their own ticket and badge.
+
+Your old badge and ticket link no longer work. If you did not ask for this,
+write to ${CONTACT} straight away.`;
+  return { subject: 'Your Knowledge Graph Conference ticket has been transferred', html, text };
+}
+
+export interface WaitlistJoinedInput {
+  to: string;
+  name?: string;
+  tierName: string;
+}
+
+/** Confirms a place on the waitlist for a sold-out ticket (T567). */
+export async function sendWaitlistJoined(store: Firestore, input: WaitlistJoinedInput): Promise<SendOutcome> {
+  return send(store, { to: input.to, ...waitlistJoinedMessage(input), template: 'waitlist-joined' });
+}
+
+export function waitlistJoinedMessage(input: WaitlistJoinedInput): EmailMessage {
+  const greeting = firstNameOf(input.name) ? `Hi ${esc(firstNameOf(input.name))},` : 'Hi,';
+  const html = shell(
+    "You're on the waitlist",
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} you're on the waitlist for <strong>${esc(input.tierName)}</strong> at the Knowledge Graph Conference.</p>
+     <p style="margin:14px 0 0;font-size:15px;line-height:1.6;">If a seat opens, we'll email you a link to buy it. The link holds the seat for you for a limited time. Nothing has been charged.</p>`,
+  );
+  const text = `${firstNameOf(input.name) ? `Hi ${firstNameOf(input.name)},` : 'Hi,'} you're on the waitlist for ${input.tierName} at the Knowledge Graph Conference.
+
+If a seat opens, we'll email you a link to buy it. The link holds the seat for
+you for a limited time. Nothing has been charged.`;
+  return { subject: `You're on the waitlist for ${input.tierName}`, html, text };
+}
+
+export interface WaitlistOfferInput {
+  to: string;
+  name?: string;
+  tierName: string;
+  /** `/tickets?w={token}`: the checkout that may sell the held seat. */
+  claimUrl: string;
+  /** When the hold ends, already worded for the reader ("May 1 at 5:00 PM EDT"). */
+  expiresLabel: string;
+  registrationId?: string;
+}
+
+/** A seat has opened for somebody on the waitlist (T567). */
+export async function sendWaitlistOffer(store: Firestore, input: WaitlistOfferInput): Promise<SendOutcome> {
+  return send(store, { to: input.to, ...waitlistOfferMessage(input), template: 'waitlist-offer' });
+}
+
+export function waitlistOfferMessage(input: WaitlistOfferInput): EmailMessage {
+  const first = firstNameOf(input.name);
+  const html = shell(
+    'A seat is available',
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${first ? `Hi ${esc(first)},` : 'Hi,'} a <strong>${esc(input.tierName)}</strong> seat has opened and it's yours if you want it.</p>
+     ${button(input.claimUrl, 'Buy your ticket')}
+     <p style="margin:14px 0 0;font-size:15px;line-height:1.6;">We're holding it for you until <strong>${esc(input.expiresLabel)}</strong>. After that it goes to the next person on the list.</p>`,
+  );
+  const text = `${first ? `Hi ${first},` : 'Hi,'} a ${input.tierName} seat has opened and it's yours if you want it.
+
+Buy your ticket: ${input.claimUrl}
+
+We're holding it for you until ${input.expiresLabel}. After that it goes to the
+next person on the list.`;
+  return { subject: `A ${input.tierName} seat is available`, html, text };
+}
+
 export interface SignInCodeEmailInput {
   to: string;
   /** Six digits. Never logged, never put in the subject — see below. */
@@ -2668,6 +2768,74 @@ working after four months.
 Knowledge Graph Conference 2027`;
 
   return { subject: `Scanning badges at the Knowledge Graph Conference: ${input.companyName}`, html, text };
+}
+
+export interface CertificateLinkInput {
+  to: string;
+  name?: string;
+  /** `/certificate/{token}`, minted for this send. */
+  link: string;
+  /** The certificate titles this person holds, as printed. */
+  titles: string[];
+  /** Who pressed send, recorded in `emailLog`. */
+  actor: string;
+  registrationId?: string;
+  /** The run's id, so a re-press inside Resend's window does not mail twice. */
+  campaignId?: string;
+}
+
+/**
+ * One holder's certificates (T567), from Attendees > Certificates > Email
+ * certificates. One mail per person however many certificates they hold.
+ * Transactional: it is their own record, not marketing.
+ */
+export async function sendCertificateLink(store: Firestore, input: CertificateLinkInput): Promise<SendOutcome> {
+  return send(store, {
+    to: input.to,
+    ...certificateLinkMessage(input),
+    template: 'certificate-link',
+    actor: input.actor,
+    registrationId: input.registrationId,
+    campaignId: input.campaignId,
+    idempotencyKey: input.campaignId,
+  });
+}
+
+/** The certificate link mail, built and not sent. */
+export function certificateLinkMessage(input: Pick<CertificateLinkInput, 'name' | 'link' | 'titles'>): EmailMessage {
+  const first = firstNameOf(input.name);
+  const greeting = first ? `Hi ${esc(first)},` : 'Hi,';
+  const several = input.titles.length > 1;
+  const list = input.titles.map((t) => `<li style="margin:0 0 4px;">${esc(t)}</li>`).join('');
+
+  const html = shell(
+    several ? 'Your certificates' : 'Your certificate',
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} thank you for coming to Knowledge Graph Conference 2027. ${
+      several ? 'Your certificates are ready:' : 'Your certificate is ready:'
+    }</p>
+     <ul style="margin:0 0 14px;padding-left:20px;font-size:15px;line-height:1.6;">${list}</ul>
+     ${button(input.link, several ? 'Download your certificates' : 'Download your certificate')}
+     <p style="margin:14px 0 0;font-size:14px;line-height:1.6;color:#6b7280;">
+       Each one is a PDF with its own certificate ID. They are also in the app under Me &gt; Certificates.
+       This link works for 400 days.
+     </p>`,
+  );
+
+  const text = `${first ? `Hi ${first},` : 'Hi,'} thank you for coming to Knowledge Graph Conference 2027. ${
+    several ? 'Your certificates are ready:' : 'Your certificate is ready:'
+  }
+
+${input.titles.map((t) => `- ${t}`).join('\n')}
+
+Download ${several ? 'them' : 'it'}:
+${input.link}
+
+Each one is a PDF with its own certificate ID. They are also in the app under
+Me > Certificates. This link works for 400 days.
+
+Knowledge Graph Conference 2027`;
+
+  return { subject: several ? 'Your KGC 2027 certificates' : 'Your KGC 2027 certificate', html, text };
 }
 
 export interface SponsorOnboardingLinkInput {

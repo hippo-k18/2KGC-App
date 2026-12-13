@@ -16,6 +16,9 @@ import { sendOutcomeMessage, sendPurchaseConfirmation, type SendOutcome } from '
 import { ensureRegistration } from '@kgc/scripts/src/lib/fulfilment';
 import { claimCode, qrSecret, registrationId } from '@kgc/scripts/src/lib/ids';
 import { mintOrderToken } from '@kgc/scripts/src/lib/order-token';
+import { transferTicket } from '@kgc/scripts/src/lib/ticket-transfer';
+import { refusalMessage, transferWindow } from '@kgc/scripts/src/lib/ticket-transfer-core';
+import { readSettings } from './settings';
 import {
   emailKey,
   losesAppAccess,
@@ -554,7 +557,62 @@ export async function transferAttendee(
   const reg = await readRegistration(rid);
   if (!reg) return { ok: false, error: 'That attendee is no longer on the list.' };
   if (reg.status !== 'active') return { ok: false, error: 'Only an active ticket can be transferred.' };
-  return moveRegistration(rid, reg, details, actor, 'transfer');
+
+  /**
+   * The same move the holder's own transfer makes on the website (T567), so
+   * both reissue the badges, email both people and write `ticketTransfers`.
+   * An organizer is the override: transfers switched off or past the
+   * deadline do not stop it, and the history row says it was used.
+   */
+  const policy = await readSettings('registrationPolicy');
+  const override = !transferWindow(policy, new Date()).open;
+  const result = await transferTicket(db(), getAuth(), {
+    fromId: rid,
+    to: { name: details.name, email: details.email, title: details.title, company: details.company },
+    via: 'organizer',
+    actor,
+    override,
+  });
+  if (!result.ok) {
+    if (result.reason === 'target-active') {
+      return {
+        ok: false,
+        error: `${details.email} already has a ticket.`,
+        fieldErrors: { email: 'This address already has a ticket.' },
+      };
+    }
+    if (result.reason === 'not-found') return { ok: false, error: 'That attendee is no longer on the list.' };
+    return { ok: false, error: refusalMessage(result.reason) };
+  }
+
+  await appendAudit({
+    actor,
+    action: 'attendee.transfer',
+    targetPath: `${COLLECTIONS.registrations}/${rid}`,
+    targetId: rid,
+    subject: reg.name ?? reg.email,
+    before: { email: reg.email, name: reg.name ?? null, status: reg.status },
+    after: {
+      email: details.email,
+      name: details.name,
+      registrationId: result.toId,
+      ticketType: result.ticketType,
+      override,
+      mail: result.mail,
+    },
+  });
+  await kickHubspot([rid, result.toId], 'change');
+
+  const mailNote = !process.env.RESEND_API_KEY
+    ? emailNote()
+    : result.mail.newHolder === 'sent' && result.mail.oldHolder === 'sent'
+      ? ` Both ${details.email} and ${reg.email} were emailed.`
+      : ` Not every email went: check Emails for ${details.email} and ${reg.email}.`;
+  return {
+    ok: true,
+    registrationId: result.toId,
+    message: `Transferred to ${details.name} (${details.email}). ${reg.name ?? reg.email} no longer has a ticket.${mailNote}`,
+  };
 }
 
 // ---------------------------------------------------------------------------

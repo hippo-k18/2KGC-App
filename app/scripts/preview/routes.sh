@@ -55,6 +55,7 @@ ROUTES=(
   "me-badge|kgc://me/badge"
   "me-schedule|kgc://me/schedule"
   "me-profile|kgc://me/profile"
+  "me-certificates|kgc://me/certificates"
   "me-delete-account|kgc://me/delete-account"
 )
 

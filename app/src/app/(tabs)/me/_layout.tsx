@@ -11,6 +11,7 @@ export default function MeLayout() {
       <Stack.Screen name="profile" options={{ title: 'Edit profile' }} />
       <Stack.Screen name="badge" options={{ title: 'My badge' }} />
       <Stack.Screen name="notifications" options={{ title: 'Notifications' }} />
+      <Stack.Screen name="certificates" options={{ title: 'Certificates' }} />
       <Stack.Screen name="delete-account" options={{ title: 'Delete account' }} />
       <Stack.Screen name="link-ticket" options={{ title: 'Link a ticket' }} />
       <Stack.Screen name="contacts" options={{ title: 'My contacts' }} />

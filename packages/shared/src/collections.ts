@@ -249,6 +249,16 @@ export const COLLECTIONS = {
    * a corrected certificate has one authoritative version.
    */
   certificates: "certificates",
+  /**
+   * Server-only (T567). The certificate kinds an organizer issues, each with
+   * its wording, signatory and issue rule. See `CertificateTemplateDoc`. No
+   * `firestore.rules` match block, like `certificates`.
+   */
+  certificateTemplates: "certificateTemplates",
+  /** Server-only (T567). The history of ticket transfers. See `TicketTransferDoc`. */
+  ticketTransfers: "ticketTransfers",
+  /** Server-only (T567). People waiting for a seat on a sold-out ticket. See `WaitlistEntryDoc`. */
+  waitlist: "waitlist",
   /** Server-only: written and read by Cloud Functions with the Admin SDK. */
   otpCodes: "otpCodes",
   rateLimits: "rateLimits",

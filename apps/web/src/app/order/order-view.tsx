@@ -4,6 +4,7 @@ import { PassTilt } from '@/components/pass-tilt';
 import type { SiteEvent } from '@/lib/data';
 import { APP_URL, SITE } from '@/lib/site';
 import Link from 'next/link';
+import type React from 'react';
 import { MERCH_PICKUP_NOTE, merchLineLabel, sponsoredByLabel, type MerchLine } from '@kgc/shared';
 import { bannerTapPath } from '@/lib/sponsor-banner-web-core';
 
@@ -76,7 +77,10 @@ export function OrderView({
   merchUrl,
   merchJustBought = false,
   banner,
+  transfer,
 }: {
+  /** The holder's Transfer this ticket panel (T567), when transfers are open. */
+  transfer?: React.ReactNode;
   ev: SiteEvent;
   reg: OrderViewRegistration;
   /** Merch this person bought, on any order (T380). */
@@ -246,6 +250,8 @@ export function OrderView({
             )}
           </div>
         )}
+
+        {transfer}
 
         {banner ? (
           <aside className="order-sponsor" aria-label="Sponsor">

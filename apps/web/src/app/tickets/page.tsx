@@ -3,6 +3,8 @@ import Link from 'next/link';
 import { siteEvent, ticketSalesOpen } from '@/lib/data';
 import { SITE } from '@/lib/site';
 import { tiersOrNull } from '@/lib/catalogue';
+import { registrationPolicy } from '@/lib/registration-policy';
+import { deadlineLabel } from '@kgc/scripts/src/lib/ticket-transfer-core';
 import { formatPrice, type Tier } from '@/lib/tickets';
 import { monthName } from '@kgc/shared';
 import s from './tickets.module.css';
@@ -67,8 +69,11 @@ function TicketCard({
   tier,
   featured = false,
   layout,
+  waitlist = false,
 }: {
   tier: Tier;
+  /** The waitlist is on (T567): a sold-out card offers it instead of a dead end. */
+  waitlist?: boolean;
   featured?: boolean;
   /**
    * Where the card sits: `wide` is All Access and `narrow` Main Conference,
@@ -116,6 +121,14 @@ function TicketCard({
               aria-label={`Choose ${tier.name}`}
             >
               Choose
+            </Link>
+          ) : waitlist && tier.unavailableReason === 'Sold out' ? (
+            <Link
+              className={s.cta}
+              href={`/tickets/waitlist?tier=${encodeURIComponent(tier.id)}`}
+              aria-label={`${tier.name} is sold out. Join the waitlist`}
+            >
+              Join waitlist
             </Link>
           ) : (
             <p className={s.closed}>{tier.unavailableReason ?? 'Not available'}</p>
@@ -189,7 +202,8 @@ export default async function TicketsPage({
    * the database is unreachable. That is not the same as having no tickets, and
    * it must never be rendered as a price.
    */
-  const tiers = (await tiersOrNull()) ?? [];
+  const [catalogue, policy] = await Promise.all([tiersOrNull(), registrationPolicy()]);
+  const tiers = catalogue ?? [];
 
   /*
    * Dearest first, by price rather than by id or the `featured` flag, so the
@@ -235,6 +249,7 @@ export default async function TicketsPage({
                   tier={t}
                   featured={i === 0}
                   layout={i === 0 ? 'wide' : i === 1 ? 'narrow' : 'row'}
+                  waitlist={policy.waitlistEnabled}
                 />
               ))}
             </div>
@@ -281,9 +296,19 @@ export default async function TicketsPage({
             <summary>Can I transfer my ticket to someone else?</summary>
             <div className="answer">
               <p>
-                Yes, until April 26, 2027, a week before the conference. Mail{' '}
-                <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a> with the new
-                attendee’s details and we will move the registration.
+                {policy.transfersEnabled ? (
+                  <>
+                    Yes{policy.transferDeadline ? `, until ${deadlineLabel(policy.transferDeadline)}` : ''}. Open the
+                    link in your confirmation email and choose Transfer this ticket. The new attendee gets their own
+                    badge and an email with the details.
+                  </>
+                ) : (
+                  <>
+                    Yes, until April 26, 2027, a week before the conference. Mail{' '}
+                    <a href={`mailto:${SITE.contactEmail}`}>{SITE.contactEmail}</a> with the new attendee’s details
+                    and we will move the registration.
+                  </>
+                )}
                 {terms && (
                   <>
                     {' '}

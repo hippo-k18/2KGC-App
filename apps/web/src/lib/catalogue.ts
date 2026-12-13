@@ -14,6 +14,7 @@ import {
 } from '@kgc/shared';
 import { db } from './firestore';
 import { entitlementKinds } from './app-account-core';
+import { heldSeatsNow } from './registration-policy';
 import type { AddOn, Tier } from './tickets';
 
 /**
@@ -252,9 +253,25 @@ function addOnsFor(
   };
 }
 
+/**
+ * Every tier, with seats held for the waitlist counted as sold (T567).
+ *
+ * A seat an organizer has offered to somebody on the waitlist is taken for
+ * everyone else until the offer expires, so it is added to `quantitySold` here,
+ * in memory only, where every capacity question on this site starts. The
+ * holder of the offer link is the exception: `withWaitlistClaim` leaves their
+ * own hold out. Nothing is written; the stored counter still means sales.
+ */
 async function loadAll(): Promise<{ id: string; doc: TicketTypeDoc }[]> {
-  const snap = await db().collection(COLLECTIONS.ticketTypes).where('eventId', '==', EVENT_ID).get();
-  return snap.docs.map((d) => ({ id: d.id, doc: d.data() as TicketTypeDoc }));
+  const [snap, held] = await Promise.all([
+    db().collection(COLLECTIONS.ticketTypes).where('eventId', '==', EVENT_ID).get(),
+    heldSeatsNow(),
+  ]);
+  return snap.docs.map((d) => {
+    const doc = d.data() as TicketTypeDoc;
+    const hold = held.get(d.id) ?? 0;
+    return { id: d.id, doc: hold > 0 ? { ...doc, quantitySold: (doc.quantitySold ?? 0) + hold } : doc };
+  });
 }
 
 /**

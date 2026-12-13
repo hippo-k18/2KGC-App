@@ -112,7 +112,7 @@ describe('the catalogue of email formats (T292)', () => {
     expect(searchFormats(EMAIL_FORMATS, '')).toHaveLength(EMAIL_FORMATS.length);
     expect(searchFormats(EMAIL_FORMATS, 'refund').map((f) => f.id)).toContain('refund-confirmation');
     expect(searchFormats(EMAIL_FORMATS, 'THURSDAY').map((f) => f.id)).toEqual(['cfp-weekly-reminder']);
-    expect(searchFormats(EMAIL_FORMATS, 'waitlist seat').map((f) => f.id)).toEqual(['seat-promotion']);
+    expect(searchFormats(EMAIL_FORMATS, 'waitlist seat').map((f) => f.id)).toEqual(['waitlist-offer', 'seat-promotion']);
     expect(searchFormats(EMAIL_FORMATS, 'Accepted: Sample').map((f) => f.id)).toContain('cfp-accept-notice');
     expect(searchFormats(EMAIL_FORMATS, 'zzzz-nothing')).toEqual([]);
   });

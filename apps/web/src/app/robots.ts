@@ -20,7 +20,7 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
       disallow: blog
         ? ['/write']
         : [
-            '/api/', '/order/', '/ticket/', '/checkout/', '/tickets/checkout', '/tickets/exhibitor', '/tickets/invoice', '/consent/', '/speaker/', '/review/', '/u/', '/r/',
+            '/api/', '/order/', '/ticket/', '/checkout/', '/tickets/checkout', '/tickets/exhibitor', '/tickets/invoice', '/consent/', '/speaker/', '/review/', '/u/', '/r/', '/certificate/',
             ...(separateBlogOrigin() ? [] : ['/blog/write']),
           ],
     },
