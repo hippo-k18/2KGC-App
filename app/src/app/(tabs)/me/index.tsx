@@ -21,6 +21,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useBadge } from '@/lib/data/badge';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { logout, useAuth } from '@/lib/auth/auth-provider';
+import { useCanLinkTicket } from '@/lib/auth/apple';
 import { useSavedSessions } from '@/lib/data/saved-sessions';
 import { useAppAccess } from '@/lib/data/app-access';
 import { totalUnread, useThreads } from '@/lib/data/messages';
@@ -62,7 +63,10 @@ export default function MeScreen() {
   const unread = totalUnread(threads, user?.uid, blocked);
   const { messagingEnabled } = useAppAccess();
   // The category an organizer gave this attendee. It lives on their registration.
-  const { badge } = useBadge();
+  const { badge, badges, loading: badgeLoading } = useBadge();
+  // An Apple sign-in with no ticket here may have one under another address.
+  const canLink = useCanLinkTicket(user);
+  const showLink = canLink && !badgeLoading && badges.length === 0;
   const appearance = useAppearance();
 
   const failure = combineFailures([
@@ -378,6 +382,9 @@ export default function MeScreen() {
         <SectionHeader>Account</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>
           <ListRow title="Email" value={user?.email ?? 'Signed in'} valueOneLine first />
+          {showLink ? (
+            <ListRow title="Link a ticket" chevron onPress={() => router.push('/me/link-ticket')} />
+          ) : null}
           <ListRow title="Sign out" accent onPress={confirmSignOut} />
           <ListRow
             title="Delete account"

@@ -20,20 +20,24 @@ export function TicketLinkOffer() {
   const router = useRouter();
   const { user } = useAuth();
   const canLink = useCanLinkTicket(user);
-  const [pending, setPending] = useState(false);
+  // Keyed by the uid it was read for, so another user reads false until
+  // their own flag arrives, with no reset inside the effect.
+  const [pendingFor, setPendingFor] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
-    setPending(false);
-    if (user && canLink) void ticketLinkOfferPending(user.uid).then((v) => live && setPending(v));
+    if (user && canLink) {
+      const uid = user.uid;
+      void ticketLinkOfferPending(uid).then((v) => live && setPendingFor(v ? uid : null));
+    }
     return () => {
       live = false;
     };
   }, [user, canLink]);
 
-  if (!user || !pending) return null;
+  if (!user || !canLink || pendingFor !== user.uid) return null;
   const dismiss = () => {
-    setPending(false);
+    setPendingFor(null);
     void dismissTicketLinkOffer(user.uid);
   };
 

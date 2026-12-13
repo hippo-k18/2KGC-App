@@ -42,8 +42,15 @@ const m = vi.hoisted(() => {
     requestSignInCode: vi.fn(async () => ({ ok: true })),
     consumeSignInCode: vi.fn(async () => ({ ok: true, email: 'a@example.com' })),
     verifySignInCode: vi.fn(),
-    signInWithGoogle: vi.fn(async () => ({ ok: true, token: 'g-token', uid: 'u-google' })),
-    signInWithApple: vi.fn(async () => ({ ok: true, token: 'a-token', uid: 'u-apple', hasTicket: false, created: true })),
+    signInWithGoogle: vi.fn(async () => ({ ok: true, token: 'g-token', uid: 'u-google', email: 'g@example.com' })),
+    signInWithApple: vi.fn(async () => ({
+      ok: true,
+      token: 'a-token',
+      uid: 'u-apple',
+      hasTicket: false,
+      created: true,
+      provenEmail: 'g@example.com',
+    })),
     ensureAppAccount: vi.fn(async () => ({ uid: 'u-code', created: true, claimsStamped: true, hasTicket: true })),
     findActiveRegistration: vi.fn(async () => undefined),
     ensureRegistration: vi.fn(async () => ({
@@ -199,6 +206,36 @@ describe('demo routes use the demo admin app', () => {
       method: 'apple',
     });
     expectDemoOnly();
+  });
+
+  // T560 must-fix: the account's stored address is the holder's to change
+  // (`accounts:update`), so it must never reach the Demo pass or the step
+  // that marks an address verified. Here it has been changed to a victim's.
+  it('apple: an Apple refusal (a linked account whose address changed) makes nothing (T560)', async () => {
+    m.signInWithApple.mockResolvedValueOnce({ ok: false, reason: 'use-code' } as never);
+    const res = await apple.POST(post('/api/demo/auth/apple', { identityToken: 'x', nonce: 'n'.repeat(32) }));
+    expect(res.status).toBe(403);
+    expect(m.ensureRegistration).not.toHaveBeenCalled();
+    expect(m.ensureAppAccount).not.toHaveBeenCalled();
+  });
+
+  it('apple: a changed stored address is ignored, only the proven one is used (T560)', async () => {
+    m.demoAuthObj.getUser.mockResolvedValueOnce({ uid: 'u-apple', email: 'victim@example.com', displayName: 'V' } as never);
+    const res = await apple.POST(post('/api/demo/auth/apple', { identityToken: 'x', nonce: 'n'.repeat(32) }));
+    expect(res.status).toBe(200);
+    expect(m.ensureRegistration).toHaveBeenCalledWith(m.demoStore, expect.objectContaining({ email: 'g@example.com' }));
+    expect(m.ensureAppAccount).toHaveBeenCalledWith(m.demoStore, m.demoAuthObj, { email: 'g@example.com', method: 'apple' });
+    expect(JSON.stringify(m.ensureAppAccount.mock.calls)).not.toContain('victim@');
+    expect(JSON.stringify(m.ensureRegistration.mock.calls)).not.toContain('victim@');
+  });
+
+  it('google: a changed stored address is ignored, only the token address is used (T560)', async () => {
+    m.demoAuthObj.getUser.mockResolvedValueOnce({ uid: 'u-google', email: 'victim@example.com', displayName: 'V' } as never);
+    const res = await google.POST(post('/api/demo/auth/google', { idToken: 'x' }));
+    expect(res.status).toBe(200);
+    expect(m.ensureAppAccount).toHaveBeenCalledWith(m.demoStore, m.demoAuthObj, { email: 'g@example.com', method: 'google' });
+    expect(JSON.stringify(m.ensureAppAccount.mock.calls)).not.toContain('victim@');
+    expect(JSON.stringify(m.ensureRegistration.mock.calls)).not.toContain('victim@');
   });
 
   it('dev-code reads the demo store, and stays a 404 when the dev gate is shut', async () => {

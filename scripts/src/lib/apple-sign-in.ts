@@ -2,7 +2,7 @@ import { COLLECTIONS } from '@kgc/shared';
 import type { Auth, UserRecord } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 
-import { ensureAppAccount, findActiveRegistration, findAppAccount } from './app-sign-in.js';
+import { ensureAppAccount, findAppAccount } from './app-sign-in.js';
 import { verifyAppleIdToken, type AppleIdentity, type AppleKeyFetcher } from './apple-id-token.js';
 import {
   appleRevocationConfig,
@@ -75,7 +75,21 @@ export interface AppleOptions {
 }
 
 export type AppleSignInOutcome =
-  | { ok: true; token: string; uid: string; hasTicket: boolean; created: boolean }
+  | {
+      ok: true;
+      token: string;
+      uid: string;
+      /** Only ever computed from `provenEmail`. */
+      hasTicket: boolean;
+      created: boolean;
+      /**
+       * The account's address, proven by this sign-in: Apple's verified email
+       * now, or the address proven for the link and still on the account. A
+       * linked account whose address is anything else is refused (`use-code`).
+       * The only address a caller may treat as the person's.
+       */
+      provenEmail: string;
+    }
   | {
       ok: false;
       reason: 'invalid-argument' | 'invalid-token' | 'email-unverified' | 'resource-exhausted' | 'use-code';
@@ -91,6 +105,12 @@ export interface AppleSignInDoc {
   refreshToken?: string;
   /** Set when a ticket under another address was linked by emailed code. */
   linkedEmail?: string;
+  /**
+   * The account address proven for this link: Apple-verified when it was
+   * made, or code-proven by a later link. The only address a later sign-in
+   * through the link will trust (T560).
+   */
+  provenEmail?: string;
   createdAt: Date;
   updatedAt: Date;
 }
@@ -135,12 +155,25 @@ const notFound = (err: { code?: string }) => {
   throw err;
 };
 
-/** The account an Apple identity is linked to, if the link and the account both still exist. */
-async function linkedAccount(db: Firestore, auth: Auth, sub: string): Promise<UserRecord | null> {
+/**
+ * The account an Apple identity is linked to, if the link and the account both
+ * still exist, with the address that was PROVEN for this link: the one Apple
+ * verified when the link was made, or the one a link code proved since.
+ */
+async function linkedAccount(
+  db: Firestore,
+  auth: Auth,
+  sub: string,
+): Promise<{ user: UserRecord; provenEmail?: string } | null> {
   const snap = await db.collection(COLLECTIONS.appleSignIns).doc(sub).get();
   const uid = snap.exists ? (snap.get('uid') as unknown) : null;
   if (typeof uid !== 'string' || !uid) return null;
-  return auth.getUser(uid).catch(notFound);
+  const user = await auth.getUser(uid).catch(notFound);
+  if (!user) return null;
+  const proven = [snap.get('provenEmail'), snap.get('linkedEmail')].find(
+    (v): v is string => typeof v === 'string' && v.includes('@'),
+  );
+  return { user, ...(proven ? { provenEmail: normaliseEmail(proven) } : {}) };
 }
 
 /** Fill a profile whose name is still the placeholder (its address) with Apple's name. */
@@ -173,17 +206,38 @@ export async function signInWithApple(
   const identity = verified.identity;
   const name = appleFullName(input.fullName);
 
+  // The address this request proves: Apple's own verified `email`, nothing else.
+  const tokenEmail = identity.email && identity.emailVerified ? identity.email : undefined;
+
   let uid: string;
   let created = false;
+  /** The account's address, proven by this sign-in. */
+  let provenEmail: string;
+  let hasTicket = false;
   const linked = await linkedAccount(db, auth, identity.sub);
   if (linked) {
-    if (linked.disabled) return { ok: false, reason: 'invalid-token' };
-    uid = linked.uid;
-    // Keep claims and the profile as every sign-in does. The account's own
-    // address, never Apple's: a linked ticket holder keeps their ticket email.
-    if (linked.email) {
-      await ensureAppAccount(db, auth, { email: linked.email, method: 'apple', ...(name ? { name } : {}) });
-    }
+    const { user } = linked;
+    if (user.disabled) return { ok: false, reason: 'invalid-token' };
+    uid = user.uid;
+    // ⚠️ T560 must-fix. The account's CURRENT address is not evidence of
+    // anything: its holder can change it to anybody's through the public Auth
+    // API (`accounts:update`), unverified. Passing it to `ensureAppAccount`
+    // marked it verified, and the demo exchange then handed over that
+    // person's demo account. It is trusted only when it is still the address
+    // proven for this link, or the one Apple verified in this very token.
+    //
+    // When it is not, the link is not honoured at all: signing in through it
+    // would still put this Apple ID into an account that now carries somebody
+    // else's address, and that person's own sign-in later (a code, Google)
+    // proves the address into the same account. The holder signs in with the
+    // code sent to the address the account has now, and can link Apple again.
+    const current = normaliseEmail(user.email ?? '');
+    const trusted = Boolean(current) && (current === linked.provenEmail || current === tokenEmail);
+    if (!trusted) return { ok: false, reason: 'use-code' };
+    const result = await ensureAppAccount(db, auth, { email: current, method: 'apple', ...(name ? { name } : {}) });
+    if (result.uid !== uid) return { ok: false, reason: 'use-code' };
+    provenEmail = current;
+    hasTicket = result.hasTicket;
   } else {
     if (!identity.email || !identity.emailVerified) return { ok: false, reason: 'email-unverified' };
     const existing = await findAppAccount(auth, identity.email);
@@ -195,18 +249,26 @@ export async function signInWithApple(
     });
     uid = result.uid;
     created = result.created;
+    provenEmail = identity.email;
+    hasTicket = result.hasTicket;
   }
 
-  await recordLink(db, identity, uid);
+  await recordLink(db, identity, uid, linked ? undefined : provenEmail);
   const user = await auth.getUser(uid);
   await maybeName(db, auth, user, name);
   await storeRefreshToken(db, identity, input.authorizationCode, opts);
 
-  const hasTicket = Boolean(user.email && (await findActiveRegistration(db, normaliseEmail(user.email))));
-  return { ok: true, uid, created, hasTicket, token: await auth.createCustomToken(uid, { apple: true }) };
+  return {
+    ok: true,
+    uid,
+    created,
+    hasTicket,
+    provenEmail,
+    token: await auth.createCustomToken(uid, { apple: true }),
+  };
 }
 
-async function recordLink(db: Firestore, identity: AppleIdentity, uid: string): Promise<void> {
+async function recordLink(db: Firestore, identity: AppleIdentity, uid: string, provenEmail?: string): Promise<void> {
   const ref = db.collection(COLLECTIONS.appleSignIns).doc(identity.sub);
   const snap = await ref.get();
   const now = new Date();
@@ -215,12 +277,13 @@ async function recordLink(db: Firestore, identity: AppleIdentity, uid: string): 
       uid,
       clientId: identity.aud,
       ...(identity.email ? { appleEmail: identity.email } : {}),
+      ...(provenEmail ? { provenEmail } : {}),
       createdAt: now,
       updatedAt: now,
     });
   } else if (snap.get('uid') !== uid || snap.get('clientId') !== identity.aud) {
     // A stale link (its account was deleted) is replaced by the account found now.
-    await ref.update({ uid, clientId: identity.aud, updatedAt: now });
+    await ref.update({ uid, clientId: identity.aud, ...(provenEmail ? { provenEmail } : {}), updatedAt: now });
   }
 }
 
@@ -279,7 +342,11 @@ export async function linkAppleTicket(
 
   const { uid, hasTicket } = await ensureAppAccount(db, auth, { email: consumed.email, method: 'apple' });
   const now = new Date();
-  await Promise.all(links.docs.map((d) => d.ref.update({ uid, linkedEmail: consumed.email, updatedAt: now })));
+  await Promise.all(
+    links.docs.map((d) =>
+      d.ref.update({ uid, linkedEmail: consumed.email, provenEmail: consumed.email, updatedAt: now }),
+    ),
+  );
   return { ok: true, uid, hasTicket, token: await auth.createCustomToken(uid, { apple: true }) };
 }
 

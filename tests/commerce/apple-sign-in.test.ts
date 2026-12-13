@@ -258,6 +258,115 @@ describe('Sign in with Apple', () => {
   });
 });
 
+/**
+ * What anyone signed in can do with their own ID token through the public
+ * Auth API: change the account's address, which leaves it unverified.
+ */
+async function changeOwnEmail(customToken: string, email: string): Promise<void> {
+  const idToken = await idTokenFor(customToken);
+  const res = await fetch(
+    `http://${process.env.FIREBASE_AUTH_EMULATOR_HOST}/identitytoolkit.googleapis.com/v1/accounts:update?key=emulator`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ idToken, email, returnSecureToken: true }),
+    },
+  );
+  if (!res.ok) throw new Error(`accounts:update failed: ${res.status} ${await res.text()}`);
+}
+
+// T560 must-fix. The attack: sign in with Hide My Email, change the account's
+// address to the victim's through `accounts:update` (unverified), sign in with
+// Apple again. The linked branch used to pass that stored address to
+// `ensureAppAccount`, which marked it verified, so the Demo exchange (which
+// accepts any `email_verified` token) handed over the victim's demo account,
+// and the account caught the victim's later sign-ins. Now the link is honoured
+// only while the account still holds the address proven for it.
+describe('a linked account whose address was changed by its holder (T560)', () => {
+  const VICTIM = 'hartigan.victim@example.com';
+
+  async function attack(sub = 's-mallory') {
+    await ticket(VICTIM);
+    const first = await apple({ identityToken: appleToken(sub, RELAY) });
+    if (!first.ok) throw new Error('relay sign-in failed');
+    await changeOwnEmail(first.token, VICTIM);
+    const changed = await auth.getUser(first.uid);
+    expect(changed.email).toBe(VICTIM);
+    expect(changed.emailVerified).toBe(false);
+    return { first, again: await apple({ identityToken: appleToken(sub, RELAY) }) };
+  }
+
+  it('refuses the Apple sign-in and never marks the changed address verified', async () => {
+    const { first, again } = await attack();
+    expect(again).toEqual({ ok: false, reason: 'use-code' });
+
+    const user = await auth.getUser(first.uid);
+    expect(user.email).toBe(VICTIM);
+    expect(user.emailVerified).toBe(false);
+    // The only session the attacker holds is the one from before, which
+    // still says unverified, on a uid that is not the victim's automatic one:
+    // the Demo exchange (`verifyLiveIdToken`) refuses it on both paths.
+    const decoded = await auth.verifyIdToken(await idTokenFor(first.token), true);
+    expect(decoded.email).toBe(VICTIM);
+    expect(decoded.email_verified).toBe(false);
+    expect(decoded.uid).not.toBe(registrationId(VICTIM));
+
+    // Nothing was made for the victim's address, and the link is unchanged.
+    await expect(auth.getUser(registrationId(VICTIM))).rejects.toMatchObject({ code: 'auth/user-not-found' });
+    expect((await db.collection(COLLECTIONS.users).doc(registrationId(VICTIM)).get()).exists).toBe(false);
+    const link = await db.collection(COLLECTIONS.appleSignIns).doc('s-mallory').get();
+    expect(link.get('uid')).toBe(first.uid);
+    expect(link.get('provenEmail')).toBe(RELAY);
+    expect(link.get('linkedEmail')).toBeUndefined();
+  });
+
+  it('gives the demo route nothing: it runs this same function and stops at the refusal', async () => {
+    // `/api/demo/auth/apple` calls `signInWithApple` against the demo project
+    // and gives a Demo pass and `ensureAppAccount` only for `provenEmail` on
+    // success; tests/demo-www/demo-routes.test.ts checks that it makes
+    // nothing on a refusal.
+    const { first, again } = await attack('s-mallory-demo');
+    expect(again.ok).toBe(false);
+    expect((await auth.getUser(first.uid)).emailVerified).toBe(false);
+  });
+
+  it('keeps refusing on repeats, and the victim proving the address does not open it to the attacker', async () => {
+    const { first } = await attack('s-repeat');
+    for (let i = 0; i < 3; i++) {
+      expect((await apple({ identityToken: appleToken('s-repeat', RELAY) })).ok).toBe(false);
+    }
+    expect((await auth.getUser(first.uid)).emailVerified).toBe(false);
+    // Even once the address is verified on that account (as the victim's own
+    // sign-in would), the attacker's Apple link still does not lead into it.
+    await auth.updateUser(first.uid, { emailVerified: true });
+    expect(await apple({ identityToken: appleToken('s-repeat', RELAY) })).toEqual({ ok: false, reason: 'use-code' });
+  });
+
+  it('honours the link again once the holder puts the proven address back', async () => {
+    const { first } = await attack('s-back');
+    await changeOwnEmail(first.token, RELAY);
+    const back = await apple({ identityToken: appleToken('s-back', RELAY) });
+    expect(back.ok && back.uid).toBe(first.uid);
+    expect(back.ok && back.provenEmail).toBe(RELAY);
+  });
+
+  it('does the same for a ticket account linked by code whose address is then changed', async () => {
+    await ticket('ticket@work.example');
+    const relay = await apple({ identityToken: appleToken('s-linked', RELAY) });
+    if (!relay.ok) throw new Error('relay sign-in failed');
+    await issueCode('ticket@work.example');
+    const linked = await linkAppleTicket(db, auth, relay.uid, 'ticket@work.example', '123456', undefined);
+    if (!linked.ok) throw new Error('link failed');
+    const ok = await apple({ identityToken: appleToken('s-linked', RELAY) });
+    expect(ok.ok && ok.provenEmail).toBe('ticket@work.example');
+
+    await ticket(VICTIM);
+    await changeOwnEmail(linked.token, VICTIM);
+    expect(await apple({ identityToken: appleToken('s-linked', RELAY) })).toEqual({ ok: false, reason: 'use-code' });
+    expect((await auth.getUser(linked.uid)).emailVerified).toBe(false);
+  });
+});
+
 describe('linking a ticket under another address (Hide My Email)', () => {
   async function relayAccount(sub = 's-relay') {
     const r = await apple({ identityToken: appleToken(sub, RELAY) });

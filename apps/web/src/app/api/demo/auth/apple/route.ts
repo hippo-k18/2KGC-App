@@ -50,10 +50,14 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: result.reason, message: failure.message }, { status: failure.status, headers: cors });
   }
 
+  // Only an address this sign-in proved gets a Demo pass and the account
+  // step. Never the account's stored address, which its holder can change
+  // (T560): that would mark somebody else's address verified.
+  const email = result.provenEmail;
   try {
     const user = await auth.getUser(result.uid);
-    if (user.email && (await ensureDemoPass(store, user.email, user.displayName))) {
-      await ensureAppAccount(store, auth, { email: user.email, method: 'apple' });
+    if (await ensureDemoPass(store, email, user.displayName)) {
+      await ensureAppAccount(store, auth, { email, method: 'apple' });
     }
   } catch (err) {
     console.error('[web] demo.pass:', err);

@@ -155,16 +155,17 @@ export async function isAppleSession(user: User | null): Promise<boolean> {
  * KGC 2027 (everyone in the Demo Conference holds a Demo pass).
  */
 export function useCanLinkTicket(user: User | null): boolean {
-  const [can, setCan] = useState(false);
+  // Keyed by the user it was worked out for, so a change of user reads false
+  // until its own answer arrives, with no reset inside the effect.
+  const [answer, setAnswer] = useState<{ user: User; can: boolean } | null>(null);
   useEffect(() => {
     let live = true;
-    setCan(false);
-    if (user && !isDemoConference()) void isAppleSession(user).then((v) => live && setCan(v));
+    if (user && !isDemoConference()) void isAppleSession(user).then((can) => live && setAnswer({ user, can }));
     return () => {
       live = false;
     };
   }, [user]);
-  return can;
+  return Boolean(user && answer?.user === user && answer.can);
 }
 
 /** The one-time "Link a ticket" offer after an Apple sign-in with no ticket. */
