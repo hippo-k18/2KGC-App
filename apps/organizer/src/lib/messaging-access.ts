@@ -26,6 +26,9 @@ export const DESK_SCREEN = 'messaging';
 /** Ticket Marketing's email campaigns, the other kind of background send. */
 export const CAMPAIGN_SCREEN = 'tickets/ticket-marketing/email-campaign';
 
+/** Engagement › Announcements, which emails announcements in the background (T569). */
+export const ANNOUNCEMENT_SCREEN = 'engagement/announcements';
+
 export const NOT_YOURS = 'Your role cannot send this message. Nothing was sent.';
 
 export function canMessageAudience(roles: readonly TeamRole[], audience: string): boolean {
@@ -41,7 +44,8 @@ export function canUseDesk(roles: readonly TeamRole[]): boolean {
 /** A background send's progress: only for someone who could have started it. */
 export function canReadSendJob(
   roles: readonly TeamRole[],
-  job: { kind: 'campaign' | 'message'; audience: string },
+  job: { kind: 'campaign' | 'message' | 'announcement'; audience: string },
 ): boolean {
+  if (job.kind === 'announcement') return canOpen(roles, ANNOUNCEMENT_SCREEN);
   return job.kind === 'message' ? canMessageAudience(roles, job.audience) : canOpen(roles, CAMPAIGN_SCREEN);
 }

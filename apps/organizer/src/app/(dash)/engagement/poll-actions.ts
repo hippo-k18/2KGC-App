@@ -58,6 +58,7 @@ export async function savePollAction(_prev: PollState, formData: FormData): Prom
   const question = String(formData.get('question') ?? '').trim();
   const open = formData.get('open') === 'on';
   const liveResults = formData.get('liveResults') === 'on';
+  const multiSelect = formData.get('multiSelect') === 'on';
   const raw = String(formData.get('options') ?? '');
 
   if (!sessionId) return { error: 'Choose the session this poll belongs to.' };
@@ -91,6 +92,20 @@ export async function savePollAction(_prev: PollState, formData: FormData): Prom
       }
     }
 
+    /**
+     * Single or multiple answers is fixed once anybody has voted. Turning a
+     * multi-answer poll into a single-answer one would leave ballots on record
+     * that the rules would now refuse, and the reverse changes what the
+     * percentages mean halfway through.
+     */
+    if (existing && existing.actualVotes > 0 && existing.multiSelect !== multiSelect) {
+      return {
+        error:
+          'People have already voted, so this poll cannot switch between one answer and several. ' +
+          'Create a new poll instead.',
+      };
+    }
+
     const sessionRef = db().collection(COLLECTIONS.sessions).doc(sessionId);
     const ref = id
       ? sessionRef.collection(SUBCOLLECTIONS.polls).doc(id)
@@ -110,18 +125,25 @@ export async function savePollAction(_prev: PollState, formData: FormData): Prom
          * results off and is told "Saved" would still be republishing.
          */
         liveResults,
-        /**
-         * A new poll is seeded with an empty tally rather than left without
-         * one: the app reads `tallies` and `totalVotes` directly, and a missing
-         * map renders as a broken result rather than as a poll nobody has
-         * answered. Neither field is maintained here — `publishTally()` writes
-         * them when an organizer asks, and the `tallyPoll` trigger will when it
-         * is deployed.
-         */
-        ...(existing ? {} : { tallies: {}, totalVotes: 0, createdAt: new Date() }),
+        multiSelect,
+        ...(existing ? {} : { createdAt: new Date() }),
       },
       { merge: true },
     );
+
+    /**
+     * Until somebody votes, the tally is one zero per option. It is not only
+     * for display: the rules accept a ballot only if every id on it is a key
+     * of `tallies`, so a poll created with an empty map took no votes at all
+     * until an organizer happened to press Publish the count. `update` rather
+     * than the merge above, so the map is replaced and an option removed
+     * before anyone voted leaves no key behind that a ballot could still name.
+     * Once votes exist the options cannot change (refused above), and the
+     * server timer (T569) or `publishTally()` owns these two fields.
+     */
+    if (!existing || existing.actualVotes === 0) {
+      await ref.update({ tallies: Object.fromEntries(parsed.map((o) => [o.id, 0])), totalVotes: 0 });
+    }
 
     await appendAudit({
       actor,
@@ -129,9 +151,14 @@ export async function savePollAction(_prev: PollState, formData: FormData): Prom
       targetPath: `${COLLECTIONS.sessions}/${sessionId}/${SUBCOLLECTIONS.polls}/${ref.id}`,
       targetId: ref.id,
       before: existing
-        ? { question: existing.question, open: existing.open, liveResults: existing.liveResults }
+        ? {
+            question: existing.question,
+            open: existing.open,
+            liveResults: existing.liveResults,
+            multiSelect: existing.multiSelect,
+          }
         : {},
-      after: { question, open, liveResults, options: parsed.length },
+      after: { question, open, liveResults, multiSelect, options: parsed.length },
     });
 
     revalidatePath(ROUTE);
@@ -171,6 +198,12 @@ export async function setPollOpenAction(formData: FormData): Promise<void> {
       .doc(id)
       .update({ open });
 
+    // Closing a live poll publishes the final count at once. The timer only
+    // counts open polls, so votes cast in the seconds before the close would
+    // otherwise never reach the app. A reveal poll (live results off) is left
+    // for "Publish the count".
+    if (!open && existing.liveResults) await publishTally(sessionId, id);
+
     await appendAudit({
       actor,
       action: 'poll.update',
@@ -188,10 +221,9 @@ export async function setPollOpenAction(formData: FormData): Promise<void> {
 /**
  * Turn live results on or off for one poll.
  *
- * Switching it on publishes the count straight away. Waiting for the room view's
- * first tick would leave the app showing the old number for as long as it took
- * somebody to open the projector page, and the organizer who just pressed this
- * has every reason to think it took effect.
+ * Switching it on publishes the count straight away, rather than leaving the
+ * app on the old number until the timer's next tick (at most a few seconds,
+ * but the organizer who just pressed this should see it take effect).
  */
 export async function setLiveResultsAction(formData: FormData): Promise<void> {
   const actor = await requireOrganizer();
@@ -254,10 +286,9 @@ export async function tickRoomViewAction(
 /**
  * Count the votes and write the result into the fields attendees' phones read.
  *
- * This is the honest substitute for the undeployed `tallyPoll` trigger. It is a
- * snapshot, not a live tally: the number in the app is correct as of the moment
- * somebody pressed this, and the dashboard goes on counting the vote documents
- * on every load regardless.
+ * The reveal for a poll with live results off, and a manual nudge for one with
+ * them on. A snapshot: correct as of the press. The dashboard goes on counting
+ * the vote documents on every load regardless.
  */
 export async function publishTallyAction(formData: FormData): Promise<void> {
   const actor = await requireOrganizer();

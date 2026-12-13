@@ -85,10 +85,24 @@ export function PollForm({
       />
 
       <CheckboxField
+        name="multiSelect"
+        label="Allow more than one answer"
+        defaultChecked={existing ? existing.multiSelect : false}
+        disabled={locked}
+        description={
+          locked
+            ? 'People have voted, so this can no longer change.'
+            : 'Attendees tick every answer that applies. Each percentage is the share of people who picked that answer, so they can add up to more than 100.'
+        }
+      />
+      {/* A disabled checkbox submits nothing, which would read as "off". */}
+      {locked && existing!.multiSelect ? <input type="hidden" name="multiSelect" value="on" /> : null}
+
+      <CheckboxField
         name="liveResults"
         label="Live results"
-        defaultChecked={existing ? existing.liveResults : false}
-        description="Keeps the result attendees see up to date while the room view is open, so you do not have to publish the count by hand. Leave it off for a poll you want to reveal at the end."
+        defaultChecked={existing ? existing.liveResults : true}
+        description="Attendees see the result update every few seconds while the poll is open. Turn it off for a poll you want to reveal at the end with Publish the count."
       />
 
       <FormActions>

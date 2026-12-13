@@ -64,3 +64,5 @@ export * from "./app-content.js";
 export * from "./sponsors-core.js";
 export * from "./sponsor-self-onboarding.js";
 export * from "./demo-event.js";
+export * from "./poll-tally.js";
+export * from "./announcement-audience.js";

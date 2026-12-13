@@ -1,0 +1,20 @@
+# Scheduled announcements (T569): every minute, the dashboard sends the
+# announcements whose time has come (in the app, by push and by email) and
+# retries a send a restart interrupted. Reuses the call for papers timer's
+# secret file, like kgc-reminder-cron.
+#   cp kgc-announce-cron.service kgc-announce-cron.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now kgc-announce-cron.timer
+# Needs /etc/kgc-cfp-cron.env (CRON_SECRET) and the same CRON_SECRET in
+# /opt/kgc/shared/organizer.env, both already there for kgc-cfp-cron. With
+# nothing scheduled a run is one Firestore query.
+[Unit]
+Description=KGC scheduled announcements
+After=network-online.target kgc-dashboard.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/kgc-cfp-cron.env
+TimeoutStartSec=3min
+# The live dashboard port, as in kgc-cfp-cron.service (`$$` is a literal `$`).
+# -o /dev/null: the JSON reply would otherwise fill the journal.
+ExecStart=/bin/sh -c 'curl -fsS -o /dev/null --max-time 150 -X POST -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:$$(cat /opt/kgc/live/organizer.port 2>/dev/null || echo 3100)/api/cron/announcements'

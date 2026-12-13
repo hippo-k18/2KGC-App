@@ -1,5 +1,7 @@
 import Link from 'next/link';
+import { TIME_ZONE } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
+import { formatWhen } from '@/lib/email-log-core';
 import { readPolls } from '@/lib/polls';
 import { ROUTES } from '@/lib/nav';
 import {
@@ -24,25 +26,17 @@ export const dynamic = 'force-dynamic';
  *
  * ── Two numbers, and the difference between them is the whole screen ───────
  *
- * `PollDoc.tallies` and `totalVotes` are written by the `tallyPoll` trigger, and
- * the triggers in `functions/` are written, tested and undeployed — blocked on
- * one IAM grant (`OWNER-ACTIONS.md` §3). The votes themselves land correctly,
- * one document per voter, in the `votes` subcollection.
+ * `PollDoc.tallies` and `totalVotes` are what attendees' phones show. Since
+ * T569 the server timer (`/api/cron/polls`) rewrites them every few seconds for
+ * an open poll with live results on, in place of the never-deployed
+ * `tallyPoll` trigger; for a poll with live results off they move only when
+ * somebody presses Publish the count.
  *
  * So this dashboard never reads the stored numbers as truth. `lib/polls.ts`
- * counts the vote documents on every load and splits them by option, which
- * needs no trigger and no plan upgrade. The stored numbers appear only as *what
- * the attendee's phone currently shows*, and where the two disagree the row
- * says so — because the phone's number is the one that ends up on a slide.
- *
- * ── Publish the count is the honest bridge, not a workaround ───────────────
- *
- * The dashboard can count because it is one reader. A thousand phones cannot,
- * which is what the trigger exists to prevent. `publishTallyAction` counts once
- * on the server and writes the result, so the app reads one document and shows
- * a correct figure — a snapshot rather than a live tally. During a vote that is
- * still in progress there is no substitute for the trigger, and the header's
- * "i" says so in one sentence rather than a paragraph of banner.
+ * counts the vote documents on every load and splits them by option. The
+ * stored numbers appear only as *what the attendee's phone currently shows*,
+ * and where the two disagree the row says so, because the phone's number is
+ * the one that ends up on a slide.
  */
 export default async function LivePollingPage({
   searchParams,
@@ -59,7 +53,16 @@ export default async function LivePollingPage({
 
   const open = polls.filter((p) => p.open);
   /** Open polls whose published figure no longer matches the votes on disk. */
-  const misreported = open.filter((p) => p.stale);
+  // A live poll is a few seconds behind between two ticks, which is not worth
+  // a banner. Two minutes behind means the timer is not running.
+  const now = Date.now();
+  const misreported = open.filter(
+    (p) =>
+      p.stale &&
+      (!p.liveResults ||
+        !p.talliesUpdatedAt ||
+        now - new Date(p.talliesUpdatedAt).getTime() > 2 * 60_000),
+  );
 
   return (
     <>
@@ -67,14 +70,15 @@ export default async function LivePollingPage({
         title="Live Polling"
         info={
           <>
-            <strong>Counted here, published on demand</strong>
+            <strong>Live results update by themselves</strong>
             <p>
-              The counts on this screen are always current. Attendees see the result from the last
-              time you pressed <em>Publish the count</em>.
+              The counts on this screen are always current. For a poll with live results on,
+              attendees see the result update every few seconds while it is open, and closing it
+              publishes the final count.
             </p>
             <p>
-              Turn on live results and open the room view, and the number attendees see is
-              republished every few seconds for as long as that page stays open.
+              With live results off, attendees see the result from the last time you pressed{' '}
+              <em>Publish the count</em>. Use that for a result you want to reveal at the end.
             </p>
           </>
         }
@@ -161,6 +165,11 @@ export default async function LivePollingPage({
           <Panel key={`${p.sessionId}:${p.id}`} style={{ marginBottom: 16 }}>
             <div className="card-head" style={{ alignItems: 'baseline', display: 'flex', gap: 10 }}>
               <h2 style={{ fontSize: 15, margin: 0 }}>{p.question}</h2>
+              {p.multiSelect ? (
+                <Tag color="blue" fill="outline" small>
+                  multiple answers
+                </Tag>
+              ) : null}
               {p.open ? (
                 <Tag color="green" fill="outline" small>
                   open
@@ -258,13 +267,17 @@ export default async function LivePollingPage({
               </a>
 
               <span className="muted" style={{ fontSize: 12 }}>
-                {p.actualVotes} {p.actualVotes === 1 ? 'vote' : 'votes'} counted.{' '}
+                {p.multiSelect
+                  ? `${p.actualVotes} ${p.actualVotes === 1 ? 'person has' : 'people have'} voted.`
+                  : `${p.actualVotes} ${p.actualVotes === 1 ? 'vote' : 'votes'} counted.`}{' '}
                 {p.talliesUpdatedAt
-                  ? `The app shows ${p.storedTotal}, published ${p.talliesUpdatedAt.slice(0, 10)} ${p.talliesUpdatedAt.slice(11, 16)}.`
+                  ? `The app shows ${p.storedTotal}, published ${formatWhen(Date.parse(p.talliesUpdatedAt), TIME_ZONE)} New York time.`
                   : `The app shows ${p.storedTotal}; nothing has been published yet.`}{' '}
                 {p.liveResults
-                  ? 'Live results are on, so the room view keeps that number moving while it is open.'
-                  : ''}
+                  ? p.open
+                    ? 'Live results are on, so that number updates every few seconds.'
+                    : 'Live results are on; the final count was published when voting closed.'
+                  : 'Live results are off, so the app shows only what you publish.'}
               </span>
             </div>
           </Panel>
@@ -275,19 +288,8 @@ export default async function LivePollingPage({
         <h2 style={{ fontSize: 15, marginTop: 0 }}>Not built here</h2>
         <ul className="muted" style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 0 }}>
           <li>
-            <strong>A tally that moves with nobody watching it.</strong> Live results are
-            republished by the room view, so they stop when that page is closed. A poll nobody is
-            projecting still needs <em>Publish the count</em>, and that is the one thing here that
-            genuinely needs <code>tallyPoll</code> deployed.
-          </li>
-          <li>
             <strong>Opening and closing from a phone.</strong> The moment to close a poll is on
             stage. These are forms on a desktop dashboard, which is the wrong device for it.
-          </li>
-          <li>
-            <strong>Multi-select polls.</strong> <code>PollVoteDoc.optionIds</code> is an array and
-            the counting here handles it, but the editor writes single-answer polls only and the
-            model has no field saying how many answers are allowed.
           </li>
         </ul>
       </GapPanel>

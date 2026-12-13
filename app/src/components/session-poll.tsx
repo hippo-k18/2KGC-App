@@ -1,6 +1,9 @@
 import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
+import { pollPercent, toggleChoice } from '@kgc/shared';
+
+import { Button } from '@/components/button';
 import { DataErrorBanner } from '@/components/data-error';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
@@ -13,6 +16,12 @@ import { tallyState, useCastVote, useMyVote, usePolls } from '@/lib/data/qa';
  *
  * Results are shown only after you have voted, which is the convention Slido and
  * Mentimeter both use — seeing the running tally first anchors the answer.
+ *
+ * A single-answer poll votes on the tap. A multi-answer poll (T569) ticks
+ * answers and votes with the button under them, and the percentages are
+ * shares of the people who voted, as on Whova, so they can add up past 100.
+ * With live results on, the server recounts every few seconds while the poll
+ * is open, so the bars move by themselves.
  *
  * The bars come from the trigger-owned `tallies`, and they are drawn only when
  * that tally can be shown to include the reader's own ballot. The reasoning, and
@@ -51,20 +60,41 @@ function Poll({
   const [error, setError] = useState<string | null>(null);
 
   const voted = Boolean(myVote);
+  const multi = poll.multiSelect === true;
+  // A multi-answer selection being made, before it is sent. Null means "show
+  // what I voted".
+  const [picking, setPicking] = useState<string[] | null>(null);
+  const mine = myVote?.optionIds ?? [];
+  const shown = picking ?? mine;
+  const changed =
+    picking !== null && (picking.length !== mine.length || picking.some((id) => !mine.includes(id)));
   const total = poll.totalVotes ?? 0;
   // Not `total > 0`. A stored total is a number whether or not anything has
   // counted the ballots, and printing it beside a live audience is the defect
   // this codebase has fourteen recorded cases of.
   const counted = tallyState(poll, myVote);
   const tallied = counted === 'current' && total > 0;
+  // A live poll is counted by the server within seconds of the first vote, so
+  // "never counted" there means "not yet", not "no results".
+  const noResults = counted === 'never-counted' && !(poll.liveResults && poll.open);
 
-  async function choose(optionId: string) {
-    if (!poll.open || busy) return;
+  async function submit(optionIds: string[]) {
+    if (!poll.open || busy || optionIds.length === 0) return;
     setBusy(true);
     setError(null);
-    const result = await cast([optionId]);
+    const result = await cast(optionIds);
     setBusy(false);
     if (!result.ok) setError('Could not record your vote. Try again.');
+    else setPicking(null);
+  }
+
+  function choose(optionId: string) {
+    if (!poll.open || busy) return;
+    if (!multi) {
+      void submit([optionId]);
+      return;
+    }
+    setPicking(toggleChoice(poll.options, shown, optionId, true));
   }
 
   return (
@@ -97,9 +127,9 @@ function Poll({
           card: they are answers to pick between, not a list to scan. */}
       <View style={{ gap: Spacing.sm }}>
         {poll.options.map((opt) => {
-          const chosen = myVote?.optionIds?.includes(opt.id) ?? false;
+          const chosen = shown.includes(opt.id);
           const count = poll.tallies?.[opt.id] ?? 0;
-          const share = tallied ? count / total : 0;
+          const percent = tallied ? pollPercent(count, total) : 0;
 
           return (
             <View
@@ -114,8 +144,12 @@ function Poll({
               <Pressable
                 onPress={() => choose(opt.id)}
                 disabled={!poll.open || busy}
-                accessibilityRole="button"
-                accessibilityState={{ selected: chosen, disabled: !poll.open }}
+                accessibilityRole={multi ? 'checkbox' : 'button'}
+                accessibilityState={
+                  multi
+                    ? { checked: chosen, disabled: !poll.open }
+                    : { selected: chosen, disabled: !poll.open }
+                }
                 accessibilityLabel={
                   // This label used to announce the stored tally whether or not
                   // the row beside it was showing "—" instead of a share, which
@@ -125,6 +159,8 @@ function Poll({
                     ? `${opt.label}, ${count} ${count === 1 ? 'vote' : 'votes'}${chosen ? ', your choice' : ''}`
                     : voted
                       ? `${opt.label}${chosen ? ', your choice' : ''}`
+                      : multi
+                      ? opt.label
                       : `Vote for ${opt.label}`
                 }
                 style={({ pressed }) => ({
@@ -143,7 +179,7 @@ function Poll({
                       left: 0,
                       top: 0,
                       bottom: 0,
-                      width: `${Math.round(share * 100)}%`,
+                      width: `${Math.min(100, percent)}%`,
                       backgroundColor: colors.accentSoft,
                     }}
                     accessibilityElementsHidden
@@ -156,16 +192,16 @@ function Poll({
                     variant="callout"
                     style={{ flex: 1, fontWeight: chosen ? '600' : '400' }}
                     tone={chosen ? 'tint' : 'primary'}>
-                    {chosen ? '✓ ' : ''}
+                    {multi ? (chosen ? '☑︎ ' : '☐ ') : chosen ? '✓ ' : ''}
                     {opt.label}
                   </Text>
                   {/* The dash is a share that has not arrived yet. On a poll
                       nothing will ever count there is no share coming, and a
                       column of four dashes under a sentence already saying so
                       reads as a broken tally. */}
-                  {voted && (tallied || counted !== 'never-counted') ? (
+                  {voted && (tallied || !noResults) ? (
                     <Text variant="subhead" tone="secondary">
-                      {tallied ? `${Math.round(share * 100)}%` : '—'}
+                      {tallied ? `${percent}%` : '—'}
                     </Text>
                   ) : null}
                 </View>
@@ -174,6 +210,16 @@ function Poll({
           );
         })}
       </View>
+
+      {multi && poll.open && (!voted || changed) ? (
+        <Button
+          label={voted ? 'Update vote' : 'Vote'}
+          onPress={() => void submit(shown)}
+          disabled={shown.length === 0 || (voted && !changed)}
+          busy={busy}
+          testID="poll-submit"
+        />
+      ) : null}
 
       {error ? (
         <Text variant="caption" tone="danger" accessibilityLiveRegion="polite">
@@ -194,7 +240,7 @@ function Poll({
       {/* Two different facts, said as two different sentences. "Counting is
           switched on" was one message for both, and it reads as a promise on the
           poll where nothing will ever count the ballots. */}
-      {voted && counted === 'never-counted' ? (
+      {voted && noResults ? (
         <Text variant="caption" tone="tertiary">
           Vote recorded. This poll has no results.
         </Text>
@@ -204,11 +250,13 @@ function Poll({
         </Text>
       ) : voted ? (
         <Text variant="caption" tone="tertiary">
-          {total} {total === 1 ? 'vote' : 'votes'}
+          {multi
+            ? `${total} ${total === 1 ? 'person' : 'people'} voted`
+            : `${total} ${total === 1 ? 'vote' : 'votes'}`}
         </Text>
       ) : poll.open ? (
         <Text variant="caption" tone="tertiary">
-          Vote to see results.
+          {multi ? 'Choose all that apply, then vote to see results.' : 'Vote to see results.'}
         </Text>
       ) : null}
     </View>

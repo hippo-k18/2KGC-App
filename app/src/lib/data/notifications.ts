@@ -80,7 +80,13 @@ export function useNotifications() {
   return { notices: data ?? [], error, status, retry, markRead };
 }
 
-/** Notices this attendee has not opened yet, newest first. */
+/**
+ * Schedule notices this attendee has not opened yet, newest first.
+ *
+ * A targeted announcement is a notice too (T569), but it is listed with the
+ * other announcements (`useAnnouncements`), not under "Changes to your
+ * schedule", so it is left out here.
+ */
 export function unreadNotices(notices: Notice[]): Notice[] {
-  return notices.filter((n) => !n.read);
+  return notices.filter((n) => !n.read && n.type !== 'announcement');
 }

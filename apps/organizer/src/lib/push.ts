@@ -106,7 +106,26 @@ export async function announcementPush(args: {
   announcementId: string;
   title: string;
   body?: string;
+  /**
+   * A targeted announcement's audience (T569): these app accounts only.
+   * Absent means everyone.
+   *
+   * ⚠️ HOOK FOR T562. A topic broadcast cannot be narrowed to a list of
+   * people, so on this branch a targeted push is reported as not sent and the
+   * announcement still reaches everyone in it in the app (and by email if
+   * chosen). T562's APNs sender takes a uid list (`sendPush(db, { audience:
+   * uids, ... })`); when the two branches meet, pass `args.uids ?? 'everyone'`
+   * as its `audience` and delete this branch.
+   */
+  uids?: readonly string[];
 }): Promise<PushOutcome> {
+  if (args.uids) {
+    const detail =
+      `Push not sent to the ${args.uids.length} people in this audience: push to a chosen group ` +
+      'needs the device sender that comes with the push notifications update.';
+    console.info(`[push] ${detail}`);
+    return { wired: false, detail, recipients: 0 };
+  }
   const topic = announcementTopic();
   const gate = canSend();
 

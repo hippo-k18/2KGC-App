@@ -24,6 +24,11 @@ export interface AuditEntry {
     | 'session.create'
     | 'session.update'
     | 'announcement.create'
+    /** A draft saved, scheduled, moved back to drafts or deleted (T569). */
+    | 'announcement.draft'
+    | 'announcement.schedule'
+    | 'announcement.unschedule'
+    | 'announcement.delete'
     /**
      * Only the check-ins that actually wrote a document. A duplicate scan, an
      * unknown code and a cancelled ticket all changed nothing, so they are

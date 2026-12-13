@@ -833,6 +833,9 @@ service cloud.firestore {
             && ids.size() <= 20
             // No stuffing the same option in twice to move a multi-select tally.
             && ids.toSet().size() == ids.size()
+            // A single-answer poll takes one (T569). `multiSelect` is absent on
+            // every poll written before it existed, which reads as single.
+            && (poll.get('multiSelect', false) == true || ids.size() == 1)
             && poll.tallies.keys().hasAll(ids);
         }
 
