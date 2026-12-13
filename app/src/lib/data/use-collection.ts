@@ -102,7 +102,13 @@ export function useCollection<T>(
   const snapshotName = options?.snapshot;
 
   const retry = useCallback(() => {
-    setState((prev) => ({ ...prev, status: prev.data ? prev.status : 'loading', error: null }));
+    // Rows on screen stay 'ready' through a pull to refresh: 'loading' there
+    // swapped Community to its sample posts for the length of the pull (T574).
+    setState((prev) => ({
+      ...prev,
+      status: prev.data && prev.status === 'ready' ? 'ready' : 'loading',
+      error: null,
+    }));
     // The token refresh is the part that can actually change the answer on a
     // `permission-denied` — see `refreshCredentials`. Resubscribing either way,
     // because the other failure kinds need only the second attempt.
