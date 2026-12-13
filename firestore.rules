@@ -434,6 +434,21 @@ service cloud.firestore {
        * profile under People when the flag is merely truthy, so `1` or `'yes'`
        * would publish it. The shared demo login (T224) may only ever hold false.
        */
+      /**
+       * `notificationPrefs` (T562): the four push switches on Me ›
+       * Notifications, each a bool, nothing else in the map. The senders read
+       * only an explicit `false` as "off", so a junk value would silently mean
+       * "on"; refusing it keeps the switch and the server in agreement.
+       */
+      function validNotificationPrefs(p) {
+        return p is map
+          && p.keys().hasOnly(['announcements', 'messages', 'sessionReminders', 'meetings'])
+          && (!('announcements' in p) || p.announcements is bool)
+          && (!('messages' in p) || p.messages is bool)
+          && (!('sessionReminders' in p) || p.sessionReminders is bool)
+          && (!('meetings' in p) || p.meetings is bool);
+      }
+
       function directoryFlagIsSane() {
         let d = request.resource.data;
         return (!('visibleInDirectory' in d) || d.visibleInDirectory is bool)
@@ -462,7 +477,9 @@ service cloud.firestore {
         && (!('photoURL' in request.resource.data)
             || isFirebaseStorageUrl(request.resource.data.photoURL))
         && (!('social' in request.resource.data)
-            || validSocial(request.resource.data.social));
+            || validSocial(request.resource.data.social))
+        && (!('notificationPrefs' in request.resource.data)
+            || validNotificationPrefs(request.resource.data.notificationPrefs));
 
       // An allowlist, so `roles`, `email` and `eventId` cannot move and no
       // unexpected field can be introduced.
@@ -538,7 +555,9 @@ service cloud.firestore {
         // `photoURL`; removing the whole map is a clear and always allowed.
         && (!('social' in changed())
             || !('social' in request.resource.data)
-            || validSocial(request.resource.data.social));
+            || validSocial(request.resource.data.social))
+        && (!('notificationPrefs' in changed())
+            || validNotificationPrefs(request.resource.data.notificationPrefs));
       allow delete: if false;
 
       // The three subcollections below are private per-user storage, and until
@@ -607,6 +626,48 @@ service cloud.firestore {
         allow read: if isSelf(uid) && isRegistered();
         allow update: if isSelf(uid) && isRegistered() && changed().hasOnly(['read']);
         allow create, delete: if false;
+      }
+      /**
+       * This phone's push token (T562): `users/{uid}/pushTokens/{deviceId}`,
+       * written by the app when notifications are allowed, read only by the
+       * senders on the server (Admin SDK).
+       *
+       * Owner-only, and closed field by field, because the server sends to
+       * whatever `token` says. The worst a client can do is point its own
+       * notifications at some other device token, which reaches that device
+       * with this account's alerts and nothing else; it cannot read or move
+       * anybody else's. `uid`, `deviceId` and `eventId` must match the path
+       * and the event so the collection-group read on the server can trust
+       * them. The demo login is shared by many people, so it registers nothing.
+       *
+       * Delete needs no ticket: Sign out removes the token, and it must still
+       * work for an account whose claim has lapsed or whose event has closed.
+       */
+      match /pushTokens/{deviceId} {
+        // `service` is a keyword of this language, so it is read with `get`.
+        function validPushToken() {
+          let d = request.resource.data;
+          return d.keys().hasOnly(['eventId', 'uid', 'deviceId', 'platform', 'service', 'token',
+                                   'apnsEnv', 'liveActivityToken', 'appVersion', 'updatedAt'])
+            && d.keys().hasAll(['eventId', 'uid', 'deviceId', 'platform', 'service', 'token', 'updatedAt'])
+            && d.eventId == 'kgc-2027'
+            && d.uid == uid
+            && d.deviceId == deviceId
+            && deviceId.matches('^[A-Za-z0-9_-]{8,64}$')
+            && ((d.platform == 'ios' && d.get('service', '') == 'apns'
+                 && d.token is string && d.token.matches('^[0-9a-f]{64,200}$'))
+                || (d.platform == 'android' && d.get('service', '') == 'fcm'
+                 && d.token is string && d.token.size() >= 20 && d.token.size() <= 4096
+                 && d.token.matches('^[A-Za-z0-9_:.-]+$')))
+            && (!('apnsEnv' in d) || d.apnsEnv in ['sandbox', 'production'])
+            && (!('liveActivityToken' in d)
+                || (d.liveActivityToken is string && d.liveActivityToken.matches('^[0-9a-f]{64,200}$')))
+            && (!('appVersion' in d) || (d.appVersion is string && d.appVersion.size() <= 40))
+            && d.updatedAt == request.time;
+        }
+        allow read: if isSelf(uid) && isRegistered();
+        allow delete: if isSelf(uid);
+        allow create, update: if isSelf(uid) && isRegistered() && !isDemo() && validPushToken();
       }
       match /fcmTokens/{token} {
         allow read, delete: if isSelf(uid) && isRegistered();

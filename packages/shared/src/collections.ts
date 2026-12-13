@@ -220,6 +220,8 @@ export const COLLECTIONS = {
   /** Server-only: written and read by Cloud Functions with the Admin SDK. */
   otpCodes: "otpCodes",
   rateLimits: "rateLimits",
+  /** One document per push send (T562). Server-only, no rules match block. */
+  pushLog: "pushLog",
   auditLog: "auditLog",
   /**
    * Server-only. Stripe activity the ticketing webhook saw and deliberately
@@ -313,6 +315,8 @@ export const SUBCOLLECTIONS = {
   blocks: "blocks",
   notifications: "notifications",
   fcmTokens: "fcmTokens",
+  /** `users/{uid}/pushTokens/{deviceId}`: one per installed app (T562). Owner-only. */
+  pushTokens: "pushTokens",
   entitlements: "entitlements",
   messages: "messages",
   replies: "replies",

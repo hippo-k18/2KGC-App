@@ -49,8 +49,8 @@ export default async function DeskInboxPage() {
               way a support address works. The audit log records which of you sent what.
             </p>
             <p>
-              A message waits in the attendee&rsquo;s app inbox until they next open it. The app
-              cannot receive push yet.
+              A message lands in the attendee&rsquo;s app inbox, and their phone gets a push
+              notification unless they turned messages off.
             </p>
           </>
         }
@@ -173,11 +173,6 @@ export default async function DeskInboxPage() {
             is no authenticated person to put in <code>participantIds</code>. Inventing one per
             organizer would fabricate an identity the authentication cannot back. Accountability is
             the audit entry on each send instead.
-          </li>
-          <li>
-            <strong>No push, so no notification.</strong> Nothing writes <code>fcmTokens</code> and
-            push needs a development build. A message waits until the attendee next opens the app,
-            which is why the composer says so.
           </li>
           <li>
             <strong>No attachments and no read receipt.</strong> Nothing in this project uploads a

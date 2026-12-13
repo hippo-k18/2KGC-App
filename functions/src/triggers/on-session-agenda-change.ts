@@ -1,13 +1,11 @@
 import { COLLECTIONS, SUBCOLLECTIONS, agendaNoticeId } from '@kgc/shared';
-import type { SessionDoc, UserDoc } from '@kgc/shared';
+import type { SessionDoc } from '@kgc/shared';
 import {
   FieldValue,
   getFirestore,
   Timestamp,
-  type DocumentReference,
   type Firestore,
 } from 'firebase-admin/firestore';
-import { getMessaging } from 'firebase-admin/messaging';
 import { onDocumentUpdated } from 'firebase-functions/v2/firestore';
 
 import { tickWindow, type WindowCounterDoc } from '../lib/rate-limit.js';
@@ -167,51 +165,6 @@ async function decide(
 }
 
 /**
- * Devices to push to, honouring `notificationPrefs.sessionReminders`.
- *
- * The preference gate applies to the *push* only, never to the in-app
- * notification document — SPEC.md's Phase 0 decision 5 stands: every attendee
- * who saved the session gets the in-app notice, unconditionally, and there is
- * still no new checkbox. What changed is that the push half now respects the
- * switch that already exists and that the dashboard has always honoured for
- * exactly this message (`apps/organizer/src/lib/push.ts`). An attendee who
- * turned session reminders off and gets a push anyway has been told the switch
- * does not work.
- *
- * Tokens are read before preferences and preferences only for attendees who
- * have at least one device. Nothing writes `fcmTokens` yet, so today that is
- * zero extra reads rather than one per saver; when a writer does exist it is
- * still the cheaper order, because a saver with no device costs one read
- * instead of two.
- */
-async function pushTokensFor(db: Firestore, uids: string[]): Promise<string[]> {
-  const tokenSnaps = await Promise.all(
-    uids.map((uid) => db.collection(COLLECTIONS.users).doc(uid).collection(SUBCOLLECTIONS.fcmTokens).get()),
-  );
-
-  const withDevices = uids
-    .map((uid, i) => ({
-      uid,
-      tokens: tokenSnaps[i].docs
-        .map((d) => d.data().token as string | undefined)
-        .filter((t): t is string => Boolean(t)),
-    }))
-    .filter((entry) => entry.tokens.length > 0);
-  if (withDevices.length === 0) return [];
-
-  const userRefs: DocumentReference[] = withDevices.map((entry) =>
-    db.collection(COLLECTIONS.users).doc(entry.uid),
-  );
-  const userSnaps = await db.getAll(...userRefs);
-
-  return withDevices.flatMap((entry, i) => {
-    const user = userSnaps[i].data() as UserDoc | undefined;
-    if (user?.notificationPrefs?.sessionReminders === false) return [];
-    return entry.tokens;
-  });
-}
-
-/**
  * `sessions/{sessionId}` — see functions/SPEC.md #8.
  *
  * Only fires for a session that *was* published — `before.status` is
@@ -222,7 +175,11 @@ async function pushTokensFor(db: Firestore, uids: string[]): Promise<string[]> {
  * and the cached `speakerNames`/`roomName` are display text, not agenda
  * facts, and editing them must not spam every attendee who saved the talk.
  *
- * ⚠️ THIS TRIGGER IS THE SOLE OWNER OF THE ROOM/TIME-CHANGE PUSH. The
+ * ⚠️ SUPERSEDED FOR PUSH (T562): this trigger writes the in-app notice only.
+ * The push moved to the dashboard's session save (`agendaPush()`), because no
+ * Cloud Function has ever been deployed. The paragraph below is the history.
+ *
+ * Formerly: THIS TRIGGER IS THE SOLE OWNER OF THE ROOM/TIME-CHANGE PUSH. The
  * dashboard's `roomChangePush()` used to send the same message from the same
  * event; deploying this function alongside it would have delivered two
  * notifications to every device. The trigger won because it catches changes
@@ -338,12 +295,8 @@ export const onSessionAgendaChange = onDocumentUpdated(
       await batch.commit();
     }
 
-    const tokens = await pushTokensFor(db, uids);
-    for (const page of chunk(tokens, BATCH_LIMIT)) {
-      await getMessaging().sendEachForMulticast({
-        tokens: page,
-        notification: { title, body },
-      });
-    }
+    // No push here (T562). The dashboard's session save sends it, to
+    // `users/{uid}/pushTokens`, straight to APNs: `agendaPush()` in
+    // apps/organizer/src/lib/push.ts. One sender per notification.
   },
 );

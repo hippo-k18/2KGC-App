@@ -139,7 +139,10 @@ export interface UserDoc extends BaseDoc {
   notificationPrefs: {
     announcements: boolean;
     messages: boolean;
+    /** Schedule changes: shown as "Schedule changes" on Me › Notifications. */
     sessionReminders: boolean;
+    /** Meeting requests (T562). Absent means on; see `wantsPush` in push.ts. */
+    meetings?: boolean;
   };
   /** Written only by Cloud Functions; mirrored into the custom claim. */
   roles: Role[];
@@ -1485,8 +1488,9 @@ export interface NotificationDoc {
 }
 
 /**
- * `users/{uid}/fcmTokens/{token}` — one document per device the attendee has
- * installed the app on.
+ * `users/{uid}/fcmTokens/{token}`: the original shape, never written. The
+ * device tokens live in `users/{uid}/pushTokens/{deviceId}` since T562
+ * (`DevicePushTokenDoc` in push.ts).
  */
 export interface PushTokenDoc {
   token: string;

@@ -139,6 +139,7 @@ const ANDROID_EQUIVALENT = {
   checkmark: 'check',
   clock: 'schedule',
   mappin: 'place',
+  bell: 'notifications-none',
   'square.and.arrow.up': 'ios-share',
   'chart.bar': 'bar-chart',
   mic: 'mic-none',

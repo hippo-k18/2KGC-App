@@ -150,6 +150,12 @@
       "@bacons/apple-targets",
       "expo-background-task",
       [
+        "expo-notifications",
+        {
+          "enableBackgroundRemoteNotifications": false
+        }
+      ],
+      [
         "./plugins/with-android-label",
         "KGC Preview"
       ],

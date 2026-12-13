@@ -45,9 +45,32 @@ struct ShowOptions: Record {
 /// When each activity was started, so JS can restart one before iOS stops it.
 private let startedKey = "kgc.liveActivity.startedAt"
 
+/// Phase 2 (T562): the ActivityKit push token of the running activity, so the
+/// server can update the Lock Screen when a saved session moves. Kept per
+/// process; JS reads it with `pushToken()` and hears changes on `onPushToken`.
+nonisolated(unsafe) private var latestPushToken: [String: String]? = nil
+nonisolated(unsafe) private var observedActivities = Set<String>()
+
 public class KgcLiveActivityModule: Module {
   public func definition() -> ModuleDefinition {
     Name("KgcLiveActivity")
+
+    Events("onPushToken")
+
+    /// { activityId, token (hex) } of the running activity, or nil.
+    Function("pushToken") { () -> [String: String]? in
+      guard #available(iOS 16.2, *) else { return nil }
+      guard let token = latestPushToken, Self.running().contains(where: { $0.id == token["activityId"] }) else {
+        return nil
+      }
+      return token
+    }
+
+    /// Listen for token changes of activities started before this launch.
+    Function("observePushTokens") { () -> Void in
+      guard #available(iOS 16.2, *) else { return }
+      for a in Self.running() { self.observe(a) }
+    }
 
     Function("isSupported") { () -> Bool in
       if #available(iOS 16.2, *) {
@@ -86,17 +109,25 @@ public class KgcLiveActivityModule: Module {
         }
       }
       if let first = running.first {
+        self.observe(first)
         await first.update(content)
         // Only one KGC activity at a time.
         for extra in running.dropFirst() { await extra.end(nil, dismissalPolicy: .immediate) }
         return first.id
       }
       guard options.allowStart, ActivityAuthorizationInfo().areActivitiesEnabled else { return nil }
-      let activity = try Activity.request(
-        attributes: KGCActivityAttributes(conference: options.conference),
-        content: content,
-        pushType: nil)
+      let attributes = KGCActivityAttributes(conference: options.conference)
+      // With a push token when the build has the push entitlement; without it
+      // (a simulator build, or one signed without push) ActivityKit refuses
+      // `.token`, and the activity is started as before, updated by the app.
+      let activity: Activity<KGCActivityAttributes>
+      do {
+        activity = try Activity.request(attributes: attributes, content: content, pushType: .token)
+      } catch {
+        activity = try Activity.request(attributes: attributes, content: content, pushType: nil)
+      }
       Self.recordStart(activity.id)
+      self.observe(activity)
       return activity.id
     }
 
@@ -113,6 +144,23 @@ public class KgcLiveActivityModule: Module {
         await a.end(content, dismissalPolicy: immediate ? .immediate : .default)
       }
       UserDefaults.standard.removeObject(forKey: startedKey)
+      latestPushToken = nil
+    }
+  }
+
+  /// Forward each push token the activity is given to JS. Once per activity.
+  @available(iOS 16.2, *)
+  private func observe(_ activity: Activity<KGCActivityAttributes>) {
+    let id = activity.id
+    guard !observedActivities.contains(id) else { return }
+    observedActivities.insert(id)
+    Task { [weak self] in
+      for await data in activity.pushTokenUpdates {
+        let hex = data.map { String(format: "%02x", $0) }.joined()
+        let token = ["activityId": id, "token": hex]
+        latestPushToken = token
+        self?.sendEvent("onPushToken", token)
+      }
     }
   }
 

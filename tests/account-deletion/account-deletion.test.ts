@@ -71,6 +71,7 @@ async function seedPerson(uid: string, email: string, name: string) {
   await db.doc(`${COLLECTIONS.users}/${uid}`).set({ email, name, eventId: 'kgc-2027' });
   await db.doc(`${COLLECTIONS.users}/${uid}/${SUBCOLLECTIONS.savedSessions}/s1`).set({ savedAt: new Date() });
   await db.doc(`${COLLECTIONS.users}/${uid}/${SUBCOLLECTIONS.fcmTokens}/tok-${uid}`).set({ token: 'x' });
+  await db.doc(`${COLLECTIONS.users}/${uid}/${SUBCOLLECTIONS.pushTokens}/device-${uid}`).set({ token: 'a'.repeat(64) });
   await db.doc(`${COLLECTIONS.users}/${uid}/${SUBCOLLECTIONS.notifications}/n1`).set({ title: 'Hi' });
   await db.doc(`${COLLECTIONS.users}/${uid}/blocks/someone`).set({ at: new Date() });
   await db.doc(`${COLLECTIONS.directory}/${uid}`).set({ uid, name, eventId: 'kgc-2027', interests: [] });
@@ -158,7 +159,7 @@ describe('what goes and what stays', () => {
   it('removes the Auth account, the profile and everything under it, and the directory card', async () => {
     await expect(auth.getUser(ada)).rejects.toMatchObject({ code: 'auth/user-not-found' });
     expect(await exists(`${COLLECTIONS.users}/${ada}`)).toBe(false);
-    for (const sub of [SUBCOLLECTIONS.savedSessions, SUBCOLLECTIONS.fcmTokens, SUBCOLLECTIONS.notifications, 'blocks']) {
+    for (const sub of [SUBCOLLECTIONS.savedSessions, SUBCOLLECTIONS.fcmTokens, SUBCOLLECTIONS.pushTokens, SUBCOLLECTIONS.notifications, 'blocks']) {
       expect((await db.collection(`${COLLECTIONS.users}/${ada}/${sub}`).get()).size).toBe(0);
     }
     expect(await exists(`${COLLECTIONS.directory}/${ada}`)).toBe(false);

@@ -99,9 +99,13 @@ because the CLI is refused.
   `francois@knowledgegraph.tech`; `OWNER-ACTIONS.md` §3 has the exact ask. Until
   then Session Q&A and poll tallies stay inert on the live project, and the app
   works around the three counter cases by counting client-side.
-- **Push:** the dashboard sends via the Admin SDK today. The *app* still cannot
-  receive — nothing imports `expo-notifications`, `fcmTokens` has no writer, and
-  receiving needs a development build rather than Expo Go.
+- **Push (T562, build 12):** the app registers its raw APNs token (expo-notifications
+  `getDevicePushTokenAsync`, no Expo push service) at `users/{uid}/pushTokens/{deviceId}`,
+  and the servers send straight to APNs over HTTP/2 with a .p8 key
+  (`scripts/src/lib/push/`): announcements and agenda changes from the dashboard,
+  direct messages from www's `/api/push/message`. No `APNS_*` env means every send is
+  logged and skipped. Android FCM is behind `PUSH_FCM=1`. Me › Notifications holds the
+  four switches (`notificationPrefs`). `users/{uid}/fcmTokens` is the old, unused shape.
 - **File upload works, end to end, as of 2026-09-01.**
   `apps/organizer/src/lib/uploads.ts` is the writer `storage.rules` never had,
   wired to exhibitor, sponsor and speaker images.
@@ -570,7 +574,7 @@ Sponsor Center and nothing else (`team-core.ts`).
 An `orders` `list` is the entire buyer database in one query.
 
 **Subcollections:** `users/{uid}/savedSessions`, `savedContacts`,
-`notifications`, `fcmTokens`, `entitlements`; `sessions/{id}/questions`
+`notifications`, `pushTokens`, `fcmTokens` (unused), `entitlements`; `sessions/{id}/questions`
 (`/upvotes`), `/polls` (`/votes`), `/qaBoard`, `/materials`;
 `threads/{id}/messages`; `communityPosts/{id}/replies`, `/reactions`;
 `sponsors/{id}/leads`; `checkInLists/{id}/checkIns`;
@@ -807,9 +811,9 @@ standing between this file and 1,000 attendees' data.
   `primaryTrackName`, `primaryTrackColor`) so the agenda list renders without N
   extra reads. Nothing is ever *decided* from them — they are display-only, and
   the importer owns them.
-- **Push notifications are not implemented.** `fcmTokens` and `PushTokenDoc`
-  exist; nothing writes to them. Push also needs a development build — Expo Go
-  cannot receive it.
+- **Push needs the APNs key on the servers** (`APNS_KEY_ID`, `APNS_TEAM_ID`,
+  `APNS_KEY_FILE`, `APNS_TOPIC`, `APNS_ENV`) and a native build with the push
+  entitlement (build 12). Expo Go cannot receive it.
 - **The app claims capabilities it does not have.** This is the recurring defect
   class here, not an occasional slip: **fourteen** cases have been found, three of
   them introduced by agents cleaning up the other eleven. A privacy switch that

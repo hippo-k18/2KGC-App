@@ -14,8 +14,8 @@ export const dynamic = 'force-dynamic';
  * post in the "Organizer Announcements" thread on the Community Board with a
  * red badge, so that someone with notifications off still sees it. We do the
  * third — the one that always arrives — because it is a Firestore write the app
- * is already listening to, and the first, because FCM's send API is in the
- * Admin SDK and this is a trusted server. Email is the one still missing, and
+ * is already listening to, and the first, sent straight to Apple from this
+ * server (T562, `lib/push.ts`). Email is the one still missing, and
  * it needs a provider rather than a plan upgrade.
  *
  * Whova's page is four buttons over a Drafts table and a Sent table, with
@@ -157,8 +157,8 @@ export default async function AnnouncementsPage({
             derive from registration question answers, which nothing collects; &ldquo;attendees who
             added a specific session&rdquo; reads <code>savedSessions</code>, which is a private
             per-attendee subcollection an organizer cannot enumerate. And underneath all four:{' '}
-            <code>AnnouncementDoc</code> has no audience field and the push is an FCM{' '}
-            <em>topic</em> send, so even a computed audience has nowhere to be expressed. The live
+            <code>AnnouncementDoc</code> has no audience field, so even a computed audience has
+            nowhere to be expressed. The live
             count before sending is the part worth having.
           </li>
           <li>

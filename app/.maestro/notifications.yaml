@@ -1,0 +1,44 @@
+# Me › Notifications (T562). Run after sign-in.yaml with a writable preview
+# account (PREVIEW_WRITABLE=1), which lands on the first-run profile. The app
+# asks for notification permission once, after that sheet, the tour and
+# the conference picker.
+appId: tech.knowledgegraph.kgc.preview
+---
+- tapOn:
+    text: "Cancel"
+    optional: true
+- takeScreenshot: 00-profile-first
+- tapOn:
+    text: "Not now"
+    optional: true
+- tapOn:
+    text: "Skip"
+    optional: true
+# The picker card ignores a tap on its title text; tap the card itself.
+- tapOn:
+    point: "50%,33%"
+    optional: true
+- extendedWaitUntil:
+    visible: "Allow"
+    timeout: 15000
+- takeScreenshot: 01-permission-prompt
+- tapOn: "Allow"
+- openLink: kgc://me
+- tapOn:
+    text: "Open"
+    optional: true
+- extendedWaitUntil:
+    visible:
+      id: "me-notifications"
+    timeout: 20000
+- takeScreenshot: 02-me
+- tapOn:
+    id: "me-notifications"
+- extendedWaitUntil:
+    visible: "Schedule changes"
+    timeout: 15000
+- takeScreenshot: 03-notifications
+- tapOn:
+    id: "notifications-messages"
+- waitForAnimationToEnd
+- takeScreenshot: 04-messages-off

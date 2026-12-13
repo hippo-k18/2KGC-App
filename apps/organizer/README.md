@@ -191,33 +191,24 @@ of the bar above it, which is what the muscle-memory argument is about.
 
 ## Push, and why it does not need the Blaze plan
 
-`src/lib/push.ts` sends Firebase Cloud Messaging directly with the Admin SDK,
-from this server. There is no Cloud Function involved, which matters because
-**Blaze is required to deploy a Cloud Function and for nothing else in this
-project** — unconditionally so since February 2026. FCM's send API is part of
-`firebase-admin`, and this dashboard is already a trusted Node process holding
-credentials, so the free plan is no obstacle.
+`src/lib/push.ts` sends from this server, in the action that made the change.
+There is no Cloud Function involved, which matters because none has ever been
+deployed.
 
-Two sends:
+Since T562 the sends go straight to Apple (APNs over HTTP/2 with a .p8 key),
+through `@kgc/scripts/src/lib/push/`, which www shares for direct messages:
 
-- `announcementPush()` — one topic send to `event-{EVENT_ID}-announcements`,
-  never a per-device fan-out. The per-user `notificationPrefs.announcements`
-  switch is honoured at *subscribe* time, so it costs nothing at send time.
-- `roomChangePush()` — targeted, not a topic. A collection-group query over
-  `savedSessions` filtered on `remind` and `sessionId` (the composite index for
-  it is already in `firestore.indexes.json`), then each user's `fcmTokens`,
-  minus anyone with `sessionReminders: false`, sent in chunks of 500.
+- `announcementPush()`: every device of everyone who left "Announcements" on.
+- `agendaPush()`: everyone who saved the session and left "Schedule changes"
+  on, with the old trigger's coalescing and its 20-sessions-in-10-minutes
+  breaker. Their running Live Activities are rebuilt and pushed too.
+- `deskMessagePush()`: the one person a desk message was written to.
 
-**What is verified and what is not.** The targeting half runs against the
-emulator and is correct — a seeded fixture of 12 users returns 8 saved, 1 opted
-out, 10 devices, which is what the fixture describes. The FCM call itself has
-never reached Google: `canSend()` returns false whenever
-`FIRESTORE_EMULATOR_HOST` is set or credentials are absent, and every function
-then returns `wired: false` with the audience it *would* have reached. Finishing
-it needs service-account credentials and a development build of the app, because
-Expo Go cannot receive push.
+Devices are `users/{uid}/pushTokens/{deviceId}`, written by the app. Dead tokens
+are deleted, and every send is a `pushLog` document. With no `APNS_*` env, or
+pointed at the emulator, nothing leaves the server and the result says so.
 
-The refusal is deliberate. A push path that silently no-ops while reporting
+A push path that silently no-ops while reporting
 success is the defect class `AGENTS.md` catalogues fourteen instances of; one
 that says "10 devices, not sent, pointed at the emulator" is useful on the way
 to being finished.

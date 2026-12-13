@@ -26,6 +26,7 @@ import {
 
 import { isFixtureId } from '@/data/demo/ids';
 import { getDb } from '@/lib/firebase/client';
+import { pingMessagePush } from '@/lib/push/message-ping';
 import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
 import { updateSampleLocal, useSampleLocal } from '@/lib/data/sample-local';
@@ -210,7 +211,10 @@ export async function sendMessage(
   });
 
   const queued = batch.commit();
-  return { ...(await runWrite('send message', () => queued)), threadId };
+  const result = await runWrite('send message', () => queued);
+  // The push to the other person (T562), once the message is on the server.
+  if (result.ok) pingMessagePush(threadId, messageRef.id);
+  return { ...result, threadId };
 }
 
 /**

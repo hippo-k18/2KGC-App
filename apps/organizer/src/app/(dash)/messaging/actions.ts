@@ -8,7 +8,8 @@ import { requireAccess } from '@/lib/auth';
 import { runBulkMessage, type MessageState } from '@/lib/bulk-message';
 import { db } from '@/lib/firestore';
 import { recordError } from '@/lib/errors';
-import { DESK_UID, deskThreadIdFor, ensureDeskDirectoryEntry } from '@/lib/messaging';
+import { DESK_NAME, DESK_UID, deskThreadIdFor, ensureDeskDirectoryEntry } from '@/lib/messaging';
+import { deskMessagePush } from '@/lib/push';
 import { canUseDesk } from '@/lib/messaging-access';
 
 /**
@@ -121,6 +122,7 @@ export async function sendDeskMessageAction(
   // takes a thread id apart again.
   const threadId = deskThreadIdFor(recipientUid);
   const threadRef = db().collection(COLLECTIONS.threads).doc(threadId);
+  let messageId = '';
 
   try {
     await ensureDeskDirectoryEntry();
@@ -164,11 +166,13 @@ export async function sendDeskMessageAction(
       { merge: true },
     );
 
-    await threadRef.collection(SUBCOLLECTIONS.messages).add({
-      senderId: DESK_UID,
-      body,
-      sentAt: FieldValue.serverTimestamp(),
-    });
+    messageId = (
+      await threadRef.collection(SUBCOLLECTIONS.messages).add({
+        senderId: DESK_UID,
+        body,
+        sentAt: FieldValue.serverTimestamp(),
+      })
+    ).id;
   } catch (err) {
     recordError('desk.message.send', err);
     return { error: 'The message could not be sent. Check the transaction log.', keep: body };
@@ -191,12 +195,17 @@ export async function sendDeskMessageAction(
     after: { to: recipientUid, name: user.name ?? null, body },
   });
 
+  // The push (T562). Their "Messages" switch on Me › Notifications decides.
+  const pushNote = (
+    await deskMessagePush({ threadId, messageId, recipientUid, senderName: DESK_NAME, body })
+  ).detail;
+
   revalidatePath('/messaging');
   revalidatePath(`/messaging/${threadId}`);
 
   return {
     ok: true,
-    message: `Sent to ${user.name || 'them'}. It is in their app now. There is no push notification, so they see it when they next open it.`,
+    message: `Sent to ${user.name || 'them'}. It is in their app now.${pushNote ? ` ${pushNote}` : ''}`,
   };
 }
 
