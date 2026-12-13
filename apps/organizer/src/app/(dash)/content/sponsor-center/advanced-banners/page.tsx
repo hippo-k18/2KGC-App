@@ -263,12 +263,6 @@ export default async function AdvancedBannersPage({
         <h2 style={{ fontSize: 15, marginTop: 0 }}>Not built here</h2>
         <ul className="muted" style={{ fontSize: 13, lineHeight: 1.7, marginBottom: 0 }}>
           <li>
-            <strong>The leaderboard screen itself arrives with T555.</strong> The Leaderboard
-            sponsorship placement is stored and sold one sponsor at a time now, and the app has
-            the banner component ready for it; until the leaderboard ships there is nowhere for
-            it to appear.
-          </li>
-          <li>
             <strong>No sponsored-session placement.</strong> The upper tiers include one, and it is
             a session on the agenda rather than a banner. Link a session to a sponsor under
             Sponsored sessions in{' '}

@@ -1,25 +1,20 @@
+import { notePoints as noteEngagement } from '@/lib/engagement/points-events';
+import type { EngagementAction } from '@kgc/shared';
+
 /**
- * A seam for engagement points (T555), which is not on this branch yet.
- *
- * Contact exchange calls `notePoints('connection')` after a connection is
- * made, and the booth passport `notePoints('passport-stamp')` after a booth
- * code stamps a passport for the first time (T566). Until the leaderboard lands nothing listens; when it does, one line in
- * its toast wiring (`setPointsListener(notePoints)` from T555's
- * `lib/engagement/points-events.ts`) routes these through it. Points are never
- * scored here: T555 recomputes them on the server from the documents.
+ * Contact exchange (T563) and the booth passport (T566) report what just
+ * happened here, and it goes to the points toast (T555) as the action the
+ * leaderboard scores it under: an accepted connection is a saved contact, a
+ * fresh booth stamp is a booth visit. Points are never scored here: the server
+ * recomputes them from `connections` and `passportStamps`.
  */
 export type NetworkingPointsAction = 'connection' | 'passport-stamp';
 
-let listener: ((action: NetworkingPointsAction) => void) | null = null;
-
-export function setPointsListener(next: ((action: NetworkingPointsAction) => void) | null): void {
-  listener = next;
-}
+const SCORED_AS: Record<NetworkingPointsAction, EngagementAction> = {
+  connection: 'connection',
+  'passport-stamp': 'boothStamp',
+};
 
 export function notePoints(action: NetworkingPointsAction): void {
-  try {
-    listener?.(action);
-  } catch {
-    /* a toast must never break the action that earned it */
-  }
+  noteEngagement(SCORED_AS[action]);
 }

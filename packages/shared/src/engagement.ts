@@ -7,7 +7,8 @@
  * Never the phone. A client that wrote its own points would win the board with
  * a debugger. The score is recomputed on the server from the documents the
  * actions already leave behind (posts, replies, reactions, questions, ballots,
- * chat messages, check-ins, exhibitor scans, direct messages, saved contacts),
+ * chat messages, check-ins, exhibitor scans and passport stamps, direct
+ * messages, saved contacts and accepted QR connections),
  * by `recomputeEngagement()` in `@kgc/scripts/src/lib/engagement.ts`, run by
  * the dashboard's `/api/cron/engagement` on a droplet timer. Recomputing from
  * the sources rather than adding to a running total makes every run

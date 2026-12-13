@@ -107,6 +107,51 @@ describe('eventsFromDocs', () => {
   });
 });
 
+describe('contact exchange and the booth passport (build 12)', () => {
+  it('counts an accepted QR connection for both people, and a pending one for nobody', () => {
+    expect(
+      actions([
+        doc('connections/a_b', { users: ['a', 'b'], status: 'accepted', acceptedAt: at(3) }),
+        doc('connections/a_c', { users: ['a', 'c'], status: 'pending', createdAt: at(4) }),
+      ]),
+    ).toEqual(['a:connection', 'b:connection']);
+  });
+
+  it('counts a saved contact and a connection to the same person once', () => {
+    expect(
+      actions([
+        doc('users/a/savedContacts/b', { savedAt: at(1) }),
+        doc('connections/a_b', { users: ['a', 'b'], status: 'accepted', acceptedAt: at(3) }),
+      ]),
+    ).toEqual(['a:connection', 'b:connection']);
+  });
+
+  it('counts scanned passport stamps, not ones carried over from the phone', () => {
+    expect(
+      actions([
+        doc('passportStamps/a_s1', { uid: 'a', boothId: 's1', source: 'scan', createdAt: at(1) }),
+        doc('passportStamps/a_s2', { uid: 'a', boothId: 's2', source: 'device', createdAt: at(2) }),
+      ]),
+    ).toEqual(['a:boothStamp']);
+  });
+
+  it('reads an app badge scan by registration and counts one visit per booth however it was recorded', () => {
+    const reg = registrationId('ada@example.com');
+    const regToUid = new Map([[reg, 'a']]);
+    expect(
+      actions(
+        [
+          doc(`sponsors/s1/leads/${reg}`, { registrationId: reg, source: 'app-scan', scannedAt: at(1) }),
+          doc('sponsors/s1/leads/a', { uid: 'a', createdAt: at(2) }),
+          doc('passportStamps/a_s1', { uid: 'a', boothId: 's1', source: 'scan', createdAt: at(3) }),
+          doc('passportStamps/a_s2', { uid: 'a', boothId: 's2', source: 'scan', createdAt: at(4) }),
+        ],
+        { regToUid },
+      ),
+    ).toEqual(['a:boothStamp', 'a:boothStamp']);
+  });
+});
+
 describe('trusted dates (T564)', () => {
   it('ignores a date written as a plain number: the rules only let the server clock through', () => {
     const ev = eventsFromDocs([

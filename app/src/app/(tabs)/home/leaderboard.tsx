@@ -13,6 +13,7 @@ import { ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
 import { Screen } from '@/components/screen';
 import { SkeletonBlock, SkeletonScreen } from '@/components/skeleton';
+import { SponsorBanner } from '@/components/sponsor-banner';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -136,6 +137,9 @@ export default function LeaderboardScreen() {
                 style={{ flex: 1 }}
               />
             </View>
+
+            {/* The leaderboard's sponsor (T566): nothing, and no gap, when none runs here. */}
+            <SponsorBanner placement="leaderboard" style={{ paddingTop: 16 }} />
 
             {prizes ? (
               <View style={{ paddingTop: 8 }}>

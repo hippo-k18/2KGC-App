@@ -6,7 +6,8 @@
  *
  * Every run reads the documents the actions already leave behind (posts,
  * replies, reactions, questions, ballots, chat messages, check-ins, booth
- * leads, direct messages, saved contacts) and works the scores out from
+ * leads, passport stamps, direct messages, saved contacts and accepted
+ * connections) and works the scores out from
  * nothing with the pure `computeScores()` in `@kgc/shared`. Nothing is added
  * to a stored total, so:
  *   - a run is idempotent: run it twice, the second writes nothing;
@@ -23,8 +24,8 @@
  * "off" once) and no writes after the first.
  *
  * On: one read per source document, roughly users + posts + replies +
- * reactions + questions + votes + chat + check-ins + leads + DMs + saved
- * contacts, plus one per person with points (their directory entry and their
+ * reactions + questions + votes + chat + check-ins + leads + passport stamps +
+ * DMs + saved contacts + connections, plus one per person with points (their directory entry and their
  * current score document). Every query is an unfiltered collection or
  * collection-group read with a `select()` projection, so it needs no index and
  * moves little data. For 1,000 attendees in a busy event that is perhaps 20k to
@@ -176,6 +177,19 @@ export function eventsFromDocs(
     if (uid && atMs !== undefined) out.push({ uid, action, atMs });
   };
   const firstPost = new Map<string, number>();
+  // One booth visit per person per booth, and one contact per pair, whichever
+  // way it was recorded (T563, T566): a badge scanned by the stand's staff, a
+  // request for information and a passport stamp at the same booth are one
+  // visit; a saved contact and an accepted QR connection to the same person
+  // are one contact.
+  const seen = new Set<string>();
+  const addOnce = (key: string, uid: string | undefined, action: EngagementEvent['action'], atMs: number | undefined) => {
+    if (!uid || atMs === undefined) return;
+    const k = `${action}|${uid}|${key}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    add(uid, action, atMs);
+  };
 
   for (const { path, data } of docs) {
     const s = path.split('/');
@@ -186,7 +200,21 @@ export function eventsFromDocs(
         add(s[1], 'profileComplete', Math.max(opens, toMs(data.updatedAt) ?? toMs(data.createdAt) ?? 0));
       }
     } else if (top === COLLECTIONS.users && n === 4 && s[2] === SUBCOLLECTIONS.savedContacts) {
-      if (s[3] !== s[1]) add(s[1], 'connection', toMs(data.savedAt) ?? toMs(data.createdAt));
+      if (s[3] !== s[1]) addOnce(s[3], s[1], 'connection', toMs(data.savedAt) ?? toMs(data.createdAt));
+    } else if (top === COLLECTIONS.connections && n === 2) {
+      // A QR contact exchange (T563) counts for both people once accepted.
+      // `acceptedAt` is the server's clock (the rules check it).
+      const pair = Array.isArray(data.users) ? data.users : [];
+      if (data.status !== 'accepted' || pair.length !== 2) continue;
+      const [a, b] = [str(pair[0]), str(pair[1])];
+      if (!a || !b || a === b) continue;
+      const at = toMs(data.acceptedAt);
+      addOnce(b, a, 'connection', at);
+      addOnce(a, b, 'connection', at);
+    } else if (top === COLLECTIONS.passportStamps && n === 2) {
+      // A booth code scanned in the app (T566). Stamps carried over from the
+      // phone (`source: 'device'`) do not count, as in the passport contest.
+      if (data.source === 'scan') addOnce(str(data.boothId) ?? '', str(data.uid), 'boothStamp', toMs(data.createdAt));
     } else if (top === COLLECTIONS.communityPosts) {
       if (n === 2) {
         if (!postShown.get(s[1])) continue;
@@ -215,9 +243,15 @@ export function eventsFromDocs(
       if (data.mirroredFrom) continue;
       add(regToUid.get(str(data.registrationId) ?? s[3]), 'checkIn', toMs(data.checkedInAt));
     } else if (top === COLLECTIONS.sponsors && n === 4 && s[2] === SUBCOLLECTIONS.leads) {
-      add(str(data.uid) ?? s[3], 'boothStamp', toMs(data.createdAt));
+      if (data.source === 'app-scan') {
+        // Booth staff scanned this person's badge in the app (T563): keyed by
+        // registration, written by the website with the server's clock.
+        addOnce(s[1], regToUid.get(str(data.registrationId) ?? s[3]), 'boothStamp', toMs(data.scannedAt));
+      } else {
+        addOnce(s[1], str(data.uid) ?? s[3], 'boothStamp', toMs(data.createdAt));
+      }
     } else if (top === COLLECTIONS.exhibitors && n === 4 && s[2] === SUBCOLLECTIONS.leads) {
-      add(regToUid.get(str(data.registrationId) ?? s[3]), 'boothStamp', toMs(data.scannedAt) ?? toMs(data.createdAt));
+      addOnce(s[1], regToUid.get(str(data.registrationId) ?? s[3]), 'boothStamp', toMs(data.scannedAt) ?? toMs(data.createdAt));
     } else if (top === COLLECTIONS.threads && n === 4 && s[2] === SUBCOLLECTIONS.messages) {
       if (data.hidden !== true) add(str(data.senderId), 'message', toMs(data.sentAt));
     }
@@ -296,7 +330,7 @@ export async function recomputeEngagement(db: Firestore, opts: RecomputeOptions 
   // --- read every source -----------------------------------------------------
   const asDocs = (snap: { docs: { ref: { path: string }; data(): Record<string, unknown> }[] }): SourceDoc[] =>
     snap.docs.map((d) => ({ path: d.ref.path, data: d.data() }));
-  const [users, posts, replies, reactions, questions, votes, chat, checkIns, leads, messages, saved, team, existing] =
+  const [users, posts, replies, reactions, questions, votes, chat, checkIns, leads, messages, saved, stamps, connections, team, existing] =
     await Promise.all([
       db.collection(COLLECTIONS.users).select(...USER_FIELDS).get(),
       db.collection(COLLECTIONS.communityPosts).select('authorId', 'status', 'createdAt').get(),
@@ -306,14 +340,16 @@ export async function recomputeEngagement(db: Firestore, opts: RecomputeOptions 
       db.collectionGroup(SUBCOLLECTIONS.votes).select('uid', 'createdAt', 'updatedAt').get(),
       db.collectionGroup(SUBCOLLECTIONS.chat).select('authorId', 'hidden', 'createdAt').get(),
       db.collectionGroup(SUBCOLLECTIONS.checkIns).select('registrationId', 'checkedInAt', 'mirroredFrom').get(),
-      db.collectionGroup(SUBCOLLECTIONS.leads).select('uid', 'registrationId', 'createdAt', 'scannedAt').get(),
+      db.collectionGroup(SUBCOLLECTIONS.leads).select('uid', 'registrationId', 'source', 'createdAt', 'scannedAt').get(),
       db.collectionGroup(SUBCOLLECTIONS.messages).select('senderId', 'hidden', 'sentAt').get(),
       db.collectionGroup(SUBCOLLECTIONS.savedContacts).select('savedAt', 'createdAt').get(),
+      db.collection(COLLECTIONS.passportStamps).select('uid', 'boothId', 'source', 'createdAt').get(),
+      db.collection(COLLECTIONS.connections).select('users', 'status', 'acceptedAt').get(),
       db.collection(COLLECTIONS.teamMembers).select('email').get(),
       db.collection(COLLECTIONS.engagementScores).get(),
     ]);
   const userDocs = asDocs(users);
-  const sources = [posts, replies, reactions, questions, votes, chat, checkIns, leads, messages, saved].flatMap(asDocs);
+  const sources = [posts, replies, reactions, questions, votes, chat, checkIns, leads, messages, saved, stamps, connections].flatMap(asDocs);
   let sourceDocs = userDocs.length + sources.length + team.size;
 
   // Check-ins and exhibitor leads name a registration. Most resolve through
@@ -322,7 +358,9 @@ export async function recomputeEngagement(db: Firestore, opts: RecomputeOptions 
   const unresolved = new Set<string>();
   for (const { path, data } of sources) {
     const s = path.split('/');
-    const viaReg = (s[0] === COLLECTIONS.checkInLists || s[0] === COLLECTIONS.exhibitors) && s.length === 4;
+    const viaReg =
+      ((s[0] === COLLECTIONS.checkInLists || s[0] === COLLECTIONS.exhibitors) && s.length === 4) ||
+      (s[0] === COLLECTIONS.sponsors && s.length === 4 && data.source === 'app-scan');
     if (!viaReg) continue;
     const reg = str(data.registrationId) ?? s[3];
     if (!regToUid.has(reg)) unresolved.add(reg);
