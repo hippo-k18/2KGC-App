@@ -108,9 +108,9 @@ const POSTS: PostSpec[] = [
     id: 'demo-post-02',
     author: 'demo-u-07',
     topic: 'Meetups',
-    title: 'SHACL lunch on Tuesday',
+    title: 'SHACL lunch on day two',
     body:
-      'Grabbing lunch in the park at 12:15 on Tuesday if anyone wants to compare validation war stories. ' +
+      'Grabbing lunch in the park at 12:15 on day two if anyone wants to compare validation war stories. ' +
       'Meet by the Expo Hall doors and we will walk over together.',
     hoursAgo: 22,
     reactions: [
@@ -158,8 +158,8 @@ const POSTS: PostSpec[] = [
     id: 'demo-post-04',
     author: 'demo-u-11',
     topic: 'Travel and rides',
-    title: 'Sharing a cab from the airport on Monday evening?',
-    body: 'Landing around 6 PM on Monday. Happy to split a ride into Midtown with anyone arriving around the same time.',
+    title: 'Sharing a cab from the airport the night before?',
+    body: 'Landing around 6 PM the evening before the workshops. Happy to split a ride into Midtown with anyone arriving around the same time.',
     hoursAgo: 11,
     reactions: [['demo-u-23', '👍']],
     replies: [
@@ -174,7 +174,7 @@ const POSTS: PostSpec[] = [
     title: 'Hiring: two knowledge engineers in New York',
     body:
       'Vellumcraft AI is hiring two knowledge engineers to model contracts as graphs. ' +
-      'Find me after my session on Wednesday or stop by booth 10.',
+      'Find me after my session or stop by booth 10.',
     hoursAgo: 9,
     reactions: [['demo-u-10', '👀'], ['demo-u-09', '🔥'], ['demo-u-21', '👍']],
     replies: [
@@ -192,7 +192,7 @@ const POSTS: PostSpec[] = [
     id: 'demo-post-06',
     author: 'demo-u-18',
     topic: 'meetups',
-    title: 'Morning run around the park, Wednesday 7 AM',
+    title: 'Morning run around the park tomorrow, 7 AM',
     body: 'An easy 5 km before the keynotes. All paces welcome, we wait for everyone.',
     hoursAgo: 6,
     reactions: [['demo-u-06', '🔥'], ['demo-u-20', '👍'], ['demo-sp-21', '🔥']],
@@ -205,7 +205,7 @@ const POSTS: PostSpec[] = [
     id: 'demo-post-07',
     author: 'demo-u-03',
     title: 'Will the talks be recorded?',
-    body: 'Two sessions I want are at the same time on Thursday. Will there be recordings afterwards?',
+    body: 'Two sessions I want are at the same time tomorrow. Will there be recordings afterwards?',
     hoursAgo: 4,
     reactions: [['demo-u-12', '👍'], ['demo-u-16', '👍']],
     replies: [
@@ -309,7 +309,7 @@ const POSTS: PostSpec[] = [
     id: 'demo-post-13',
     author: 'demo-u-22',
     title: 'Which booth demos are worth the queue?',
-    body: 'Only have the lunch break on Wednesday for the Expo Hall. Which demos should I not miss?',
+    body: 'Only have the lunch break today for the Expo Hall. Which demos should I not miss?',
     hoursAgo: 5,
     reactions: [['demo-u-03', '👍']],
     replies: [
@@ -324,7 +324,7 @@ const POSTS: PostSpec[] = [
     id: 'demo-post-14',
     author: 'demo-u-10',
     topic: 'Travel and rides',
-    title: 'Anyone want to share a room for Thursday night?',
+    title: 'Anyone want to share a room for the last night?',
     body: 'Booked a twin near the venue and my colleague dropped out. Happy to split it.',
     hoursAgo: 3,
     reactions: [['demo-u-20', '👀']],

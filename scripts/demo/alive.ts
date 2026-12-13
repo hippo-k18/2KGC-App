@@ -19,11 +19,18 @@
  *     and `hasRecording` moved along with the clock, scheduled → live →
  *     ended with its recording up (T539, `planWatchClock` in watch.ts). Only
  *     a change is written, so an idle minute costs nothing extra.
+ *   - nothing streamed live and nothing due within 75 minutes (evening,
+ *     night, a new date): the programme is re-anchored so today's 10:00
+ *     block starts at the top of this hour (`runReanchor` in seed.ts, T550).
+ *     Sessions, watch links and event dates only; about 120 writes, a few
+ *     times a day. This is what keeps something live at any hour;
+ *   - a tester's new account: one first message from a sample attendee
+ *     (T550), so Messages has a conversation to answer.
  * Every canned text ends "(auto-reply)". Idempotent: what it handled is kept
  * in `demoAlive/state` (server-only, no rules match), so a retry or an
  * overlapping lookback never answers twice. `--dry-run` writes nothing.
  *
- * Reads per idle run: the state, the two lookback queries, one per Q&A
+ * Reads per idle run: the state, the three lookback queries, one per Q&A
  * session (7) and one count per poll (3), about 13, so about 19k a day at one
  * run a minute against Spark's 50k. Today's session list is re-read hourly,
  * and the watch clock works from that cached list: no extra reads, and a
@@ -32,14 +39,16 @@
  */
 import { pathToFileURL } from 'node:url';
 
-import { COLLECTIONS, SUBCOLLECTIONS, WATCH_STREAM_DOC, threadPreview } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, SUBCOLLECTIONS, WATCH_STREAM_DOC, threadIdFor, threadPreview } from '@kgc/shared';
 import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 
 import {
   ALIVE_STATE_PATH,
   MAX_DM_REPLIES,
   isFakeUid,
+  needsReanchor,
   planDm,
+  planWelcome,
   planPost,
   planUpvotes,
   pruneHandled,
@@ -48,6 +57,7 @@ import {
 import { localToday } from './dates.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
 import { DEFAULT_PHOTO_ORIGIN, buildDemoPlan, type FakePerson } from './plan.js';
+import { runReanchor } from './seed.js';
 import { planWatchClock, watchPath, type WatchClockEntry } from './watch.js';
 
 const LEASE_MS = 50_000;
@@ -71,6 +81,8 @@ interface AliveState {
   dmReplies: Record<string, number>;
   leaseUntil?: number;
   lastRunAt?: number;
+  /** When the programme was last re-anchored to now (T550). */
+  lastAnchorAt?: number;
 }
 
 export interface AliveOptions {
@@ -89,6 +101,9 @@ export interface AliveSummary {
   upvotes: number;
   pollsTallied: number;
   watchChanges: number;
+  welcomes: number;
+  /** The programme was moved so a talk is live now (T550). */
+  reanchored: boolean;
   skipped?: string;
 }
 
@@ -102,7 +117,7 @@ async function claimLease(db: Firestore, nowMs: number, dryRun: boolean): Promis
     const s = (snap.data() ?? {}) as Partial<AliveState>;
     if (!dryRun && (s.leaseUntil ?? 0) > nowMs) return null;
     if (!dryRun) tx.set(ref, { leaseUntil: nowMs + LEASE_MS }, { merge: true });
-    return { handled: s.handled ?? {}, dmReplies: s.dmReplies ?? {}, lastRunAt: s.lastRunAt, liveSessions: s.liveSessions };
+    return { handled: s.handled ?? {}, dmReplies: s.dmReplies ?? {}, lastRunAt: s.lastRunAt, liveSessions: s.liveSessions, lastAnchorAt: s.lastAnchorAt };
   });
 }
 
@@ -113,7 +128,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   const log = opts.log ?? console.log;
   const dry = Boolean(opts.dryRun);
   const since = new Date(nowMs - (opts.lookbackMinutes ?? 15) * 60_000);
-  const sum: AliveSummary = { dmReplies: 0, postReactions: 0, postReplies: 0, approved: 0, upvotes: 0, pollsTallied: 0, watchChanges: 0 };
+  const sum: AliveSummary = { dmReplies: 0, postReactions: 0, postReplies: 0, approved: 0, upvotes: 0, pollsTallied: 0, watchChanges: 0, welcomes: 0, reanchored: false };
 
   const state = await claimLease(db, nowMs, dry);
   if (!state) return { ...sum, skipped: 'another run holds the lease' };
@@ -123,6 +138,40 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   const attendees = plan.people.filter((p) => p.role === 'attendee').map((p) => p.uid);
   const handled = { ...state.handled };
   const dmReplies = { ...state.dmReplies };
+
+  // --- a first message for new testers (T550) ----------------------------
+  // `users.createdAt` has the automatic single-field index. Team accounts
+  // already have a seeded conversation; sample people are not testers.
+  const teamUids = new Set(plan.team.map((t) => t.uid));
+  const fakeAttendees = plan.people.filter((p) => p.role === 'attendee');
+  const newUsers = await db.collection(COLLECTIONS.users).where('createdAt', '>=', since).get();
+  for (const u of newUsers.docs) {
+    if (teamUids.has(u.id) || u.get('messagingEnabled') === false) continue;
+    const w = planWelcome(u.id, u.get('name'), fakeAttendees, handled);
+    if (!w) continue;
+    handled[w.key] = nowMs;
+    sum.welcomes += 1;
+    log(`welcome ${w.fakeUid} -> ${w.testerUid}`);
+    if (dry) continue;
+    const threadRef = db.collection(COLLECTIONS.threads).doc(threadIdFor(w.fakeUid, w.testerUid));
+    const existing = await threadRef.get();
+    if (existing.exists) continue;
+    const msgRef = threadRef.collection(SUBCOLLECTIONS.messages).doc();
+    const batch = db.batch();
+    batch.set(threadRef, {
+      eventId: EVENT_ID,
+      participantIds: [w.fakeUid, w.testerUid].sort(),
+      lastMessage: threadPreview(w.text),
+      lastMessageAt: now,
+      lastSenderId: w.fakeUid,
+      lastMessageId: msgRef.id,
+      unread: { [w.testerUid]: 1, [w.fakeUid]: 0 },
+    });
+    batch.set(msgRef, { senderId: w.fakeUid, body: w.text, sentAt: now });
+    await batch.commit();
+    // The welcome already introduced them: the first answer is the second line.
+    dmReplies[threadRef.id] = Math.max(dmReplies[threadRef.id] ?? 0, 1);
+  }
 
   // --- DMs to sample people ----------------------------------------------
   const threads = await db.collection(COLLECTIONS.threads).where('lastMessageAt', '>=', since).get();
@@ -201,9 +250,8 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   // --- today's Q&A and polls ---------------------------------------------
   // Which of today's sessions take Q&A or polls, cached in the state for an
   // hour so an idle minute does not re-read the whole day's agenda.
-  const today = localToday(now);
-  let live = state.liveSessions;
-  if (!live || live.day !== today || nowMs - live.at > 3_600_000 || !live.watch) {
+  const readLive = async (): Promise<LiveSessions> => {
+    const today = localToday(now);
     const snap = await db.collection(COLLECTIONS.sessions).where('day', '==', today).get();
     const watch: Record<string, WatchClockEntry> = {};
     for (const d of snap.docs) {
@@ -213,13 +261,30 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
       if (!state || startsAtMs === undefined || endsAtMs === undefined) continue;
       watch[d.id] = { startsAtMs, endsAtMs, streamState: state, hasRecording: d.get('hasRecording') === true };
     }
-    live = {
+    return {
       day: today,
       at: nowMs,
       qa: snap.docs.filter((d) => d.get('qaEnabled') === true).map((d) => d.id),
       polls: snap.docs.filter((d) => d.get('pollsEnabled') === true).map((d) => d.id),
       watch,
     };
+  };
+  let live = state.liveSessions;
+  if (!live || live.day !== localToday(now) || nowMs - live.at > 3_600_000 || !live.watch) live = await readLive();
+
+  // --- always something on (T550) -------------------------------------------
+  // Nothing streamed is live or due within the lookahead: the evening, the
+  // night, or a new date. Move the programme so today's 10:00 block starts at
+  // the top of this hour (the anchored reset's clock), then read it again.
+  let lastAnchorAt = state.lastAnchorAt;
+  if (needsReanchor(live.watch, nowMs, lastAnchorAt)) {
+    log('re-anchor: nothing live or coming up, moving the programme to now');
+    if (!dry) {
+      await runReanchor(admin, now);
+      lastAnchorAt = nowMs;
+      sum.reanchored = true;
+      live = await readLive();
+    }
   }
 
   // --- the watch clock ------------------------------------------------------
@@ -303,6 +368,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
       dmReplies,
       liveSessions: live,
       lastRunAt: nowMs,
+      ...(lastAnchorAt !== undefined ? { lastAnchorAt } : {}),
       leaseUntil: 0,
     });
   }

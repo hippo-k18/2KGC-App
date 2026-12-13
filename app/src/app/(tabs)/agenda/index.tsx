@@ -128,7 +128,9 @@ export default function AgendaScreen() {
   const { tracks, error: tracksError, retry: retryTracks } = useTracks();
   const days = useDays(sessions);
   const { saved, toggle, error: savedError, retry: retrySaved } = useSavedSessions();
-  const { posts: meetups } = useCommunityPosts('meetup');
+  // Meet-ups are a typed topic since T541 ("Meetups" files as `meetups`);
+  // `meetup` is the old fixed category. The banner opens the newest one's topic.
+  const { posts: meetups } = useCommunityPosts(MEETUP_TOPIC_KEYS);
   // One sponsors listener for the whole list; each row looks its sponsor up.
   const { byId: sponsorsById } = useSponsors();
   const { refreshControl } = usePullToRefresh([retry, retryTracks, retrySaved]);
@@ -264,7 +266,14 @@ export default function AgendaScreen() {
         ListHeaderComponent={
           <>
             {searching ? null : (
-              <MeetupBanner count={meetups?.length ?? 0} onPress={() => router.push('/community')} />
+              <MeetupBanner
+                count={meetups?.length ?? 0}
+                onPress={() =>
+                  meetups?.[0]?.category
+                    ? router.push({ pathname: '/community/topic/[id]', params: { id: meetups[0].category } })
+                    : router.push('/community')
+                }
+              />
             )}
             {foldedAll ? (
               <EmptyState
@@ -720,6 +729,9 @@ function SearchScope({
  * disappears when there is nothing to point at, because a banner that is
  * always present is a banner nobody reads.
  */
+/** The topic keys a meet-up is filed under: typed spellings and the old category. */
+const MEETUP_TOPIC_KEYS = ['meetups', 'meetup', 'meet-ups', 'meet-up'] as const;
+
 function MeetupBanner({ count, onPress }: { count: number; onPress: () => void }) {
   const colors = useTheme();
   if (count <= 0) return null;

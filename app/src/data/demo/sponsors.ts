@@ -17,7 +17,7 @@ const STAMP = Timestamp.fromMillis(Date.UTC(2026, 11, 1));
 /** [id, name, tier, booth ('' for none), description, offers] */
 const SPONSOR_ROWS: [string, string, string, string, string, string[]][] = [
   ['demo-spn-quillmesh', 'Quillmesh', 'platinum', '1', 'Retrieval infrastructure that keeps a knowledge graph behind every answer your assistant gives.', ['Live GraphRAG demo every hour', 'Free trial codes at the booth']],
-  ['demo-spn-lattice', 'Lattice & Lark', 'platinum', '2', 'A graph database built for mixed property graph and RDF workloads.', ['Query tuning clinic, Wednesday 2 PM', 'Stickers and t-shirts']],
+  ['demo-spn-lattice', 'Lattice & Lark', 'platinum', '2', 'A graph database built for mixed property graph and RDF workloads.', ['Query tuning clinic, daily at 2 PM', 'Stickers and t-shirts']],
   ['demo-spn-orchard', 'Orchard Semantics', 'gold', '5', 'Ontology modelling and SHACL validation tools for large teams.', ['Bring your ontology for a 10 minute review']],
   ['demo-spn-tessellate', 'Tessellate Labs', 'gold', '6', 'Graph machine learning for fraud, risk and entity resolution.', ['Fraud ring puzzle with a prize each day']],
   ['demo-spn-kestrel', 'Kestrelworks', 'gold', '7', 'Pipelines that load and keep large graphs current from hundreds of sources.', []],

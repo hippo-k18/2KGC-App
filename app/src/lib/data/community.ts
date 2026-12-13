@@ -97,7 +97,13 @@ export function topicOfPost(post: Pick<Post, 'category'>, byId: ReadonlyMap<stri
  */
 const PAGE_SIZE = 50;
 
-export function useCommunityPosts(category: string | null) {
+/**
+ * The board, newest first: one topic's posts, several topics' (an `in` query,
+ * same index as one), or every post with `null`.
+ */
+export function useCommunityPosts(category: string | readonly string[] | null) {
+  const categories = category === null ? null : typeof category === 'string' ? [category] : [...category];
+  const categoryKey = categories?.join('|') ?? null;
   const modes = useSourceModes();
   const local = useSampleLocal();
   const { data, error, loading, status, retry } = useCollection<Post>(
@@ -106,11 +112,11 @@ export function useCommunityPosts(category: string | null) {
         where('eventId', '==', EVENT_ID),
         where('status', '==', 'visible'),
       ];
-      return category
+      return categories
         ? query(
             collection(getDb(), COLLECTIONS.communityPosts),
             ...base,
-            where('category', '==', category),
+            categories.length === 1 ? where('category', '==', categories[0]) : where('category', 'in', categories),
             orderBy('createdAt', 'desc'),
             limit(PAGE_SIZE),
           )
@@ -121,7 +127,7 @@ export function useCommunityPosts(category: string | null) {
             limit(PAGE_SIZE),
           );
     },
-    [category],
+    [categoryKey],
     (id, d, meta) => ({ id, ...d, ...(meta.pending ? { pending: true } : {}) }) as Post,
     undefined,
     { pendingWrites: true },
@@ -141,9 +147,10 @@ export function useCommunityPosts(category: string | null) {
       mode,
       data,
       status,
-      category ? sample.filter((p) => p.category === category) : sample,
+      categories ? sample.filter((p) => categories.includes(p.category)) : sample,
     );
-  }, [mode, data, status, category, local.state, local.uid]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `categoryKey` stands for `categories`
+  }, [mode, data, status, categoryKey, local.state, local.uid]);
   const sampleCovers = mode === 'sample';
   return {
     posts: chosen.data as Post[] | null,
