@@ -1,0 +1,11 @@
+[Unit]
+Description=Roll up the KGC sponsor stats every 15 minutes
+
+[Timer]
+# Offset from the checkout reminder's :00/15 so the two do not start together.
+OnCalendar=*-*-* *:07/15:00
+AccuracySec=30s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

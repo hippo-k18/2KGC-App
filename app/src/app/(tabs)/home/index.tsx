@@ -38,6 +38,7 @@ import { useScheme, useTheme } from '@/hooks/use-theme';
 import { perfMark } from '@/lib/perf/marks';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useNow } from '@/lib/clock';
+import { SponsorBanner } from '@/components/sponsor-banner';
 import { useAnnouncements, useNowNext } from '@/lib/data/announcements';
 import { useAppAccess } from '@/lib/data/app-access';
 import { totalUnread, useThreads } from '@/lib/data/messages';
@@ -246,6 +247,9 @@ export default function HomeScreen() {
         refreshControl={refreshControl}>
         {failure ? <DataErrorBanner {...failure} /> : null}
         <RefreshedNote stamp={refreshedAt} />
+
+        {/* Sponsor banner, Home top (T566). Draws nothing when none runs today. */}
+        <SponsorBanner placement="home" style={{ marginBottom: 12 }} />
 
         {preEvent && days[0] ? (
           <Enter index={order++}>

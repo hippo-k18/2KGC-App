@@ -3,6 +3,7 @@ import { useWindowDimensions, View } from 'react-native';
 import Animated, { useAnimatedScrollHandler, useSharedValue } from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
+import { Button } from '@/components/button';
 import { DataError } from '@/components/data-error';
 import { EmptyState } from '@/components/empty-state';
 import { PushedHeader } from '@/components/pushed-header';
@@ -40,15 +41,15 @@ const MAX_WIDTH = 640;
  *
  * Reached from Home's Sponsors tile and the banner at the top of the Sponsors
  * segment. Works on the sample sponsors too (`useSponsors` falls back to them
- * only when the real collection is empty), and the passport never leaves the
- * device.
+ * only when the real collection is empty). Passport stamps are on the server
+ * since T566 and come from scanning a booth's printed code.
  */
 export default function SponsorShowcaseScreen() {
   const colors = useTheme();
   const router = useRouter();
   const { width: screen } = useWindowDimensions();
   const { entries, bands, booths, error, loading, retry } = useSponsorList();
-  const { isStamped } = usePassport();
+  const { isStamped, byScan } = usePassport();
 
   const scrollY = useSharedValue(0);
   const onScroll = useAnimatedScrollHandler({
@@ -119,6 +120,16 @@ export default function SponsorShowcaseScreen() {
           {/* Overlaps the hero's lower edge, which is where the depth reads. */}
           <View style={{ marginTop: -28 }}>
             {booths.length ? <PassportCard progress={progress} /> : null}
+            {booths.length && byScan && !progress.complete ? (
+              <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: Spacing.sm }}>
+                <Button
+                  label="Scan a booth code"
+                  icon="qrcode.viewfinder"
+                  variant="secondary"
+                  onPress={() => router.push({ pathname: '/scan', params: { mode: 'booth' } })}
+                />
+              </View>
+            ) : null}
           </View>
 
           {loading && !entries ? (

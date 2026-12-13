@@ -65,3 +65,5 @@ export * from "./sponsors-core.js";
 export * from "./sponsor-self-onboarding.js";
 export * from "./demo-event.js";
 export * from "./networking.js";
+export * from "./sponsor-roi.js";
+export * from "./passport.js";

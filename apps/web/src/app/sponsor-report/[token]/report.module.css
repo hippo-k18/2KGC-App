@@ -1,0 +1,144 @@
+.page {
+  padding: 48px 0 88px;
+}
+
+.head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px;
+  justify-content: space-between;
+  margin-bottom: 28px;
+}
+
+.who {
+  align-items: center;
+  display: flex;
+  gap: 18px;
+}
+
+.logo {
+  height: auto;
+  max-height: 64px;
+  max-width: 160px;
+  object-fit: contain;
+}
+
+.title {
+  font-size: clamp(1.6rem, 3.5vw, 2.2rem);
+  line-height: 1.2;
+  margin: 0;
+}
+
+.meta {
+  color: var(--muted);
+  margin: 4px 0 0;
+}
+
+.tiles {
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  margin: 0 0 32px;
+}
+
+.tile {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px;
+}
+
+.tileLabel {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  margin: 0 0 6px;
+  text-transform: uppercase;
+}
+
+.tileValue {
+  color: var(--ink);
+  font-size: 1.9rem;
+  font-weight: 600;
+  line-height: 1.15;
+  margin: 0;
+}
+
+.tileValue.none {
+  color: var(--muted);
+  font-size: 1rem;
+  font-weight: 600;
+  padding-top: 8px;
+}
+
+.tileSub {
+  color: var(--muted);
+  font-size: 0.85rem;
+  margin: 6px 0 0;
+}
+
+.section {
+  margin: 0 0 32px;
+}
+
+.section h2 {
+  font-size: 1.2rem;
+  margin: 0 0 12px;
+}
+
+.table {
+  border-collapse: collapse;
+  font-size: 0.95rem;
+  width: 100%;
+}
+
+.table th,
+.table td {
+  border-bottom: 1px solid var(--line);
+  padding: 8px 10px;
+  text-align: right;
+}
+
+.table th:first-child,
+.table td:first-child {
+  text-align: left;
+}
+
+.table th {
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.empty {
+  color: var(--muted);
+  margin: 0;
+}
+
+.note {
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 0.9rem;
+  padding-top: 18px;
+}
+
+.note p {
+  margin: 0 0 8px;
+}
+
+@media print {
+  .page {
+    padding: 0;
+  }
+  .noPrint {
+    display: none !important;
+  }
+  .tile,
+  .section {
+    break-inside: avoid;
+  }
+}

@@ -1,35 +1,43 @@
 import 'server-only';
 
-import { COLLECTIONS, SUBCOLLECTIONS, type SponsorLeadDoc } from '@kgc/shared';
+import { randomBytes } from 'node:crypto';
+import {
+  COLLECTIONS,
+  REPORT_TOKEN,
+  SPONSOR_REPORT_PATH,
+  SUBCOLLECTIONS,
+  type SponsorLeadDoc,
+  type SponsorStatsDoc,
+} from '@kgc/shared';
+import { appendAudit } from './audit';
 import { listLinks, type LinkRow } from './campaigns';
 import { listSponsors, type SponsorRow } from './data';
 import { db } from './firestore';
 import { recordError } from './errors';
 import { linksForSponsor, totalsForSponsor, unmatchedLinks } from './sponsor-report-core';
+import { allSponsorStats, getSponsorStats } from './sponsor-stats';
+import { publicUrl } from './webpages';
 
 /**
  * What a sponsor gets back at the end of the conference.
  *
- * ── The honest version of this report is a short one ───────────────────────
+ * ── Counted, never estimated ─────────────────────────────────────────────────
  *
- * Whova's sponsor ROI report counts profile views, document downloads, booth
- * visits and lead scans. Of those this project records only the lead scans:
- * since T563 booth staff scan badges in the app and the website writes each one
- * to `sponsors/{id}/leads`. The app opens a sponsor's card and writes nothing,
- * and a sponsor's `downloads` are links to other people's servers that nothing
- * here sits in front of.
+ * Whova's sponsor ROI report counts banner impressions, profile views,
+ * document downloads, booth visits and lead scans. Since T566 all of them are
+ * recorded: the app and the website count banner impressions and taps,
+ * profile views and document opens into `sponsorEvents`; booth visits are
+ * scanned passport stamps; leads are `sponsors/{id}/leads` (T563). The
+ * roll-up in `sponsor-stats.ts` adds them into `sponsorStats/{id}` every 15
+ * minutes, and the report reads that document.
  *
- * So this report shows what is genuinely counted — tracked link clicks, the
- * purchases those links led to, and the leads their staff scanned — and says in
- * one line that views and document opens are not recorded. That refusal is the
- * feature. A sponsor report with a plausible "1,240 profile views" in it is a
- * number somebody quotes in a renewal conversation, and inventing it would be a
- * worse failure than the gap it papered over.
+ * What stays the rule: a number nobody recorded is shown as "none recorded
+ * yet", never estimated. A sponsor report with a plausible "1,240 profile
+ * views" in it is a number somebody quotes in a renewal conversation.
  *
- * What would close it: a counted redirect for a sponsor's links and downloads,
- * the same `/r/{code}` mechanism `campaignLinks` already uses, plus a write
- * from the app when a sponsor card is opened. Both are real work on screens
- * this file does not own.
+ * Tracked link clicks and purchases are read live here (they always were),
+ * and the roll-up stores the same figures for the shared www report, which
+ * cannot read the order book.
  */
 
 export interface SponsorReportRow {
@@ -48,6 +56,8 @@ export interface SponsorReportRow {
    * the app (T563), plus any older "request info" documents on the same path.
    */
   leads: number;
+  /** The roll-up, or null before the first run that touched this sponsor. */
+  stats: SponsorStatsDoc | null;
 }
 
 /**
@@ -84,11 +94,18 @@ async function leadCounts(sponsorIds: string[]): Promise<Map<string, number>> {
 
 /** Every sponsor, with their recorded numbers. Sorted by clicks, then by name. */
 export async function sponsorReports(): Promise<SponsorReportRow[]> {
-  const [sponsors, links] = await Promise.all([listSponsors(), listLinks()]);
+  const [sponsors, links, stats] = await Promise.all([
+    listSponsors(),
+    listLinks(),
+    allSponsorStats().catch((err) => {
+      recordError('sponsorReport.stats', err);
+      return new Map<string, SponsorStatsDoc>();
+    }),
+  ]);
   const leads = await leadCounts(sponsors.map((s) => s.id));
 
   return sponsors
-    .map((s) => toRow(s, links, leads.get(s.id) ?? 0))
+    .map((s) => toRow(s, links, leads.get(s.id) ?? 0, stats.get(s.id) ?? null))
     .sort((a, b) => b.clicks - a.clicks || a.name.localeCompare(b.name));
 }
 
@@ -98,11 +115,17 @@ export async function sponsorReport(sponsorId: string): Promise<SponsorReportRow
   const sponsor = sponsors.find((s) => s.id === sponsorId);
   if (!sponsor) return null;
 
-  const leads = await leadCounts([sponsor.id]);
-  return toRow(sponsor, links, leads.get(sponsor.id) ?? 0);
+  const [leads, stats] = await Promise.all([
+    leadCounts([sponsor.id]),
+    getSponsorStats(sponsor.id).catch((err) => {
+      recordError('sponsorReport.stats', err);
+      return null;
+    }),
+  ]);
+  return toRow(sponsor, links, leads.get(sponsor.id) ?? 0, stats);
 }
 
-function toRow(sponsor: SponsorRow, links: LinkRow[], leads: number): SponsorReportRow {
+function toRow(sponsor: SponsorRow, links: LinkRow[], leads: number, stats: SponsorStatsDoc | null): SponsorReportRow {
   const mine = linksForSponsor(sponsor, links);
   const totals = totalsForSponsor(mine);
   return {
@@ -115,6 +138,7 @@ function toRow(sponsor: SponsorRow, links: LinkRow[], leads: number): SponsorRep
     orders: totals.orders,
     lastClickAt: totals.lastClickAt,
     leads,
+    stats,
   };
 }
 
@@ -128,4 +152,82 @@ function toRow(sponsor: SponsorRow, links: LinkRow[], leads: number): SponsorRep
 export async function linksWithoutASponsor(): Promise<LinkRow[]> {
   const [sponsors, links] = await Promise.all([listSponsors(), listLinks()]);
   return unmatchedLinks(sponsors, links);
+}
+
+// ---------------------------------------------------------------------------
+// The shareable link (T566)
+// ---------------------------------------------------------------------------
+
+/**
+ * `sponsorReportLinks/{token}`: anybody holding the link sees that one
+ * sponsor's report on the website, and nothing else. One per sponsor; making
+ * a new one replaces the old, and turning it off deletes it.
+ */
+
+export interface ShareLink {
+  token: string;
+  url: string;
+  createdAt?: string;
+  createdBy?: string;
+}
+
+const linksCol = () => db().collection(COLLECTIONS.sponsorReportLinks);
+
+export async function getShareLink(sponsorId: string): Promise<ShareLink | null> {
+  const snap = await linksCol().where('sponsorId', '==', sponsorId).limit(1).get();
+  const d = snap.docs[0];
+  if (!d) return null;
+  const created = d.get('createdAt');
+  return {
+    token: d.id,
+    url: publicUrl(`${SPONSOR_REPORT_PATH}/${d.id}`),
+    createdAt: created?.toDate ? (created.toDate() as Date).toISOString() : undefined,
+    createdBy: typeof d.get('createdBy') === 'string' ? d.get('createdBy') : undefined,
+  };
+}
+
+/** 24 random bytes in base64url: 32 characters, which `REPORT_TOKEN` accepts. */
+export function newReportToken(): string {
+  const token = randomBytes(24).toString('base64url');
+  if (!REPORT_TOKEN.test(token)) throw new Error('A report token came out in the wrong shape.');
+  return token;
+}
+
+async function deleteLinksFor(sponsorId: string): Promise<number> {
+  const snap = await linksCol().where('sponsorId', '==', sponsorId).get();
+  await Promise.all(snap.docs.map((d) => d.ref.delete()));
+  return snap.size;
+}
+
+export async function createShareLink(actor: string, sponsorId: string, sponsorName: string): Promise<ShareLink> {
+  const replaced = await deleteLinksFor(sponsorId);
+  const token = newReportToken();
+  const createdAt = new Date();
+  await linksCol().doc(token).create({ sponsorId, createdAt, createdBy: actor });
+  await appendAudit({
+    actor,
+    action: 'sponsorReport.share',
+    targetPath: `${COLLECTIONS.sponsors}/${sponsorId}`,
+    targetId: sponsorId,
+    subject: sponsorName,
+    before: { shared: replaced > 0 },
+    after: { shared: true },
+  });
+  return { token, url: publicUrl(`${SPONSOR_REPORT_PATH}/${token}`), createdAt: createdAt.toISOString(), createdBy: actor };
+}
+
+export async function deleteShareLink(actor: string, sponsorId: string, sponsorName: string): Promise<boolean> {
+  const removed = await deleteLinksFor(sponsorId);
+  if (removed > 0) {
+    await appendAudit({
+      actor,
+      action: 'sponsorReport.unshare',
+      targetPath: `${COLLECTIONS.sponsors}/${sponsorId}`,
+      targetId: sponsorId,
+      subject: sponsorName,
+      before: { shared: true },
+      after: { shared: false },
+    });
+  }
+  return removed > 0;
 }

@@ -229,6 +229,23 @@ export interface AuditEntry {
     | 'sponsorInvite.approve'
     | 'session.sponsor'
     /**
+     * Sponsor banners (T566): artwork, placements and dates are what a sponsor
+     * paid for, so who changed them is kept like a tier change. The report
+     * entries are the share link made and stopped (it shows a sponsor's
+     * numbers to anybody holding it) and a hand-run refresh.
+     */
+    | 'sponsorBanner.create'
+    | 'sponsorBanner.update'
+    | 'sponsorBanner.pause'
+    | 'sponsorBanner.resume'
+    | 'sponsorBanner.remove'
+    | 'sponsorReport.share'
+    | 'sponsorReport.unshare'
+    | 'sponsorReport.refresh'
+    | 'boothCode.create'
+    | 'boothCode.replace'
+    | 'passportDraw.create'
+    /**
      * The three programme imports, each one entry per run rather than per row.
      *
      * Four hundred audit rows for one button press is a log nobody reads, and

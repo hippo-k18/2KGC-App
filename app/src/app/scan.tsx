@@ -15,6 +15,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { connectWithToken, type ConnectOutcome } from '@/lib/networking/contacts';
 import { saveLead, scanLeadBadge, useStaffSponsors, type LeadScan } from '@/lib/networking/leads';
+import { stampWithCode } from '@/lib/data/passport';
 
 /**
  * The camera scanner (T563), for two jobs that must never be confused.
@@ -28,21 +29,27 @@ import { saveLead, scanLeadBadge, useStaffSponsors, type LeadScan } from '@/lib/
  * the phone over for the attendee to agree before anything is stored, the same
  * consent step the web lead desk has. It refuses a contact code.
  *
+ * `mode=booth` (T566) reads a booth's passport code (`kgc-booth:…`, or the
+ * 8 letters printed under it) and stamps the booth passport through the
+ * website. A booth code scanned in connect mode stamps too, so the one Scan
+ * button on Me and People does both; lead mode refuses it.
+ *
  * One scan at a time: the camera keeps firing while a code is in frame, so a
  * result holds the scanner until the person taps on.
  */
-type Mode = 'connect' | 'lead';
+type Mode = 'connect' | 'lead' | 'booth';
 
 type Result =
   | { kind: 'connect'; outcome: ConnectOutcome }
   | { kind: 'consent'; code: string; scan: Extract<LeadScan, { outcome: 'found' }> }
+  | { kind: 'stamp'; boothId: string; boothName: string; already: boolean }
   | { kind: 'message'; tone: 'ok' | 'error'; text: string };
 
 export default function ScanScreen() {
   const colors = useTheme();
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ mode?: string; sponsorId?: string }>();
-  const mode: Mode = params.mode === 'lead' ? 'lead' : 'connect';
+  const mode: Mode = params.mode === 'lead' ? 'lead' : params.mode === 'booth' ? 'booth' : 'connect';
   const sponsorId = typeof params.sponsorId === 'string' ? params.sponsorId : '';
   const stands = useStaffSponsors();
   const stand = stands.find((s) => s.id === sponsorId);
@@ -60,7 +67,20 @@ export default function ScanScreen() {
       setBusy(true);
       try {
         const seen = classifyScan(raw);
-        if (mode === 'connect') {
+        if (seen.kind === 'booth' && mode !== 'lead') {
+          const stamped = await stampWithCode(seen.code);
+          setResult(
+            stamped.ok
+              ? { kind: 'stamp', boothId: stamped.boothId, boothName: stamped.boothName, already: stamped.outcome === 'already' }
+              : { kind: 'message', tone: 'error', text: stamped.message },
+          );
+        } else if (mode === 'booth') {
+          setResult({
+            kind: 'message',
+            tone: 'error',
+            text: 'That is not a booth code. Look for the passport QR at the stand, or type the 8 letters printed under it.',
+          });
+        } else if (mode === 'connect') {
           if (seen.kind === 'connect') {
             const outcome = await connectWithToken(seen.token, profile);
             setResult({ kind: 'connect', outcome });
@@ -74,11 +94,14 @@ export default function ScanScreen() {
             setResult({ kind: 'message', tone: 'error', text: 'That is not a KGC contact code.' });
           }
         } else {
-          if (seen.kind === 'connect') {
+          if (seen.kind === 'connect' || seen.kind === 'booth') {
             setResult({
               kind: 'message',
               tone: 'error',
-              text: 'That is a contact code. Scan the QR on their badge, or in their app under My badge, Check in.',
+              text:
+                seen.kind === 'booth'
+                  ? 'That is a booth passport code. Scan the QR on their badge, or in their app under My badge, Check in.'
+                  : 'That is a contact code. Scan the QR on their badge, or in their app under My badge, Check in.',
             });
           } else if (seen.kind === 'badge') {
             const scan = await scanLeadBadge(sponsorId, seen.code);
@@ -120,7 +143,14 @@ export default function ScanScreen() {
     else setResult({ kind: 'message', tone: 'error', text: saved.message });
   }
 
-  const title = mode === 'lead' ? (stand ? `Scan a badge · ${stand.name}` : 'Scan a badge') : 'Scan a contact';
+  const title =
+    mode === 'lead'
+      ? stand
+        ? `Scan a badge · ${stand.name}`
+        : 'Scan a badge'
+      : mode === 'booth'
+        ? 'Stamp my passport'
+        : 'Scan a contact';
   const cameraReady = Platform.OS !== 'web' && permission?.granted;
 
   return (
@@ -219,9 +249,11 @@ export default function ScanScreen() {
               <Text variant="callout" tone="secondary">
                 {mode === 'lead'
                   ? 'Point the camera at the QR on the attendee’s badge or in their app.'
-                  : 'Point the camera at the contact code in their KGC app, under My badge, Connect.'}
+                  : mode === 'booth'
+                    ? 'Point the camera at the passport QR at the stand, or type the code printed under it.'
+                    : 'Point the camera at the contact code in their KGC app, under My badge, Connect. Booth passport codes work here too.'}
               </Text>
-              {mode === 'lead' ? (
+              {mode === 'lead' || mode === 'booth' ? (
                 <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' }}>
                   <TextInput
                     value={typed}
@@ -230,7 +262,7 @@ export default function ScanScreen() {
                     placeholderTextColor={colors.textTertiary}
                     autoCapitalize="characters"
                     autoCorrect={false}
-                    accessibilityLabel="Badge code"
+                    accessibilityLabel={mode === 'booth' ? 'Booth code' : 'Badge code'}
                     returnKeyType="go"
                     onSubmitEditing={() => typed.trim() && void handle(typed)}
                     style={{
@@ -302,6 +334,25 @@ function ResultPanel({
         </View>
         <Button label="I agree" busy={busy} onPress={() => onAgree(result.code)} accessibilityLabel={`I agree to share my details with ${standName}`} />
         <Button label="No thanks" variant="text" onPress={onAgain} />
+      </View>
+    );
+  }
+
+  if (result.kind === 'stamp') {
+    return (
+      <View style={{ gap: Spacing.md }}>
+        <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'flex-start' }}>
+          <Icon name="checkmark.circle.fill" size={20} color={colors.success} />
+          <Text variant="callout" style={{ flex: 1 }} accessibilityLiveRegion="polite">
+            {result.already
+              ? `Your passport already has ${result.boothName}.`
+              : `Stamped. ${result.boothName} is in your passport.`}
+          </Text>
+        </View>
+        <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+          <Button label="Scan another" variant="secondary" onPress={onAgain} style={{ flex: 1 }} />
+          <Button label="My passport" onPress={() => router.replace('/people/sponsors')} style={{ flex: 1 }} />
+        </View>
       </View>
     );
   }

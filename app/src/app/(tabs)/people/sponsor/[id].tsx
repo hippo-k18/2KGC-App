@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Linking, Pressable, View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { doc } from 'firebase/firestore';
@@ -22,6 +23,7 @@ import { fixtureSponsor } from '@/lib/data/directory';
 import { useExhibitor } from '@/lib/data/exhibitors';
 import { useDocument } from '@/lib/data/use-document';
 import { getDb } from '@/lib/firebase/client';
+import { logSponsorEvent } from '@/lib/sponsor/sponsor-events';
 
 type Entry = WithId<SponsorDoc>;
 
@@ -55,7 +57,8 @@ const LOGO = 88;
  *
  * **Offers and downloads.** Both are on `SponsorDoc` and both are empty in every
  * seeded document, so they render only when there is something to render rather
- * than as two permanently empty headings.
+ * than as two permanently empty headings. Opening the page and opening a
+ * document are counted for the sponsor's report (T566).
  */
 export default function SponsorScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -82,6 +85,12 @@ export default function SponsorScreen() {
   // this was opened from. A hidden or archived sponsor reached by an old link
   // reads as no longer listed.
   const entry = sponsor ? (mergeSponsorList([sponsor], listing ? [listing] : [])[0] ?? null) : null;
+
+  // A profile view for the sponsor's report (T566): once per opening, real sponsors only.
+  const listedId = !fixture && entry ? entry.id : null;
+  useEffect(() => {
+    if (listedId) logSponsorEvent({ sponsorId: listedId, placement: 'profile', kind: 'profile' });
+  }, [listedId]);
 
   const missing = status === 'ready' && (!sponsor || !entry);
   const header = <PushedHeader backTitle="Back" backHref="/people" />;
@@ -217,6 +226,35 @@ export default function SponsorScreen() {
                   last={i === arr.length - 1}
                   accessibilityLabel={`Open ${l.label}`}
                   onPress={() => void Linking.openURL(l.url).catch(() => undefined)}
+                />
+              ))}
+            </View>
+          </View>
+        ) : null}
+
+        {sponsor.downloads?.length ? (
+          <View style={{ gap: 8, paddingHorizontal: Layout.cardGutter, paddingTop: 24 }}>
+            <Text
+              variant="title3"
+              accessibilityRole="header"
+              style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
+              Documents
+            </Text>
+            <View>
+              {sponsor.downloads.map((d, i, arr) => (
+                <ListRow
+                  key={`${d.url}-${i}`}
+                  title={d.label}
+                  meta={linkHost(d.url)}
+                  chevron
+                  first={i === 0}
+                  last={i === arr.length - 1}
+                  accessibilityLabel={`Open ${d.label}`}
+                  onPress={() => {
+                    // Counted for the sponsor's report (T566) before it opens.
+                    if (!fixture) logSponsorEvent({ sponsorId: sponsor.id, placement: 'profile', kind: 'document' });
+                    void Linking.openURL(d.url).catch(() => undefined);
+                  }}
                 />
               ))}
             </View>

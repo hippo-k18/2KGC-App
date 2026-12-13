@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, SectionList, View } from 'react-native';
+import { SponsorBanner } from '@/components/sponsor-banner';
 import Animated, {
   interpolate,
   useAnimatedStyle,
@@ -263,6 +264,8 @@ export default function AgendaScreen() {
         contentContainerStyle={{ flexGrow: 1, paddingBottom: Spacing.xxl }}
         ListHeaderComponent={
           <>
+            {/* Sponsor banner, Agenda list (T566). Not while searching: the results come first. */}
+            {searching ? null : <SponsorBanner placement="agenda" style={{ paddingTop: 8, paddingBottom: 4 }} />}
             {searching ? null : (
               <MeetupBanner count={meetups?.length ?? 0} onPress={() => router.push('/community')} />
             )}

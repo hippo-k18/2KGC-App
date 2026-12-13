@@ -1250,6 +1250,30 @@ service cloud.firestore {
     }
 
     // -----------------------------------------------------------------------
+    // Sponsor banners and the booth passport (T566)
+    //
+    // Banners are artwork the app shows, so attendees read them; only the
+    // dashboard writes them. Their counts (`sponsorEvents`, `sponsorStats`),
+    // the report links and the booth codes are server-only and have no match
+    // block at all.
+    //
+    // A passport stamp proves a visit, so no client writes one: the website
+    // checks the booth code and writes it with the Admin SDK. An attendee
+    // reads only their own stamps (a list must be filtered to their uid).
+    // -----------------------------------------------------------------------
+
+    match /sponsorBanners/{bannerId} {
+      allow read: if isRegistered();
+      allow write: if false;
+    }
+
+    match /passportStamps/{stampId} {
+      allow read: if isOrganizer()
+        || (isRegistered() && resource.data.uid == request.auth.uid);
+      allow write: if false;
+    }
+
+    // -----------------------------------------------------------------------
     // Contact exchange (T563)
     //
     // The connect QR holds a random token that is NOT the badge's `qrSecret`

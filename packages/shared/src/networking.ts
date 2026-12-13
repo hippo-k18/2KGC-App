@@ -32,6 +32,7 @@
 
 import { toCsv } from "./csv-core.js";
 import { leadTimestamp } from "./leads-core.js";
+import { BOOTH_QR_PREFIX, parseBoothCode } from "./passport.js";
 import type { Timestamp } from "./models.js";
 
 // ---------------------------------------------------------------------------
@@ -75,6 +76,8 @@ export function connectTokenFromBytes(bytes: Uint8Array): string {
 export type ScannedKind =
   | { kind: "connect"; token: string }
   | { kind: "badge"; code: string }
+  /** A booth's passport code (T566), from its QR or typed as 8 letters. */
+  | { kind: "booth"; code: string }
   | { kind: "other" };
 
 export function classifyScan(raw: unknown): ScannedKind {
@@ -83,8 +86,14 @@ export function classifyScan(raw: unknown): ScannedKind {
     const token = s.slice(CONNECT_QR_PREFIX.length);
     return isConnectToken(token) ? { kind: "connect", token } : { kind: "other" };
   }
+  if (s.toLowerCase().startsWith(BOOTH_QR_PREFIX)) {
+    const code = parseBoothCode(s);
+    return code ? { kind: "booth", code } : { kind: "other" };
+  }
   if (/^[A-Za-z0-9_-]{24,128}$/.test(s)) return { kind: "badge", code: s };
   if (/^[A-Za-z0-9]{6}$/.test(s)) return { kind: "badge", code: s.toUpperCase() };
+  const typedBooth = parseBoothCode(s);
+  if (typedBooth) return { kind: "booth", code: typedBooth };
   return { kind: "other" };
 }
 

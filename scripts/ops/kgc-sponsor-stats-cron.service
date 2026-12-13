@@ -1,0 +1,21 @@
+# The sponsor roll-up (T566): every 15 minutes, add up banner impressions and
+# taps, profile views, booth visits, leads and link clicks into
+# sponsorStats/{sponsorId}, which the sponsor ROI report reads.
+# Reuses the call for papers timer's secret file, like kgc-reminder-cron.
+#   cp kgc-sponsor-stats-cron.service kgc-sponsor-stats-cron.timer /etc/systemd/system/
+#   systemctl daemon-reload && systemctl enable --now kgc-sponsor-stats-cron.timer
+# Needs /etc/kgc-cfp-cron.env (CRON_SECRET) and the same CRON_SECRET in
+# /opt/kgc/shared/organizer.env, both already there for kgc-cfp-cron.
+# A run only reads and writes Firestore; nothing is sent to anybody.
+[Unit]
+Description=KGC sponsor stats roll-up
+After=network-online.target kgc-dashboard.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/kgc-cfp-cron.env
+# A run holds a 5 minute lock; --max-time stops a hung one before the next.
+TimeoutStartSec=6min
+# The live dashboard port, as in kgc-cfp-cron.service (`$$` is a literal `$`).
+# -o /dev/null: the JSON reply would otherwise fill the journal.
+ExecStart=/bin/sh -c 'curl -fsS -o /dev/null --max-time 300 -X POST -H "Authorization: Bearer $CRON_SECRET" http://127.0.0.1:$$(cat /opt/kgc/live/organizer.port 2>/dev/null || echo 3100)/api/cron/sponsor-stats'

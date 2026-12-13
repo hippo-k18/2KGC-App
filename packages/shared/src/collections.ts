@@ -115,6 +115,31 @@ export const COLLECTIONS = {
   connectCodes: "connectCodes",
   /** `connections/{lo_hi}` (T563): one contact exchange per pair. See `ConnectionDoc`. */
   connections: "connections",
+  /**
+   * T566 (B4). Sponsor banner artwork, placements, weight and dates. Read by
+   * registered attendees (the app renders them); written only by the
+   * dashboard. See `sponsor-roi.ts`.
+   */
+  sponsorBanners: "sponsorBanners",
+  /**
+   * T566. Server-only. `{day}_{uid}` (or `{day}_web`): one person's capped
+   * banner impressions, taps, profile views and document opens for one day,
+   * written by the website's `/api/app/sponsor-events`.
+   */
+  sponsorEvents: "sponsorEvents",
+  /** T566. Server-only. The roll-up the sponsor ROI report reads, one per sponsor. */
+  sponsorStats: "sponsorStats",
+  /** T566. Server-only. `{token}` → sponsor: the shareable report link. Delete to revoke. */
+  sponsorReportLinks: "sponsorReportLinks",
+  /** T566 (B5). Server-only. `{code}` → the booth a printed passport QR stamps. */
+  boothCodes: "boothCodes",
+  /**
+   * T566. `{uid}_{boothId}`: one passport stamp. Its owner and organizers
+   * read; only the website writes (it checks the booth code).
+   */
+  passportStamps: "passportStamps",
+  /** T566. Server-only. The record of each Passport Contest prize draw. */
+  passportDraws: "passportDraws",
   /** Server-only (T523). A sponsor's staff names and emails. See `SponsorContactsDoc`. */
   sponsorContacts: "sponsorContacts",
   /** Server-only (T523). Onboarding links and the drafts behind them. See `SponsorInviteDoc`. */
