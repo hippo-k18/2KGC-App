@@ -44,4 +44,10 @@ describe('messaging actions check their own role (T525)', () => {
     expect(canReadSendJob(roles, { kind: 'campaign', audience: 'list_1' })).toBe(false);
     expect(canReadSendJob(r('finance'), { kind: 'campaign', audience: 'list_1' })).toBe(true);
   });
+
+  it('an announcement email is readable only by someone who can open Announcements (T569)', () => {
+    expect(canReadSendJob(r('owner'), { kind: 'announcement', audience: 'announcement' })).toBe(true);
+    expect(canReadSendJob(r('sponsorManager'), { kind: 'announcement', audience: 'announcement' })).toBe(false);
+    expect(canReadSendJob(r('finance'), { kind: 'announcement', audience: 'announcement' })).toBe(false);
+  });
 });

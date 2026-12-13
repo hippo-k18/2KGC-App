@@ -1,9 +1,19 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import { collection, orderBy, query, where } from 'firebase/firestore';
 
-import { COLLECTIONS, EVENT_ID, TIME_ZONE, type AnnouncementDoc, type WithId } from '@kgc/shared';
+import {
+  COLLECTIONS,
+  EVENT_ID,
+  SUBCOLLECTIONS,
+  TIME_ZONE,
+  type AnnouncementDoc,
+  type WithId,
+} from '@kgc/shared';
 
+import { useAuth } from '@/lib/auth/auth-provider';
 import { getDb } from '@/lib/firebase/client';
+import { mergeAnnouncements } from '@/lib/data/announcements-merge';
+import type { Notice } from '@/lib/data/notifications';
 import { useCollection } from '@/lib/data/use-collection';
 import type { Session } from '@/lib/data/sessions';
 
@@ -18,6 +28,7 @@ export type Announcement = WithId<AnnouncementDoc>;
  * sends people to the wrong building.
  */
 export function useAnnouncements() {
+  const { user } = useAuth();
   const { data, error, retry } = useCollection<Announcement>(
     () =>
       query(
@@ -30,9 +41,32 @@ export function useAnnouncements() {
     undefined,
     { snapshot: 'announcements' },
   );
+  /**
+   * Announcements sent to a group this attendee is in (T569). The dashboard
+   * writes one to each person's own `notifications`, which only they can read,
+   * so nobody outside the group sees it. One equality filter, so no composite
+   * index; sorted with the rest below.
+   */
+  const { data: notices, retry: retryNotices } = useCollection<Notice>(
+    () =>
+      user
+        ? query(
+            collection(getDb(), COLLECTIONS.users, user.uid, SUBCOLLECTIONS.notifications),
+            where('type', '==', 'announcement'),
+          )
+        : null,
+    [user?.uid],
+    (id, d) => ({ id, ...d }) as Notice,
+  );
+  const merged = useMemo(() => mergeAnnouncements(data ?? [], notices ?? []), [data, notices]);
+  const retryAll = useCallback(() => {
+    retry();
+    retryNotices();
+  }, [retry, retryNotices]);
   // `ready`: delivered at least once. The banner plans nothing before that,
-  // or the empty first frame reads as "no announcements yet" (T539).
-  return { announcements: data ?? [], ready: data !== null, error, retry };
+  // or the empty first frame reads as "no announcements yet" (T539). A
+  // targeted list that is slow or refused never holds the event-wide one up.
+  return { announcements: merged, ready: data !== null, error, retry: retryAll };
 }
 
 /**

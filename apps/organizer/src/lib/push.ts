@@ -60,18 +60,28 @@ function sendOpts() {
   return onEmulator() ? { apns: null, fcm: null } : { fcm };
 }
 
-/** An announcement, to every phone whose owner left "Announcements" on. */
+/**
+ * An announcement, to every phone whose owner left "Announcements" on, or only
+ * to the chosen group's phones for a targeted one (T569). One push per
+ * announcement: the `pushLog` id makes a retried scheduled send a no-op.
+ */
 export async function announcementPush(args: {
   announcementId: string;
   title: string;
   body?: string;
+  /**
+   * A targeted announcement's audience (T569): these app accounts only, each
+   * still filtered by their own "Announcements" switch. Absent means everyone.
+   */
+  uids?: readonly string[];
 }): Promise<PushOutcome> {
   try {
     const r = await sendPush(db(), {
       eventId: EVENT_ID,
       kind: 'announcement',
       refId: args.announcementId,
-      audience: 'everyone',
+      logId: `ann_${args.announcementId}`,
+      audience: args.uids ? { uids: [...args.uids] } : 'everyone',
       message: {
         category: 'announcements',
         title: args.title,

@@ -47,7 +47,7 @@ export interface ScheduleCall {
 /** A bulk send job, as `send-jobs.ts` reads it. */
 export interface ScheduleJob {
   campaignId: string;
-  kind: 'campaign' | 'message';
+  kind: 'campaign' | 'message' | 'announcement';
   audience: string;
   label: string;
   subject: string;
@@ -263,10 +263,12 @@ export function jobSchedule(jobs: readonly ScheduleJob[], env: ScheduleEnv): Sch
     const where =
       j.kind === 'campaign'
         ? { label: 'Tickets › Ticket Marketing › Email Campaign', href: '/tickets/ticket-marketing/email-campaign' }
-        : { label: messageScreenLabel(j.audience), href: messageScreenHref(j.audience) };
+        : j.kind === 'announcement'
+          ? { label: 'Engagement › Announcements', href: '/engagement/announcements' }
+          : { label: messageScreenLabel(j.audience), href: messageScreenHref(j.audience) };
     const base = {
       key: `job:${j.campaignId}`,
-      email: j.kind === 'campaign' ? 'Email campaign' : 'Message',
+      email: j.kind === 'campaign' ? 'Email campaign' : j.kind === 'announcement' ? 'Announcement' : 'Message',
       template: 'bulk-message',
       where,
       about: { label: j.subject, href: where.href },

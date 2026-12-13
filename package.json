@@ -46,6 +46,7 @@
     "test:invoice-e2e": "bash tests/prepublish/invoice-e2e/run.sh",
     "publish:web": "bash scripts/publish-web.sh",
     "test:hubspot": "firebase emulators:exec --only firestore --config firebase.hubspot-test.json --project demo-hubspot \"vitest run --config tests/hubspot/vitest.config.mts\"",
+    "test:live-comms": "firebase emulators:exec --only firestore --config firebase.live-comms-test.json --project demo-live-comms \"vitest run --config tests/live-comms/vitest.config.mts\"",
     "test:send-jobs": "firebase emulators:exec --only firestore --config firebase.send-jobs-test.json --project demo-send-jobs \"vitest run --config tests/send-jobs/vitest.config.mts\"",
     "test:engagement": "firebase emulators:exec --only firestore --config firebase.engagement-test.json --project demo-engagement \"vitest run --config tests/engagement/vitest.config.mts\"",
     "test:checkout-reminder": "firebase emulators:exec --only firestore --config firebase.checkout-reminder-test.json --project demo-checkout-reminder \"vitest run --config tests/checkout-reminder/vitest.config.mts\"",

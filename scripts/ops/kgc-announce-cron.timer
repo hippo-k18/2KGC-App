@@ -1,0 +1,10 @@
+[Unit]
+Description=Send due KGC announcements every minute
+
+[Timer]
+OnCalendar=*-*-* *:*:30
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1468,6 +1468,13 @@ export interface PollDoc {
    * so the phones in the room follow the screen at the front of it.
    */
   liveResults?: boolean;
+  /**
+   * More than one answer may be ticked (T569). Absent or false is a
+   * single-answer poll, and `firestore.rules` then refuses a ballot naming more
+   * than one option. The percentages of a multi-answer poll are shares of the
+   * people who voted, so they can add up to more than 100.
+   */
+  multiSelect?: boolean;
   createdAt: Timestamp;
 }
 
@@ -1491,6 +1498,72 @@ export interface AnnouncementDoc extends BaseDoc {
    * opens the sponsor. Absent on an ordinary announcement.
    */
   sponsorId?: string;
+}
+
+/**
+ * Who an announcement goes to (T569). `everyone` is every app account, the
+ * only audience there was before. The others are worked out on the dashboard
+ * from the attendee list at the moment of sending, never stored as a list.
+ *
+ * - `tickets`: holders of any of these ticket type names (`RegistrationDoc.ticketType`).
+ * - `categories`: people with any of these attendee category ids.
+ * - `segment`: one of the built-in segments on Attendees › Segments, by key
+ *   (`app:none`, `dir:listed`, `co:group`, ...). See `announcement-audience.ts`.
+ */
+export type AnnouncementAudience =
+  | { kind: "everyone" }
+  | { kind: "tickets"; ticketTypes: string[] }
+  | { kind: "categories"; categoryIds: string[] }
+  | { kind: "segment"; segment: string };
+
+/**
+ * Whova's three email choices, in its order: email everyone in the audience,
+ * email only the people who have not opened the app, or do not email.
+ */
+export type AnnouncementEmailMode = "none" | "all" | "no-app";
+
+/**
+ * `announcementQueue/{id}`: an announcement before and after it goes out
+ * (T569). Drafts, scheduled sends and the record of what was sent to whom.
+ *
+ * Server-only: no `match` block in `firestore.rules`, so no phone can read a
+ * draft or learn who a targeted announcement was for. What attendees read is
+ * written when it is sent: `announcements/{id}` (same id) for `everyone`, and
+ * `users/{uid}/notifications/ann_{id}` for a smaller audience.
+ */
+export interface AnnouncementQueueDoc {
+  eventId: string;
+  title: string;
+  body: string;
+  audience: AnnouncementAudience;
+  /** What the dashboard showed for the audience when it was saved, for the tables. */
+  audienceLabel: string;
+  push: boolean;
+  email: AnnouncementEmailMode;
+  status: "draft" | "scheduled" | "sending" | "sent" | "failed";
+  /** When a scheduled announcement is due. Absent on a draft. */
+  sendAt?: Timestamp;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
+  createdBy: string;
+  updatedBy: string;
+  /** Who pressed Send or Schedule. */
+  sentBy?: string;
+  /** Taken by the sender (the button or the timer) before delivery starts. */
+  claimedAt?: Timestamp;
+  /** Delivery attempts, so a send that keeps failing stops being retried. */
+  attempts?: number;
+  sentAt?: Timestamp;
+  /** Steps already done, so a retried send repeats none of them. */
+  delivered?: { inApp?: boolean; push?: boolean; email?: boolean };
+  /** App accounts it reached in the app, and addresses it was emailed to. */
+  recipients?: { app: number; email: number };
+  /** The background email send (`sendJobs/{id}`), when there is one. */
+  emailCampaignId?: string;
+  pushNote?: string;
+  /** Why nothing was emailed when email was asked for (no provider configured). */
+  emailNote?: string;
+  error?: string;
 }
 
 /** `users/{uid}/notifications/{id}` — per-attendee inbox. Written by functions. */
@@ -2628,7 +2701,7 @@ export interface SendLockDoc {
 export interface SendJobDoc {
   eventId: string;
   campaignId: string;
-  kind: "campaign" | "message";
+  kind: "campaign" | "message" | "announcement";
   /** The contact list, or `speakers` / `sponsors` / `exhibitors`: which screen shows it. */
   audience: string;
   /** "Contact list KGC 2026 attendees", "Speakers (all)": for the progress line. */

@@ -4,6 +4,7 @@ import {
   COLLECTIONS,
   EVENT_ID,
   SUBCOLLECTIONS,
+  tallyBallots,
   type PollDoc,
   type PollVoteDoc,
   type SessionDoc,
@@ -15,12 +16,11 @@ import { db } from './firestore';
  *
  * ── The tally is counted here, not read off the document ───────────────────
  *
- * `PollDoc.tallies` and `PollDoc.totalVotes` are written by the `tallyPoll`
- * trigger. The triggers in `functions/` are written and tested and **not
- * deployed** — blocked on one IAM grant (`OWNER-ACTIONS.md` §3) — so on the
- * live project those two fields hold whatever last wrote them and do not move,
- * while the votes themselves land correctly, one document per voter, in the
- * `votes` subcollection.
+ * `PollDoc.tallies` and `PollDoc.totalVotes` were meant to be written by the
+ * `tallyPoll` trigger, which was never deployed. Since T569 they are written by
+ * the server timer for polls with live results on, and by "Publish the count"
+ * for the rest, so between two writes they lag the votes, which land one
+ * document per voter in the `votes` subcollection.
  *
  * A polling screen that read `totalVotes` would show a number that is
  * confidently wrong in front of an audience. So this reads the vote documents
@@ -38,16 +38,16 @@ import { db } from './firestore';
  * attendee counting them is denied outright. `publishTally()` below is the
  * honest middle: the server counts once, and every phone reads one document.
  *
- * ── Live results: the same write, on a timer somebody can see ───────────────
+ * ── Live results: the server keeps the count moving (T569) ────────────────
  *
- * `PollDoc.liveResults` turns that button into a heartbeat. The room view
- * recounts and republishes every few seconds while it is open, so the phones in
- * the room follow the screen at the front of it without anybody pressing
- * anything. It is still a snapshot — a vote cast a second after the last recount
- * is in the next one — and it stops the moment the room view is closed, which
- * is why the tile on the poll row says when the count was last published rather
- * than claiming the number is live. What it is not is a substitute for
- * `tallyPoll`: a poll nobody is projecting still needs the button.
+ * `PollDoc.liveResults` hands the publishing to a timer. The droplet's
+ * `kgc-polls-cron.timer` posts to `/api/cron/polls` once a minute, and that
+ * run recounts every open live poll every 5 seconds
+ * (`scripts/src/lib/poll-tally.ts`), so attendees' phones follow the vote with
+ * nobody watching a screen. The room view still republishes on its own tick
+ * while it is open, which is harmless: both write what they counted. A poll
+ * with live results off is a reveal, and "Publish the count" is still how it
+ * is revealed.
  *
  * ── Why this walks sessions instead of a collection group ───────────────────
  *
@@ -77,8 +77,10 @@ export interface PollRow {
   question: string;
   options: PollOptionRow[];
   open: boolean;
-  /** Republish the count by itself while the room view is open. */
+  /** The server timer keeps the count attendees see current while the poll is open. */
   liveResults: boolean;
+  /** More than one answer may be ticked. */
+  multiSelect: boolean;
   /** `PollDoc.totalVotes` as stored — trigger-owned, and therefore frozen. */
   storedTotal: number;
   /** Vote documents actually present. This is the true number. */
@@ -182,6 +184,7 @@ export async function readPolls(): Promise<PollRead> {
             })),
             open: Boolean(poll.open),
             liveResults: Boolean(poll.liveResults),
+    multiSelect: Boolean(poll.multiSelect),
             storedTotal: stored,
             actualVotes: voteSnap.size,
             stale: stored !== voteSnap.size,
@@ -245,6 +248,7 @@ export async function getPoll(sessionId: string, pollId: string): Promise<PollRo
     })),
     open: Boolean(poll.open),
     liveResults: Boolean(poll.liveResults),
+    multiSelect: Boolean(poll.multiSelect),
     storedTotal: poll.totalVotes ?? 0,
     actualVotes: voteSnap.size,
     stale: (poll.totalVotes ?? 0) !== voteSnap.size,
@@ -282,24 +286,21 @@ export async function publishTally(
   if (!pollDoc.exists) throw new Error('That poll no longer exists.');
 
   const poll = pollDoc.data() as PollDoc;
-  const votes = voteSnap.docs.map((v) => v.data() as PollVoteDoc);
-  const counts = splitByOption(poll.options, votes);
-
-  /**
-   * Every option is named on every write, including the ones on zero.
-   * `tallies` is a nested map under a merge write, and a merge merges maps key
-   * by key — sending only the options that scored would leave a previously
-   * published number for an option that has since been renamed or emptied.
-   */
-  const tallies: Record<string, number> = {};
-  for (const o of poll.options ?? []) tallies[o.id] = counts.get(o.id) ?? 0;
-
-  await ref.set(
-    { tallies, totalVotes: voteSnap.size, talliesUpdatedAt: new Date() },
-    { merge: true },
+  // The same counting as the server timer's (`@kgc/shared` `tallyBallots`):
+  // every current option named, zeros included, removed options ignored.
+  const { tallies, totalVotes } = tallyBallots(
+    poll.options,
+    voteSnap.docs.map((v) => v.data() as PollVoteDoc),
   );
 
-  return { total: voteSnap.size, options: Object.keys(tallies).length };
+  /**
+   * `update`, which replaces the whole `tallies` map. A merge would merge the
+   * map key by key and leave a previously published number for an option that
+   * has since been removed.
+   */
+  await ref.update({ tallies, totalVotes, talliesUpdatedAt: new Date() });
+
+  return { total: totalVotes, options: Object.keys(tallies).length };
 }
 
 /**

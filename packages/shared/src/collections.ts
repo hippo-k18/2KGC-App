@@ -20,6 +20,11 @@ export const COLLECTIONS = {
   /** User reports of posts, replies, messages, profiles and jobs. Create-only for clients. */
   reports: "reports",
   announcements: "announcements",
+  /**
+   * Drafts, scheduled sends and the delivery record of announcements (T569).
+   * Admin SDK only; no `match` block in `firestore.rules`. See `AnnouncementQueueDoc`.
+   */
+  announcementQueue: "announcementQueue",
   checkInLists: "checkInLists",
   checkInStations: "checkInStations",
   scanEvents: "scanEvents",
