@@ -1,6 +1,7 @@
-# Sign in with email and password, from a fresh install.
-# Run (MAESTRO_PASSWORD exported first; see scripts/preview/config.sh):
-#   maestro test -e EMAIL=preview@kgc.test app/.maestro/sign-in.yaml
+# Sign in from a fresh install, through the preview build's "Enter the app"
+# button (preview_build_env compiles in the emulator-only preview account; the
+# app has had no password sign-in since T571).
+# Run: maestro test app/.maestro/sign-in.yaml
 appId: tech.knowledgegraph.kgc.preview
 ---
 - launchApp:
@@ -9,25 +10,12 @@ appId: tech.knowledgegraph.kgc.preview
 - tapOn:
     text: "Cancel"
     optional: true
-# The emailed code is the default panel; the password path is the link under it.
 - extendedWaitUntil:
-    visible: "Email me a sign-in code"
+    visible:
+      id: "login-enter-app"
     timeout: 30000
-- tapOn: "Sign in with a password"
-- waitForAnimationToEnd
-# On a small iPhone the keyboard covers the password field, so a tap aimed at it
-# presses a key instead (an iPhone SE simulator typed "y"). Return on the email
-# field closes the keyboard first (React Native blurs on submit by default).
-- tapOn: "Email address"
-- waitForAnimationToEnd
-- inputText: ${EMAIL}
-- pressKey: Enter
-- waitForAnimationToEnd
-- tapOn: "Password"
-- waitForAnimationToEnd
-- inputText: ${MAESTRO_PASSWORD}
-# The keyboard covers the button; its Go key runs the same submit.
-- pressKey: Enter
+- tapOn:
+    id: "login-enter-app"
 - extendedWaitUntil:
     visible: "Agenda"
     timeout: 30000

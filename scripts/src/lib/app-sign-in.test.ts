@@ -73,14 +73,7 @@ async function newProfile(method: SignInMethod) {
 }
 
 describe('ensureAppAccount password prompt by method', () => {
-  it('a brand-new account by code still asks for a password', async () => {
-    const { created, profile } = await newProfile('code');
-    expect(created).toBe(true);
-    expect(profile.mustChangePassword).toBe(true);
-    expect(profile.mustSetPassword).toBe(true);
-  });
-
-  it.each(['google', 'exchange'] as const)('a brand-new account by %s asks for none', async (method) => {
+  it.each(['code', 'google', 'exchange'] as const)('a brand-new account by %s asks for none', async (method) => {
     const { created, profile } = await newProfile(method);
     expect(created).toBe(true);
     expect(profile.mustChangePassword).toBeUndefined();
@@ -103,7 +96,7 @@ describe('ensureAppAccount password prompt by method', () => {
     expect(f.auth.createUser).not.toHaveBeenCalled();
   });
 
-  it('code leaves an existing prompt as it was', async () => {
+  it('code clears a prompt left by a purchase, like Google (T571)', async () => {
     const user: FakeUser = {
       uid: 'u1',
       email: 'old@example.com',
@@ -113,6 +106,6 @@ describe('ensureAppAccount password prompt by method', () => {
     };
     const f = fakes({ user, profile: { email: 'old@example.com', mustChangePassword: true } });
     await ensureAppAccount(f.db, f.auth, { email: 'old@example.com', method: 'code' });
-    expect(f.docs.get('users/u1')?.mustChangePassword).toBe(true);
+    expect(f.docs.get('users/u1')).toMatchObject({ mustChangePassword: false, mustSetPassword: false });
   });
 });

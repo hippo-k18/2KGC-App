@@ -25,8 +25,8 @@ OUT_DIR="${OUT_DIR:-$APP_DIR/preview-out}"
 
 # Its password is made up on first use and kept in the git-ignored preview-out
 # folder, so it is never in the repo or on a command line. Scripts hand it on
-# through the environment only: DEMO_ACCOUNT_PASSWORD for create-demo-account.ts
-# and MAESTRO_PASSWORD, which Maestro reads into flows as ${MAESTRO_PASSWORD}.
+# through the environment only: DEMO_ACCOUNT_PASSWORD for create-demo-account.ts,
+# and EXPO_PUBLIC_PREVIEW_DEMO_PASSWORD for the build (preview_build_env).
 # Set PREVIEW_PASSWORD (12+ characters) to choose one instead.
 if [[ -z "${PREVIEW_PASSWORD:-}" ]]; then
   mkdir -p "$OUT_DIR"
@@ -35,7 +35,6 @@ if [[ -z "${PREVIEW_PASSWORD:-}" ]]; then
   fi
   PREVIEW_PASSWORD="$(cat "$OUT_DIR/.preview-password")"
 fi
-export MAESTRO_PASSWORD="$PREVIEW_PASSWORD"
 BUNDLE_ID="tech.knowledgegraph.kgc.preview"
 
 # cmux injects a --require for a preload file that is not always there; npm and
@@ -64,6 +63,16 @@ preview_build_env() {
   fi
   # Simulators have no Google account; the stand-in replaces Google's sheet.
   export EXPO_PUBLIC_GOOGLE_STAND_IN="${PREVIEW_GOOGLE_STAND_IN:-0}"
+  # The app has no password sign-in since T571, so Maestro signs in through the
+  # preview build's "Enter the app" button, as the emulator-only preview
+  # account. PREVIEW_CLICK_THROUGH=0 leaves the email box unlocked instead, for
+  # flows that exercise the code panel (they need PREVIEW_SITE_PORT too).
+  if [[ "${PREVIEW_CLICK_THROUGH:-1}" != 0 ]]; then
+    export EXPO_PUBLIC_PREVIEW_DEMO_EMAIL="$PREVIEW_EMAIL"
+    export EXPO_PUBLIC_PREVIEW_DEMO_PASSWORD="$PREVIEW_PASSWORD"
+  else
+    unset EXPO_PUBLIC_PREVIEW_DEMO_EMAIL EXPO_PUBLIC_PREVIEW_DEMO_PASSWORD
+  fi
 }
 
 # Android SDK in ~/Library/Android/sdk, installed with the sdkmanager from

@@ -70,9 +70,6 @@ const MAX_ACCOUNT_ATTEMPTS = 4;
  */
 export type SignInMethod = 'code' | 'google' | 'apple' | 'exchange';
 
-/** Methods that never leave the app asking for a password. */
-const PASSWORDLESS: ReadonlySet<SignInMethod> = new Set(['google', 'apple', 'exchange']);
-
 export interface AppAccountInput {
   email: string;
   method: SignInMethod;
@@ -320,11 +317,13 @@ export async function ensureAppAccount(
 
   // A purchase gives a new account a six-digit temporary password and makes
   // the app demand a new one (`mustChangePassword`). Somebody signing in with
-  // Google has no use for either: the weak password is removed from the
-  // account and the prompt is cleared, so they land on Home. A password the
-  // attendee chose themselves (flag already false) is never touched. The demo
-  // exchange is treated the same way.
-  if (PASSWORDLESS.has(input.method) && profileSnap.exists && profileSnap.get('mustChangePassword') === true) {
+  // a code, Google or Apple has no use for either: the weak password is
+  // removed from the account and the prompt is cleared, so they land on Home.
+  // A password the attendee chose themselves (flag already false) is never
+  // touched. The demo exchange is treated the same way. Since T571 every
+  // method does this: the app has no password sign-in, so a password set
+  // after a code sign-in could never be used.
+  if (profileSnap.exists && profileSnap.get('mustChangePassword') === true) {
     if (user.providerData.some((p) => p.providerId === 'password')) {
       await auth.updateUser(uid, { providersToUnlink: ['password'] });
     }
@@ -352,10 +351,8 @@ export async function ensureAppAccount(
         // No ticket on this address: an app account, not an attendee, as far
         // as organizer lists and mailings go (UserDoc.appOnly).
         ...(registration ? {} : { appOnly: true }),
-        // A code sign-in on a brand new account asks for a password next, as it
-        // always has. Somebody who signed in with Google, or came across from
-        // the live app by `exchange`, has nothing to set.
-        ...(created && input.method === 'code' ? { mustChangePassword: true, mustSetPassword: true } : {}),
+        // No password prompt for any method (T571): the app signs in with a
+        // code, Google or Apple only.
         createdAt: now,
         updatedAt: now,
       },

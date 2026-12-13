@@ -17,8 +17,7 @@ import { signInWithEmailAndPassword } from 'firebase/auth';
 
 import { EVENT } from '@/config/event';
 import { useEventSettings } from '@/lib/data/event-settings';
-import { useConference } from '@/lib/conference/conference-gate';
-import { contactAddress, PRIVACY_URL, TERMS_URL } from '@/lib/legal';
+import { PRIVACY_URL, TERMS_URL } from '@/lib/legal';
 import { DECORATIVE } from '@/components/a11y';
 import { Button } from '@/components/button';
 import { Icon } from '@/components/icon';
@@ -41,7 +40,9 @@ import { AppleButton } from '@/components/apple-button';
 
 /**
  * Sign-in. Sign in with Apple (iPhone, T553) and Sign in with Google first
- * (T477), then an emailed code, then a password.
+ * (T477), then an emailed code. Nothing else (T571, the owner: "a clean sign
+ * in page"): the logo, a title, one line about which address to use, the
+ * three ways in and the policies.
  *
  * ── Apple ──────────────────────────────────────────────────────────────────
  *
@@ -57,17 +58,17 @@ import { AppleButton } from '@/components/apple-button';
  *   same one a ticket purchase made. Without client ids the button is not
  *   shown and the emailed code is the primary button again.
  *
- * ── The other two paths ────────────────────────────────────────────────────
+ * ── The emailed code ───────────────────────────────────────────────────────
  *
- *   **Email me a sign-in code** (the default panel). Every real ticket holder
- *   signs in this way: accounts made from a purchase have no password. The
- *   code is requested from `apps/web` at `/api/auth/request-code` and redeemed
- *   at `/api/auth/verify-code`, one implementation in
+ *   **Email me a code** (the default panel) works for every address. The code
+ *   is requested from `apps/web` at `/api/auth/request-code` and redeemed at
+ *   `/api/auth/verify-code`, one implementation in
  *   `@kgc/scripts/src/lib/otp-core.ts`.
  *
- *   **Sign in with a password** (a link under it). For an account somebody gave
- *   a password to, such as the shared demo login, or an attendee who chose one
- *   on `/change-password`.
+ *   **No password sign-in since T571.** Two live accounts had a password when
+ *   it went: an organizer on a real mailbox, who signs in by code, and the
+ *   shared demo login, which preview builds still open through "Enter the
+ *   app" below. Nothing else needs it.
  *
  * There is still no "Create account" button, and since T477 (owner,
  * 2026-12-01) none is needed: anybody who signs in with Google or redeems a
@@ -102,8 +103,8 @@ import { AppleButton } from '@/components/apple-button';
  */
 /**
  * Click-through login for preview builds (T489, the owner's TestFlight ask):
- * the email box, "Email me a code" and "Sign in with a password" stay on the
- * screen but are greyed out and disabled, and one "Enter the app" button signs
+ * the email box and "Email me a code" stay on the screen but are greyed out
+ * and disabled, and one "Enter the app" button signs
  * in to the read-only demo login. Nothing signs in by itself, so Sign out lands
  * back here and stays here.
  *
@@ -152,10 +153,8 @@ export default function LoginScreen() {
   const scheme = useScheme();
   const insets = useSafeAreaInsets();
   const { event, branding } = useEventSettings();
-  const { hideDemo } = useConference();
   const { user, loading } = useAuth();
   const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   /**
    * Confirmations, kept apart from `error` so a resend never has to be phrased
@@ -180,14 +179,14 @@ export default function LoginScreen() {
 
   /**
    * Which panel is on screen: `'email'` asks for the address, `'code'` takes
-   * the six digits, `'password'` is the secondary path.
+   * the six digits.
    *
    * ⚠️ `'code'` is reached **only after `requestSignInCode` has actually
    * returned**, never optimistically and never because the address "looked
    * known". A code box shown after a failed request is a screen that says a
    * code was sent when none was.
    */
-  const [step, setStep] = useState<'email' | 'code' | 'password' | 'stand-in'>('email');
+  const [step, setStep] = useState<'email' | 'code' | 'stand-in'>('email');
   /** Google's button, or `'off'` when this build has no client ids. */
   const google = googleMode();
   /**
@@ -317,35 +316,11 @@ export default function LoginScreen() {
     }
   }
 
-  function show(next: 'email' | 'password') {
+  function show(next: 'email') {
     setStep(next);
     setCode('');
-    setPassword('');
     setError(null);
     setNotice(null);
-  }
-
-  async function submit() {
-    setError(null);
-    setBusy(true);
-    try {
-      // Exactly what was typed. There is no mapping layer here any more — the
-      // one that existed turned `demo` / `123` into a real credential on a live
-      // project, which is a guessable password behind two characters of UI.
-      await signInWithEmailAndPassword(getFirebaseAuth(), email.trim(), password);
-      // No navigation here — `useAuth` flips and the redirect above fires.
-    } catch (e) {
-      const code = (e as { code?: string }).code ?? '';
-      setError(
-        code.includes('invalid-credential') || code.includes('wrong-password')
-          ? 'That email and password do not match an account.'
-          : code.includes('network')
-            ? 'Cannot reach the server. Check your connection.'
-            : 'Could not sign in. Try again.',
-      );
-    } finally {
-      setBusy(false);
-    }
   }
 
   const dark = scheme === 'dark';
@@ -371,12 +346,6 @@ export default function LoginScreen() {
     justifyContent: 'center',
   } as const;
 
-  const label = (text: string) => (
-    <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
-      {text}
-    </Text>
-  );
-
   return (
     <ScrollView
       ref={kb.ref}
@@ -401,7 +370,7 @@ export default function LoginScreen() {
       />
 
       {/*
-        Back to the first panel from the code, password and test-Google
+        Back to the first panel from the code and test-Google
         panels, so a mistyped address or a change of mind is one tap away
         (T480 round 4). Pinned to the top-left like a pushed screen's back.
       */}
@@ -463,21 +432,13 @@ export default function LoginScreen() {
                 }
               />
             </View>
-            <View style={{ gap: 6 }}>
+            <View style={{ gap: 8 }}>
               <Text variant="title" accessibilityRole="header" style={{ fontSize: 28 }}>
                 Sign in to {event.shortName}
               </Text>
-              {branding.tagline ? (
-                <Text variant="callout" tone="secondary">
-                  {branding.tagline}
-                </Text>
-              ) : null}
               {step === 'email' ? (
                 <Text variant="paragraph" tone="secondary" style={{ lineHeight: 22 }}>
-                  {/* "3 to 7 May 2027", as the design writes the range, not "3–7". */}
-                  {event.datesLong.replace(/\s*[–-]\s*/, ' to ')}, {event.venue}.{' '}
-                  If you have a ticket, use the email on it.
-                  {hideDemo ? '' : ' No ticket yet? Sign in anyway and try the Demo Conference.'}
+                  Sign in with the same email you used to buy your ticket.
                 </Text>
               ) : null}
             </View>
@@ -592,70 +553,6 @@ export default function LoginScreen() {
             />
             <Button label="Back" variant="text" disabled={busy} onPress={() => show('email')} />
           </>
-        ) : step === 'password' ? (
-          <>
-            {label('Email')}
-            <TextInput
-              onFocus={revealForm}
-              value={email}
-              onChangeText={setEmail}
-              style={field}
-              placeholder="you@company.com"
-              placeholderTextColor={colors.textTertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              keyboardType="email-address"
-              textContentType="emailAddress"
-              accessibilityLabel="Email address"
-              returnKeyType="next"
-            />
-            {/*
-              Its own key and an explicit keyboardType: on Android, Fabric
-              recycled the email field's native view for this one and the
-              email keyboard type outlived secureTextEntry, so the password
-              showed in plain text and Gboard offered it as a suggestion
-              (T490). Every secure field in the app gets the same treatment.
-            */}
-            <TextInput
-              onFocus={revealForm}
-              key="login-password"
-              value={password}
-              onChangeText={setPassword}
-              style={field}
-              secureTextEntry
-              keyboardType="default"
-              placeholder="Password"
-              placeholderTextColor={colors.textTertiary}
-              autoCapitalize="none"
-              autoCorrect={false}
-              autoComplete="current-password"
-              textContentType="password"
-              importantForAutofill="yes"
-              accessibilityLabel="Password"
-              onSubmitEditing={submit}
-              returnKeyType="go"
-            />
-            {error ? (
-              <Text tone="danger" accessibilityLiveRegion="polite">
-                {error}
-              </Text>
-            ) : null}
-            <Button
-              label="Sign in"
-              large
-              busy={busy}
-              disabled={!email || !password}
-              onPress={submit}
-              style={{ marginTop: 4 }}
-            />
-            <Button
-              label="Email me a code instead"
-              accessibilityLabel="Email me a sign-in code instead"
-              variant="text"
-              disabled={busy}
-              onPress={() => show('email')}
-            />
-          </>
         ) : (
           <>
             {/*
@@ -669,13 +566,12 @@ export default function LoginScreen() {
               <GoogleButton busy={googleBusy} disabled={busy || appleBusy} onPress={continueWithGoogle} />
             ) : null}
             {apple || google !== 'off' ? <OrRule /> : null}
-            <View style={PREVIEW_DEMO ? { opacity: 0.45 } : undefined}>{label('Email')}</View>
             <View {...LOCKED_WRAPPER}>
               <TextInput
                 onFocus={revealForm}
                 value={email}
                 onChangeText={setEmail}
-                placeholder="you@company.com"
+                placeholder="Email address"
                 placeholderTextColor={colors.textTertiary}
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -708,13 +604,6 @@ export default function LoginScreen() {
               onPress={() => sendCode()}
               style={{ marginTop: 4 }}
             />
-            <Button
-              label="Sign in with a password"
-              variant="text"
-              disabled={busy || PREVIEW_DEMO}
-              accessibilityHint={PREVIEW_HINT}
-              onPress={() => show('password')}
-            />
           </>
         )}
 
@@ -731,20 +620,8 @@ export default function LoginScreen() {
         ) : null}
       </View>
 
-      {/* Help and the policies, at the foot of the page. */}
+      {/* The policies, at the foot of the page. */}
       <View style={{ marginTop: 'auto', paddingTop: Spacing.xl, paddingHorizontal: 28, alignItems: 'center', gap: 2 }}>
-        <Pressable
-          onPress={() => void Linking.openURL(`mailto:${contactAddress(branding.supportEmail)}`)}
-          accessibilityRole="link"
-          accessibilityLabel={`Email ${contactAddress(branding.supportEmail)} for help`}
-          style={textLink}>
-          <Text variant="subhead" tone="tertiary" style={{ textAlign: 'center' }}>
-            Trouble signing in? Write to{' '}
-            <Text variant="subhead" tone="tint">
-              {contactAddress(branding.supportEmail)}
-            </Text>
-          </Text>
-        </Pressable>
         <View style={{ flexDirection: 'row', justifyContent: 'center', gap: 20 }}>
           <Pressable
             onPress={() => void Linking.openURL(PRIVACY_URL)}

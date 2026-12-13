@@ -226,7 +226,7 @@ describe('the emailed code, same account step', () => {
     });
   }
 
-  it('signs in an address with no ticket, asking for a password next as before', async () => {
+  it('signs in an address with no ticket, asking for no password (T571)', async () => {
     await issueCode('nobody@example.com');
     const r = await verifySignInCode(db, auth, 'nobody@example.com', '123456', undefined);
     expect(r.ok).toBe(true);
@@ -234,7 +234,8 @@ describe('the emailed code, same account step', () => {
     expect(user.customClaims).toEqual(ATTENDEE);
     const profile = (await db.collection(COLLECTIONS.users).doc(user.uid).get()).data()!;
     expect(profile.appOnly).toBe(true);
-    expect(profile.mustSetPassword).toBe(true);
+    expect(profile.mustSetPassword).toBeUndefined();
+    expect(profile.mustChangePassword).toBeUndefined();
   });
 
   it('code then Google for one address is one account', async () => {
