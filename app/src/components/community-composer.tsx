@@ -151,6 +151,7 @@ export function Sheet({
   onAction,
   busy = false,
   kb,
+  onShow,
   children,
 }: {
   visible: boolean;
@@ -164,6 +165,8 @@ export function Sheet({
   onAction: () => void;
   busy?: boolean;
   kb: ReturnType<typeof useKeyboardScroll>;
+  /** Runs once the sheet has finished sliding up. */
+  onShow?: () => void;
   children: ReactNode;
 }) {
   const colors = useTheme();
@@ -176,6 +179,7 @@ export function Sheet({
       animationType="slide"
       presentationStyle="pageSheet"
       allowSwipeDismissal={!busy}
+      onShow={onShow}
       onRequestClose={onClose}>
       {/*
         On iOS a page sheet starts below the status bar and the scroll view's
@@ -470,7 +474,9 @@ export function useTopicComposer({
         actionEnabled={ready}
         onAction={() => void submit()}
         busy={busy}
-        kb={kb}>
+        kb={kb}
+        // Focus once the sheet is up, not while it slides: two animations at once (T574).
+        onShow={() => titleInput.current?.focus()}>
         <TextInput
           ref={titleInput}
           value={title}
@@ -484,7 +490,6 @@ export function useTopicComposer({
           style={field}
           accessibilityLabel="Topic name"
           maxLength={TOPIC_TITLE_MAX}
-          autoFocus
           testID="topic-title"
         />
         <TextInput

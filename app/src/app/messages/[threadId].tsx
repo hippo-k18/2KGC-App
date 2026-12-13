@@ -21,6 +21,7 @@ import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
+import { useKeyboardAvoidingOffset } from '@/hooks/use-keyboard-avoiding-offset';
 import { useDirectory } from '@/lib/data/directory';
 import { useAppAccess } from '@/lib/data/app-access';
 import {
@@ -69,6 +70,8 @@ export default function ThreadScreen() {
   const colors = useTheme();
   // Android draws edge-to-edge and never resizes for the keyboard.
   const keyboard = useAndroidKeyboardInset();
+  // Measured, as in the post thread: a fixed 90 sat wrong on every phone (T574).
+  const avoid = useKeyboardAvoidingOffset(keyboard.ref);
   const insets = useSafeAreaInsets();
   const { user, isDemo } = useAuth();
   const { people, error: peopleError } = useDirectory();
@@ -82,6 +85,7 @@ export default function ThreadScreen() {
   const sampleMessages = useSampleMessages(sample ? other : undefined);
   const messages = sample ? sampleMessages : live.messages;
   const error = sample ? null : live.error;
+  const loading = sample ? false : live.loading;
   const retry = live.retry;
   const [draft, setDraft] = useState('');
   const listRef = useRef<FlatList<ThreadRow<(typeof messages)[number]>>>(null);
@@ -220,13 +224,15 @@ export default function ThreadScreen() {
       />
       <View
         ref={keyboard.ref}
+        onLayout={avoid.onLayout}
         style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboard.inset }}>
         <KeyboardAvoidingView
           style={{ flex: 1, backgroundColor: colors.background }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          keyboardVerticalOffset={90}>
+          keyboardVerticalOffset={avoid.offset}>
           <FlatList
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
             ref={listRef}
             data={rows}
             keyExtractor={(row) => row.key}
@@ -271,7 +277,7 @@ export default function ThreadScreen() {
               // though it were the first thing ever said.
               error ? (
                 <DataError error={error} subject="this conversation" onRetry={retry} />
-              ) : (
+              ) : loading ? null : (
                 <EmptyState
                   icon="envelope"
                   title={`Say hello to ${name}`}
@@ -302,7 +308,8 @@ export default function ThreadScreen() {
                 gap: Spacing.sm,
                 paddingHorizontal: 12,
                 paddingTop: 8,
-                paddingBottom: 8 + insets.bottom,
+                // The keys cover the home indicator, so no inset while they are up.
+                paddingBottom: 8 + (avoid.keyboardUp ? 0 : insets.bottom),
                 borderTopWidth: HAIRLINE,
                 borderTopColor: colors.hairline,
                 backgroundColor: colors.background,

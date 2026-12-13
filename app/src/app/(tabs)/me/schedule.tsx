@@ -107,7 +107,7 @@ export default function MyScheduleScreen() {
   const colors = useTheme();
   const router = useRouter();
   const { sessions, error: sessionsError, retry: retrySessions } = useSessions();
-  const { saved, isSaved, error: savedError, retry: retrySaved } = useSavedSessions();
+  const { saved, ready: savedReady, isSaved, error: savedError, retry: retrySaved } = useSavedSessions();
   /**
    * Round tables and meeting slots an organizer placed this attendee at.
    *
@@ -284,7 +284,7 @@ export default function MyScheduleScreen() {
           ListEmptyComponent={
             error ? (
               <DataError error={error} subject={subject} onRetry={retry} />
-            ) : (
+            ) : !savedReady || sessions == null ? null : (
               <EmptyState
                 icon="star"
                 title="Nothing saved yet"

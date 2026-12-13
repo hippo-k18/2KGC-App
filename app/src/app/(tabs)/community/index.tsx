@@ -205,6 +205,14 @@ export default function CommunityScreen() {
     postsRef.current?.scrollToOffset({ offset: 0, animated: false });
     topicsRef.current?.scrollToOffset({ offset: 0, animated: false });
   };
+  // A search keystroke with the title collapsed stops at the collapse distance,
+  // so the title stays shut and the search field does not drop (T574).
+  const toSearchTop = () => {
+    const collapsed = collapse.enabled.value === 1 && collapse.offset.value >= collapse.distance.value;
+    const offset = collapsed ? collapse.distance.value : 0;
+    postsRef.current?.scrollToOffset({ offset, animated: false });
+    topicsRef.current?.scrollToOffset({ offset, animated: false });
+  };
 
   const pinned =
     announcementsError && !error ? (
@@ -238,7 +246,7 @@ export default function CommunityScreen() {
         value: search,
         onChangeText: (next) => {
           setSearch(next);
-          toTop();
+          toSearchTop();
         },
         placeholder: view === 0 ? 'Search posts' : 'Search topics',
       }}>
@@ -378,7 +386,9 @@ export default function CommunityScreen() {
                   paddingHorizontal: Layout.titleGutter,
                 }}>
                 <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
-                  {`${visibleTopics.length} ${visibleTopics.length === 1 ? 'topic' : 'topics'}`}
+                  {topicsState.ready
+                    ? `${visibleTopics.length} ${visibleTopics.length === 1 ? 'topic' : 'topics'}`
+                    : ' '}
                 </Text>
                 {canWrite ? (
                   <Pressable
@@ -415,7 +425,7 @@ export default function CommunityScreen() {
           ListEmptyComponent={
             topicsState.error ? (
               <DataError error={topicsState.error} subject="the topics" onRetry={topicsState.retry} />
-            ) : (
+            ) : !topicsState.ready ? null : (
               <EmptyState
                 icon="bubble.left.and.bubble.right"
                 title={search.trim() ? 'No matching topics' : 'No topics yet'}

@@ -143,7 +143,12 @@ export default function PostScreen() {
   // Settled and absent, which is different from settled and refused.
   const missing = postStatus === 'ready' && !post;
 
-  const { replies: allReplies, error: repliesError, retry: retryReplies } = useReplies(id);
+  const {
+    replies: allReplies,
+    loading: repliesLoading,
+    error: repliesError,
+    retry: retryReplies,
+  } = useReplies(id);
   // Replies from people I blocked are left out, count included.
   const replies = useMemo(
     () => allReplies.filter((r) => !blocked.has(r.authorId)),
@@ -298,6 +303,7 @@ export default function PostScreen() {
           keyboardVerticalOffset={avoid.offset}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
+            keyboardDismissMode="interactive"
             contentInsetAdjustmentBehavior="automatic"
             contentContainerStyle={{
               paddingHorizontal: Layout.cardGutter,
@@ -478,7 +484,7 @@ export default function PostScreen() {
                   paddingTop: 22,
                   paddingBottom: 8,
                 }}>
-                {replies.length} {replies.length === 1 ? 'reply' : 'replies'}
+                {repliesLoading ? ' ' : `${replies.length} ${replies.length === 1 ? 'reply' : 'replies'}`}
               </Text>
             )}
 
@@ -489,7 +495,7 @@ export default function PostScreen() {
               Suppressed when the read failed, because the banner above already
               holds the floor.
             */}
-            {!repliesError && replies.length === 0 ? (
+            {!repliesError && !repliesLoading && replies.length === 0 ? (
               <Text
                 variant="callout"
                 tone="secondary"

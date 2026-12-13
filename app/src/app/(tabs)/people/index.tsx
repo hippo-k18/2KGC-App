@@ -217,12 +217,19 @@ export default function PeopleScreen() {
   const { suggestions } = useSuggestions(3);
   // Whova's "Bookmarked" chip. Real, because the bookmark itself is real.
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
-  const { speakers, isFixture: sampleSpeakers, error: speakersError, retry: retrySpeakers } = useSpeakers();
+  const {
+    speakers,
+    isFixture: sampleSpeakers,
+    loading: speakersLoading,
+    error: speakersError,
+    retry: retrySpeakers,
+  } = useSpeakers();
   const {
     entries: sponsorEntries,
     sponsorsById,
     tiers,
     isFixture: sampleSponsors,
+    loading: sponsorsLoading,
     error: sponsorsError,
     retry: retrySponsors,
   } = useSponsorList();
@@ -235,11 +242,16 @@ export default function PeopleScreen() {
   // Indexed by segment rather than chained, so a new segment is one line here
   // rather than a ternary that keeps working while pointing at the wrong list.
   const sources = [
-    { error: peopleError, retry: retryPeople, subject: 'the attendee list' },
-    { error: speakersError, retry: retrySpeakers, subject: 'the speaker list' },
-    { error: sponsorsError, retry: retrySponsors, subject: 'the sponsor list' },
+    { error: peopleError, retry: retryPeople, subject: 'the attendee list', loading },
+    { error: speakersError, retry: retrySpeakers, subject: 'the speaker list', loading: speakersLoading },
+    { error: sponsorsError, retry: retrySponsors, subject: 'the sponsor list', loading: sponsorsLoading },
   ];
-  const { error: segmentError, retry: retrySegment, subject: segmentSubject } = sources[segment];
+  const {
+    error: segmentError,
+    retry: retrySegment,
+    subject: segmentSubject,
+    loading: segmentLoading,
+  } = sources[segment];
   // Only the segment on screen, for the same reason.
   const { refreshControl } = usePullToRefresh([retrySegment]);
   const interests = useInterests(people);
@@ -337,6 +349,15 @@ export default function PeopleScreen() {
    * offset and opens on the last four names, which reads as a broken screen.
    */
   const toTop = () => listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  /**
+   * For a search keystroke: with the title collapsed, going to 0 sprang it
+   * open and dropped the field being typed in by the header's height (T574).
+   * Stop at the collapse distance instead, which keeps the title shut.
+   */
+  const toSearchTop = () => {
+    const collapsed = collapse.enabled.value === 1 && collapse.offset.value >= collapse.distance.value;
+    listRef.current?.scrollToOffset({ offset: collapsed ? collapse.distance.value : 0, animated: false });
+  };
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.background }}>
@@ -371,7 +392,7 @@ export default function PeopleScreen() {
           value: search,
           onChangeText: (next) => {
             setSearch(next);
-            toTop();
+            toSearchTop();
           },
           placeholder: PLACEHOLDERS[segment],
         }}>
@@ -559,7 +580,7 @@ export default function PeopleScreen() {
                 subject={segmentSubject}
                 onRetry={retrySegment}
               />
-            ) : loading ? null : (
+            ) : segmentLoading ? null : (
               <EmptyState
                 icon={segment === 2 ? 'storefront' : 'person.2'}
                 // A query the attendee typed is not an empty collection, so it

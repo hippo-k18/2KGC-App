@@ -49,6 +49,8 @@ import { lockPortrait } from '@/lib/video/rotation';
 import '@/lib/live-activity/background';
 
 SplashScreen.preventAutoHideAsync();
+// Fade the splash out rather than cutting to a Home still filling in (T574).
+SplashScreen.setOptions({ fade: true, duration: 250 });
 perfMark('js-start');
 // Light unless this phone chose otherwise on Me (T480).
 initAppearance();

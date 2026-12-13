@@ -50,7 +50,7 @@ async function runSeatChange(label: string, op: () => Promise<SeatChange>): Prom
  */
 export function useSavedSessions() {
   const { user } = useAuth();
-  const { data, error, retry } = useCollection<string>(
+  const { data, error, retry, status } = useCollection<string>(
     () =>
       collection(
         getDb(),
@@ -105,5 +105,7 @@ export function useSavedSessions() {
     [user, saved, local],
   );
 
-  return { saved, error, retry, toggle, isSaved: (id: string) => saved.has(id) };
+  // False until the first snapshot, so "Nothing saved yet" waits for it (T574).
+  const ready = data !== null || status !== 'loading';
+  return { saved, ready, error, retry, toggle, isSaved: (id: string) => saved.has(id) };
 }
