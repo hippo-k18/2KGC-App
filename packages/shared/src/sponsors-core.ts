@@ -277,6 +277,32 @@ export function linksToLines(links: readonly { label: string; url: string }[] | 
   return (links ?? []).map((l) => `${l.label}, ${l.url}`).join("\n");
 }
 
+export const MAX_SPONSOR_BOOTH_NEEDS = 1000;
+export const MAX_SPONSOR_TALK_TITLE = 200;
+
+/**
+ * Booth needs and the talk title, checked the same way on the onboarding form
+ * and on the dashboard's sponsor form (T551). Booth needs are cut at
+ * `MAX_SPONSOR_BOOTH_NEEDS`; a talk title over `MAX_SPONSOR_TALK_TITLE` is an
+ * error.
+ */
+export function checkSponsorRequests(form: { boothNeeds: string; sessionTitle: string }): {
+  boothNeeds: string;
+  sessionTitle: string;
+  fieldErrors: { sessionTitle?: string };
+} {
+  const boothNeeds = form.boothNeeds.trim().slice(0, MAX_SPONSOR_BOOTH_NEEDS);
+  const sessionTitle = form.sessionTitle.trim();
+  return {
+    boothNeeds,
+    sessionTitle,
+    fieldErrors:
+      sessionTitle.length > MAX_SPONSOR_TALK_TITLE
+        ? { sessionTitle: `Keep the talk title under ${MAX_SPONSOR_TALK_TITLE} characters.` }
+        : {},
+  };
+}
+
 /**
  * Checks the onboarding form. Returns the draft to store, or field errors.
  * `logoURL` is not read from the form: the store sets it from the upload.
@@ -305,9 +331,9 @@ export function validateSponsorDraft(form: {
   if (links.error) fieldErrors.links = links.error;
   const staff = parseStaffLines(form.staff);
   if (staff.error) fieldErrors.staff = staff.error;
-  const boothNeeds = form.boothNeeds.trim().slice(0, 1000);
-  const sessionTitle = form.sessionTitle.trim();
-  if (sessionTitle.length > 200) fieldErrors.sessionTitle = "Keep the talk title under 200 characters.";
+  const requests = checkSponsorRequests(form);
+  const { boothNeeds, sessionTitle } = requests;
+  if (requests.fieldErrors.sessionTitle) fieldErrors.sessionTitle = requests.fieldErrors.sessionTitle;
 
   if (Object.keys(fieldErrors).length) return { fieldErrors };
   return {

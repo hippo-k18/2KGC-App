@@ -1,7 +1,17 @@
 'use client';
 
 import { useActionState } from 'react';
-import { isSponsorExhibitor, linksToLines, staffToLines, type SponsorDoc, type SponsorTierDef, type WithId } from '@kgc/shared';
+import {
+  MAX_SPONSOR_BOOTH_NEEDS,
+  MAX_SPONSOR_DESCRIPTION,
+  MAX_SPONSOR_TALK_TITLE,
+  isSponsorExhibitor,
+  linksToLines,
+  staffToLines,
+  type SponsorDoc,
+  type SponsorTierDef,
+  type WithId,
+} from '@kgc/shared';
 import { ImageField } from '@/components/image-field';
 import {
   CheckboxField,
@@ -42,7 +52,13 @@ export function SponsorForm({
   existing,
   tiers,
   staff,
+  requests,
 }: {
+  /**
+   * T551: booth needs and the talk title from `sponsorContacts/{id}`. The
+   * onboarding form used to collect them; with it off, staff type them here.
+   */
+  requests?: { boothNeeds?: string; sessionTitle?: string };
   /** From `sponsorContacts/{id}` (T523), server-only, so passed in rather than read from the sponsor. */
   staff?: { name: string; email: string; role?: string }[];
   /** Without its timestamps: a Firestore `Timestamp` cannot cross into a client component. */
@@ -64,7 +80,7 @@ export function SponsorForm({
           label="Company"
           required
           defaultValue={existing?.name}
-          maxLength={80}
+          maxLength={120}
           width="lg"
           error={state.fieldErrors?.name}
           hint={
@@ -132,6 +148,15 @@ export function SponsorForm({
         description="Shows an Exhibitor tag next to their tier in the app."
         defaultChecked={existing ? isSponsorExhibitor(existing) : false}
       />
+      <Textarea
+        name="boothNeeds"
+        label="Booth needs"
+        rows={2}
+        defaultValue={requests?.boothNeeds}
+        maxLength={MAX_SPONSOR_BOOTH_NEEDS}
+        placeholder="Power, a table and a screen"
+        hint="What they need at the stand. Kept on the dashboard only, never shown in the app."
+      />
       <CheckboxField
         name="shown"
         label="Show in the app and on the website"
@@ -144,7 +169,8 @@ export function SponsorForm({
         label="About"
         rows={4}
         defaultValue={existing?.description}
-        maxLength={1200}
+        maxLength={MAX_SPONSOR_DESCRIPTION}
+        error={state.fieldErrors?.description}
         hint="Shown on the sponsor's own screen in the app. The website shows logos only."
       />
 
@@ -194,6 +220,16 @@ export function SponsorForm({
         placeholder={'Ana Diaz, ana@example.com, Booth lead\nSam Lee, sam@example.com'}
         error={state.fieldErrors?.staff}
         hint="One person per line: name, email, and a role if you like. Kept on the dashboard only, never shown in the app."
+      />
+
+      <Field
+        name="sessionTitle"
+        label="Talk title"
+        defaultValue={requests?.sessionTitle}
+        maxLength={MAX_SPONSOR_TALK_TITLE}
+        width="xl"
+        error={state.fieldErrors?.sessionTitle}
+        hint="If their package includes a talk. Kept on the dashboard only. Link the session itself under Sponsored sessions."
       />
 
       <FormActions>

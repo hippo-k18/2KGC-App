@@ -14,7 +14,18 @@
 // The dashboard's own copy of the Admin SDK, which `db()` initialised (gotcha 8:
 // the root copy is a different app registry).
 import { getStorage as storageOf } from '../../apps/organizer/node_modules/firebase-admin/lib/storage/index.js';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+
+/*
+ * T551 switched sponsor self-onboarding off (`SPONSOR_SELF_ONBOARDING` in
+ * `@kgc/shared`). These tests keep the dormant flow working for the day it is
+ * switched back on, so they run with the flag on. The flag-off behaviour is
+ * pinned in `onboarding-off.test.ts` and `organizer-onboarding-off.test.ts`.
+ */
+vi.mock('@kgc/shared', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@kgc/shared')>()),
+  SPONSOR_SELF_ONBOARDING: true,
+}));
 
 import {
   COLLECTIONS,

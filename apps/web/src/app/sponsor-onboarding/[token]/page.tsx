@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { linksToLines, staffToLines, type SponsorDraft } from '@kgc/shared';
+import { SPONSOR_SELF_ONBOARDING, linksToLines, staffToLines, type SponsorDraft } from '@kgc/shared';
 import { SITE } from '@/lib/site';
 import { openSponsorInvite } from '@/lib/sponsor-onboarding';
 import { KeepTypedForm } from '@/components/keep-typed-form';
@@ -42,6 +42,10 @@ export default async function SponsorOnboardingPage({
   params: Promise<{ token: string }>;
   searchParams: Promise<{ r?: string; e?: string }>;
 }) {
+  // T551: a 404 for every token, valid or not, while the team fills in
+  // sponsor details itself. Checked before the token is read.
+  if (!SPONSOR_SELF_ONBOARDING) notFound();
+
   const { token: raw } = await params;
   const { r, e } = await searchParams;
   const token = decodeURIComponent(raw);

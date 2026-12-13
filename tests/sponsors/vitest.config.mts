@@ -31,11 +31,15 @@ const shared = {
 
 export default defineConfig({
   root,
+  // T551 renders the onboarding page to check its 404. `apps/web` sets
+  // `"jsx": "preserve"` for Next; Vite needs it compiled instead.
+  oxc: { jsx: { runtime: 'automatic' } },
   test: {
     passWithNoTests: true,
     projects: [
       {
         root,
+        oxc: { jsx: { runtime: 'automatic' } },
         resolve: {
           alias: [
             { find: /^server-only$/, replacement: empty },
@@ -46,6 +50,7 @@ export default defineConfig({
       },
       {
         root,
+        oxc: { jsx: { runtime: 'automatic' } },
         resolve: {
           alias: [
             { find: /^server-only$/, replacement: empty },
