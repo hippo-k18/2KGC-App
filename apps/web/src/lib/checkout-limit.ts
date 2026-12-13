@@ -54,10 +54,15 @@ export function checkoutCallerIp(headers: { get(name: string): string | null }):
  * Still fails open on an unexpected error, because refusing a paying buyer
  * over a broken limiter is the worse outcome, but only to the server log.
  */
-export async function checkoutStartAllowed(ip: string | undefined, now = Date.now()): Promise<boolean> {
+export async function checkoutStartAllowed(
+  ip: string | undefined,
+  now = Date.now(),
+  /** Another form with the same limit (the waitlist, T567) counts in its own slots. */
+  kind = 'startCheckout',
+): Promise<boolean> {
   if (!ip) return true;
   const window = Math.floor(now / CHECKOUT_WINDOW_MS);
-  const base = `${ipCounterId('startCheckout', ip)}_w${window}`;
+  const base = `${ipCounterId(kind, ip)}_w${window}`;
   const col = db().collection(COLLECTIONS.rateLimits);
   const slots = Array.from({ length: CHECKOUT_STARTS_PER_WINDOW }, (_, i) => col.doc(`${base}_${i}`));
 
@@ -71,7 +76,7 @@ export async function checkoutStartAllowed(ip: string | undefined, now = Date.no
       const slot = free[(start + k) % free.length];
       try {
         await slot.create({
-          kind: 'startCheckout-slot',
+          kind: `${kind}-slot`,
           windowStart: new Date(window * CHECKOUT_WINDOW_MS),
           // For the TTL policy on `rateLimits`; see `@kgc/scripts` rate-limit.ts.
           expiresAt: new Date((window + 1) * CHECKOUT_WINDOW_MS),

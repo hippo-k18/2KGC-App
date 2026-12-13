@@ -16,6 +16,7 @@ import { seatsToCount, splitAcrossSeats, splitByWeight } from '@/app/tickets/sea
 import { provisionPurchaserAccount } from '@/lib/app-account';
 import { grantOrderEntitlements } from '@/lib/app-account-core';
 import { incrementSold, overCapacity, tierFulfilment } from '@/lib/catalogue';
+import { markWaitlistPurchased } from '@kgc/scripts/src/lib/waitlist';
 import { sendPurchaseConfirmation, type SendOutcome } from '@/lib/email';
 import { recordError, recordWarning } from '@/lib/errors';
 import { db } from '@/lib/firestore';
@@ -102,6 +103,12 @@ export interface FulfilOrderInput {
    * confirmation. Never a seat.
    */
   merch?: MerchLine[];
+  /**
+   * The waitlist row whose held seat this order bought (T567), from session
+   * metadata. Marked bought before the oversold check, so the hold is not
+   * counted on top of the sale it turned into.
+   */
+  waitlistId?: string;
 }
 
 export interface FulfilOrderResult {
@@ -715,6 +722,13 @@ export async function fulfilOrder(input: FulfilOrderInput): Promise<FulfilOrderR
   for (const [id, count] of soldPerTier) await incrementSold(id, count);
   const seatsCounted = [...soldPerTier.values()].reduce((a, b) => a + b, 0);
   // Only on the run that counted the seats, so a replay does not warn again.
+  if (input.waitlistId) {
+    try {
+      await markWaitlistPurchased(db(), input.waitlistId, oid);
+    } catch (err) {
+      await recordError('waitlist.purchased', err, { path: 'waitlist', id: input.waitlistId });
+    }
+  }
   if (seatsCounted > 0) await warnAfterSale(oid, [...soldPerTier.keys()], input, cart.length || 1);
 
   /**

@@ -24,6 +24,7 @@ import {
   cfpWeeklyReminderMessage,
   consentRequestMessage,
   exhibitorLeadLinkMessage,
+  certificateLinkMessage,
   sponsorOnboardingLinkMessage,
   extraAddedMessage,
   headerText,
@@ -41,7 +42,10 @@ import {
   submissionDecisionMessage,
   submissionReceiptMessage,
   teamInvitationMessage,
+  ticketTransferredMessage,
   ticketWithdrawnMessage,
+  waitlistJoinedMessage,
+  waitlistOfferMessage,
   type EmailMessage,
 } from './email.js';
 import { CODE_TTL_MINUTES } from './otp-core.js';
@@ -67,6 +71,9 @@ export type SenderName =
   | 'sendInvoiceRaised'
   | 'sendRefundConfirmation'
   | 'sendTicketWithdrawn'
+  | 'sendTicketTransferred'
+  | 'sendWaitlistJoined'
+  | 'sendWaitlistOffer'
   | 'sendSignInCode'
   | 'sendBulkMessage'
   | 'sendSubmissionReceipt'
@@ -76,6 +83,7 @@ export type SenderName =
   | 'sendTeamInvitation'
   | 'sendConsentRequest'
   | 'sendExhibitorLeadLink'
+  | 'sendCertificateLink'
   | 'sendSponsorOnboardingLink'
   | 'sendBlogSignInCode'
   | 'sendBlogInvitation'
@@ -446,6 +454,47 @@ export const EMAIL_FORMATS: EmailFormat[] = [
     to: 'The person holding the passed-on ticket',
     variants: [v('default', 'Cancelled', () => ticketWithdrawnMessage({ to: SAMPLE_TO, name: ATTENDEE, ticketType: 'Main Conference' }))],
   },
+  {
+    id: 'ticket-transferred',
+    name: 'Ticket transferred',
+    template: 'ticket-transferred',
+    sender: 'sendTicketTransferred',
+    when: 'When a ticket is transferred to someone else, by its holder or by an organizer.',
+    to: 'The person who held the ticket',
+    variants: [
+      v('default', 'Transferred', () =>
+        ticketTransferredMessage({ to: SAMPLE_TO, name: ATTENDEE, toName: 'Sam Rivera', ticketType: 'Main Conference' }),
+      ),
+    ],
+  },
+  {
+    id: 'waitlist-joined',
+    name: 'Waitlist joined',
+    template: 'waitlist-joined',
+    sender: 'sendWaitlistJoined',
+    when: 'When someone joins the waitlist for a sold-out ticket on the website.',
+    to: 'Whoever joined',
+    variants: [v('default', 'Joined', () => waitlistJoinedMessage({ to: SAMPLE_TO, name: ATTENDEE, tierName: 'Main Conference' }))],
+  },
+  {
+    id: 'waitlist-offer',
+    name: 'Waitlist seat offered',
+    template: 'waitlist-offer',
+    sender: 'sendWaitlistOffer',
+    when: 'When an organizer offers a seat to someone on the waitlist.',
+    to: 'The person the seat is offered to',
+    variants: [
+      v('default', 'Offer', () =>
+        waitlistOfferMessage({
+          to: SAMPLE_TO,
+          name: ATTENDEE,
+          tierName: 'Main Conference',
+          claimUrl: `${publicSiteOrigin()}/tickets?w=sample`,
+          expiresLabel: 'April 2, 2027 at 5:00 PM EDT',
+        }),
+      ),
+    ],
+  },
 
   // ── Sign-in codes ────────────────────────────────────────────────────────
   {
@@ -590,6 +639,26 @@ export const EMAIL_FORMATS: EmailFormat[] = [
       ),
       v('no-booth', 'No stand number yet', () =>
         exhibitorLeadLinkMessage({ companyName: COMPANY, contactName: 'Sample Exhibitor', link: site('/exhibitor/SAMPLE') }),
+      ),
+    ],
+  },
+  {
+    id: 'certificate-link',
+    name: 'Certificate link',
+    template: 'certificate-link',
+    sender: 'sendCertificateLink',
+    when: 'When you press Email certificates on Attendees > Certificates. One email per person.',
+    to: 'Each certificate holder',
+    variants: [
+      v('one', 'One certificate', () =>
+        certificateLinkMessage({ name: 'Sample Attendee', link: site('/certificate/SAMPLE'), titles: ['Certificate of Attendance'] }),
+      ),
+      v('two', 'Attendance and CE', () =>
+        certificateLinkMessage({
+          name: 'Sample Attendee',
+          link: site('/certificate/SAMPLE'),
+          titles: ['Certificate of Attendance', 'Certificate of Continuing Education'],
+        }),
       ),
     ],
   },

@@ -11,6 +11,7 @@ import { fulfilOrder } from '@/lib/fulfil-order';
 import { mintOrderToken } from '@/lib/order-token';
 import { siteOrigin, stripe, stripeEnabled } from '@/lib/stripe';
 import { nextSaleChange, tierById, tierFulfilment } from '@/lib/catalogue';
+import { offerFromToken, withWaitlistClaim } from '@/lib/registration-policy';
 import { checkoutExpiresAt } from '@/lib/checkout-expiry';
 import { checkExtraSeats } from '@/lib/extras-check';
 import { orderSeatsForExtras } from '@kgc/shared';
@@ -477,7 +478,14 @@ export async function startCheckout(
     };
   }
 
-  const prepared = await prepareCheckout(form);
+  /**
+   * An offer link from the waitlist (T567). The seat it holds is counted as
+   * taken for everybody else; inside this scope the catalogue leaves it out,
+   * so the person it was offered to can buy it. A token that is bad, expired
+   * or already used has no effect.
+   */
+  const offer = await offerFromToken(String(form.get('waitlist') ?? '') || undefined);
+  const prepared = await withWaitlistClaim(offer?.id, () => prepareCheckout(form));
   if (!('ok' in prepared)) return prepared;
   const { name, email, seats, tiers, primary, answersRef, campaignCode, referral, origin, feeCents, pricing, merch } = prepared;
 
@@ -661,6 +669,8 @@ export async function startCheckout(
         // characters per value, and a long-text answer would silently truncate.
         ...(answersRef ? { answersRef } : {}),
         ...merchMetadata(merchRef, merch),
+        // The waitlist row whose held seat this buys; fulfilment marks it bought.
+        ...(offer ? { waitlistId: offer.id } : {}),
       },
       success_url: `${origin}/checkout/return?session_id={CHECKOUT_SESSION_ID}`,
       // Back to the checkout page with the tier intact, not to `/tickets`,

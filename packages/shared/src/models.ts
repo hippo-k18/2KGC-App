@@ -2379,6 +2379,8 @@ export interface EmailLogDoc {
     | "exhibitor-lead-link"
     /** A sponsor's onboarding form link (T523), only when a sponsor manager presses "Email it". */
     | "sponsor-onboarding-link"
+    /** T567. One holder's link to their certificates, from the dashboard's Email certificates. */
+    | "certificate-link"
     /** The blog editor's six-digit sign-in code. Never carries the code itself. */
     | "blog-sign-in-code"
     /** The organizer dashboard's sign-in or confirmation code. Never carries the code. */
@@ -2391,6 +2393,12 @@ export interface EmailLogDoc {
     | "blog-review-request"
     /** An editor published a post or sent it back: the row for its writer. */
     | "blog-review-decision"
+    /** T567: the person who handed a ticket on, told it no longer admits them. */
+    | "ticket-transferred"
+    /** T567: somebody joined the waitlist for a sold-out ticket. */
+    | "waitlist-joined"
+    /** T567: a seat was offered to somebody on the waitlist, with a time-limited link. */
+    | "waitlist-offer"
     /**
      * The KGC 2027 call for papers (T249), Min's emails by her own numbers:
      * E1 on submission, E2 on acceptance, E3 the nudge five days later, the two
@@ -4339,6 +4347,66 @@ export interface CertificateDoc extends BaseDoc {
   issuedAt: Timestamp;
   /** The allowlisted organizer identity, as every other audited write records it. */
   issuedBy: string;
+  /**
+   * T567. The template this was issued from. Absent on a certificate issued
+   * before templates existed, which is keyed `certificates/{registrationId}`
+   * and read as the attendance template. New ones are keyed
+   * `certificateDocId(templateId, registrationId)`.
+   */
+  templateId?: string;
+  /** T567. Absent means `attendance`. */
+  kind?: CertificateKind;
+  /** T567. The heading printed, pinned: "Certificate of Attendance". */
+  title?: string;
+  /** T567. CE credit in minutes, pinned at issue. Only on `kind: 'ce'`. */
+  ceMinutes?: number;
+  /** T567. The short reference printed on it, e.g. `KGC27-7QF2-K9MX`. */
+  certificateCode?: string;
+  /**
+   * T567. When the holder was last emailed their certificate link. Email
+   * certificates skips anybody whose certificates all carry one, so pressing
+   * it twice does not write to them twice.
+   */
+  emailedAt?: Timestamp;
+}
+
+/** T567. What a certificate states. */
+export type CertificateKind = "attendance" | "ce";
+
+/** T567. What makes somebody eligible for a template's certificate. */
+export type CertificateRule = "door" | "sessions" | "survey";
+
+/**
+ * `certificateTemplates/{templateId}` (T567): one certificate an organizer
+ * issues, with its wording, signatory and issue rule. Server-only.
+ *
+ * The id is a short slug (`attendance`, `ce`) and is part of every issued
+ * certificate's document id, so it never changes once anything is issued.
+ */
+export interface CertificateTemplateDoc extends BaseDoc {
+  kind: CertificateKind;
+  title: string;
+  statement: string;
+  signatoryName: string;
+  signatoryRole: string;
+  /** Same two forms as `CertificateDoc.logoUrl`. Absent prints no mark. */
+  logoUrl?: string;
+  rule: CertificateRule;
+  /** `rule: 'sessions'`: at least this many session check-ins. */
+  minSessions?: number;
+  /** `rule: 'survey'`: the survey whose respondents qualify. */
+  surveyId?: string;
+  /**
+   * Only holders of this ticket type qualify, on its own, as an extra or
+   * inside a bundle. The CE template sets `continuing-education`.
+   */
+  requiresTierId?: string;
+  /**
+   * CE credit, fixed per certificate, in minutes. Absent or 0 means the
+   * scheduled length of the sessions the person was counted into.
+   */
+  ceMinutes?: number;
+  updatedBy?: string;
 }
 
 /**
@@ -4499,4 +4567,60 @@ export interface FeedbackLimitDoc {
   count: number;
   /** The `feedback/{id}` this write admitted. */
   lastId: string;
+}
+
+/**
+ * `ticketTransfers/{id}` (T567): one row per ticket handed from one person to
+ * another, by the holder on `/order/{token}` or by an organizer on Attendees.
+ *
+ * Server-only, no rules match block. The registrations carry `transferredTo`
+ * and `transferredFrom` already; this is the history the dashboard lists, with
+ * who did it and how, which the two registrations cannot say on their own.
+ */
+export interface TicketTransferDoc {
+  eventId: string;
+  fromRegistrationId: string;
+  toRegistrationId: string;
+  fromEmail: string;
+  fromName?: string;
+  toEmail: string;
+  toName: string;
+  ticketType?: string;
+  /** `attendee` from the order page, `organizer` from the dashboard. */
+  via: "attendee" | "organizer";
+  /** The organizer's address, or the old holder's for a self-serve transfer. */
+  actor: string;
+  /** True when an organizer transferred past the deadline or with transfers off. */
+  override?: boolean;
+  createdAt: Timestamp;
+}
+
+/**
+ * `waitlist/{id}` (T567): somebody waiting for a seat on a sold-out ticket.
+ * The id is `wl_` + sha256(email + tier), so joining twice is one row.
+ *
+ * Server-only, no rules match block: it holds names and addresses.
+ *
+ * An `offered` row holds one seat on its tier until `offerExpiresAt`: the
+ * website counts it as taken for everybody except the holder of the offer
+ * link. Expiry is read at request time, so nothing has to run to free it.
+ */
+export interface WaitlistEntryDoc {
+  eventId: string;
+  ticketTypeId: string;
+  /** The tier's name when they joined, for the list and the emails. */
+  tierName: string;
+  email: string;
+  name: string;
+  status: "waiting" | "offered" | "purchased" | "removed";
+  offeredAt?: Timestamp;
+  offerExpiresAt?: Timestamp;
+  offeredBy?: string;
+  /** How many times a seat has been offered to this row. */
+  offers?: number;
+  /** The order that bought the offered seat. */
+  orderId?: string;
+  purchasedAt?: Timestamp;
+  createdAt: Timestamp;
+  updatedAt: Timestamp;
 }

@@ -91,6 +91,7 @@ export async function fulfilCheckoutSession(input: {
       typeof paymentIntent === 'string' ? paymentIntent : (paymentIntent?.id ?? undefined),
     stripeChargeId: detail.chargeId,
     merch: await merchFromMetadata(session.metadata),
+    waitlistId: session.metadata?.waitlistId || undefined,
   });
 }
 

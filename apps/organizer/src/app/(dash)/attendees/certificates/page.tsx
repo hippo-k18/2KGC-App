@@ -1,38 +1,39 @@
 import Link from 'next/link';
-import { EVENT } from '@kgc/shared';
+import { CERTIFICATE_RULE_LABEL, EVENT, planCertificates, TIME_ZONE, type CertificateTemplate } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { attendeeAttendance, formatHours } from '@/lib/attendance';
-import { lastWording, listCertificates } from '@/lib/certificates';
+import { certificateFacts } from '@/lib/certificate-candidates';
+import { listCertificates, listTemplates } from '@/lib/certificates';
+import { listSurveys } from '@/lib/surveys';
 import { DEFAULT_LIST_ID, listRegistrations, listStations, recentCheckIns } from '@/lib/checkin';
 import { ROUTES } from '@/lib/nav';
 import { Email, GapPanel, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../ui';
 import { PrintButton } from '../name-badges/print-button';
-import { IssueForm } from './issue-form';
+import { EmailCertificatesForm, TemplateForm } from './issue-form';
+
+/** The calendar day in New York: an evening issue printed as tomorrow's date is wrong on paper. */
+const eventDay = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE }).format(new Date(iso));
 
 export const dynamic = 'force-dynamic';
 
 /**
  * Attendees › Certificates.
  *
- * Attendance certificates are the feature that makes an event billable for
- * anyone claiming CPE or CE credit. This screen issues them and prints them.
+ * Attendance and continuing-education certificates, as Whova has them (T567):
+ * templates with an issue rule, issued as pinned documents, which attendees
+ * download as PDF from the app (Me > Certificates) or from the link Email
+ * certificates sends them. The PDF is made by the website
+ * (`apps/web/src/lib/certificate-pdf-core.ts`).
  *
- * ── Issue, then print — two steps on purpose ────────────────────────────────
+ * ── Issue, then share ───────────────────────────────────────────────────────
  *
- * Issuing writes `certificates/{registrationId}` with the hours, the sessions,
- * the wording and the signatory copied in. The sheet below renders from those
- * documents rather than from live attendance, so a scan landing afterwards
- * cannot silently change what the paper in somebody's file says. Re-issuing
- * overwrites — one authoritative statement per person — and the audit log keeps
- * the count and the wording of every run.
- *
- * ── The printer is the browser, as it is for name badges ────────────────────
- *
- * `window.print()` and a `@media print` block, no PDF library and nothing to
- * install on the machine at the desk. What that does *not* give is a thousand
- * individually addressed emails: this dashboard has no per-recipient send
- * queue, and the honest position is that certificates here are printed or saved
- * to PDF by the browser and distributed by whoever handles the mailing list.
+ * Issuing writes `certificates/{templateId}__{registrationId}` with the hours,
+ * the sessions, the wording and the signatory copied in. Everything renders
+ * from those documents rather than from live attendance, so a scan landing
+ * afterwards cannot silently change what the paper in somebody's file says.
+ * Re-issuing overwrites (one statement per person per template) and the audit
+ * log keeps the count and the wording of every run. The printable sheet below
+ * is kept for a desk that hands out paper.
  */
 export default async function CertificatesPage() {
   await requireOrganizer();
@@ -43,21 +44,32 @@ export default async function CertificatesPage() {
    * the emulator does not enforce indexes, so it would pass here and fail in
    * production with `failed-precondition`. Counting happens in memory.
    */
-  const [registrations, stations, hours, issued] = await Promise.all([
+  const [registrations, stations, hours, issued, surveys] = await Promise.all([
     listRegistrations(),
     listStations(),
     attendeeAttendance(),
     listCertificates(),
+    listSurveys(),
   ]);
+  const templates = await listTemplates(issued);
+  const facts = await certificateFacts(templates, hours);
+  const qualifying = new Map(
+    templates.map((t) => [t.id, planCertificates(t, facts.candidates, facts.tiers).length]),
+  );
+  const holders = new Map<string, boolean>();
+  for (const c of issued) holders.set(c.registrationId, (holders.get(c.registrationId) ?? true) && Boolean(c.emailedAt));
+  const notEmailed = [...holders.values()].filter((done) => !done).length;
+  const ruleLine = (t: CertificateTemplate) =>
+    t.rule === 'sessions'
+      ? `${CERTIFICATE_RULE_LABEL.sessions}: at least ${t.minSessions ?? 1}`
+      : t.rule === 'survey'
+        ? `${CERTIFICATE_RULE_LABEL.survey}: ${surveys.find((s) => s.id === t.surveyId)?.title ?? 'none picked'}`
+        : CERTIFICATE_RULE_LABEL.door;
   const rows = registrations.map((r) => r.row);
   const { total: attended } = await recentCheckIns(DEFAULT_LIST_ID, rows, stations);
 
   const active = rows.filter((r) => r.status === 'active');
   const totalMinutes = hours.rows.reduce((n, r) => n + r.minutes, 0);
-  const wording = lastWording(issued);
-
-  const issuedIds = new Set(issued.map((c) => c.registrationId));
-  const notYetIssued = hours.rows.filter((r) => !issuedIds.has(r.registration.id)).length;
 
   return (
     <>
@@ -98,9 +110,10 @@ export default async function CertificatesPage() {
         title="Certificates"
         info={
           <>
-            <strong>Printed here, not emailed</strong>
+            <strong>How attendees get them</strong>
             <p>
-              Certificates are printed or saved as PDF from your browser. They are not emailed.
+              Issued certificates appear in the app under Me &gt; Certificates as a PDF. Email
+              certificates sends each holder a link to the same PDFs.
             </p>
             <p>
               Hours are each session&rsquo;s scheduled length. Only sessions with check-in opened
@@ -126,14 +139,14 @@ export default async function CertificatesPage() {
       <StatTiles
         tiles={[
           {
-            label: 'Qualify',
+            label: 'In sessions',
             value: hours.rows.length,
             sub: `counted into a session · ${hours.tracked} of ${hours.live} rooms had a door`,
           },
           {
             label: 'Issued',
             value: issued.length,
-            sub: notYetIssued > 0 ? `${notYetIssued} qualify and have none` : 'everyone who qualifies',
+            sub: `to ${holders.size} ${holders.size === 1 ? 'person' : 'people'} · ${notEmailed} not emailed`,
           },
           {
             label: 'Hours certified',
@@ -148,19 +161,31 @@ export default async function CertificatesPage() {
         ]}
       />
 
+      {templates.map((t) => (
+        <Panel key={t.id}>
+          <h2 className="section-header">
+            {t.title}{' '}
+            <Tag color={t.kind === 'ce' ? 'blue' : 'green'} small>
+              {t.kind === 'ce' ? 'Continuing Education' : 'Attendance'}
+            </Tag>
+          </h2>
+          <p className="body-2">
+            {ruleLine(t)}
+            {t.requiresTierId ? '. Continuing education units holders only' : ''}. {qualifying.get(t.id) ?? 0}{' '}
+            {(qualifying.get(t.id) ?? 0) === 1 ? 'person qualifies' : 'people qualify'} now;{' '}
+            {issued.filter((c) => c.templateId === t.id).length} issued.
+          </p>
+          <TemplateForm
+            template={t}
+            surveys={surveys.map((s) => ({ id: s.id, title: s.title }))}
+            qualifying={qualifying.get(t.id) ?? 0}
+          />
+        </Panel>
+      ))}
+
       <Panel>
-        <h2 className="section-header">Issue</h2>
-        <p className="body-2">
-          Issues one certificate to each attendee counted into at least one session, with their
-          hours and session titles as of now. Issue again after more scans to update everyone.
-        </p>
-        <IssueForm
-          statement={wording.statement}
-          signatoryName={wording.signatoryName}
-          signatoryRole={wording.signatoryRole}
-          logoUrl={wording.logoUrl}
-          qualifying={hours.rows.length}
-        />
+        <h2 className="section-header">Email certificates</h2>
+        <EmailCertificatesForm pending={notEmailed} />
       </Panel>
 
       <Panel>
@@ -191,7 +216,7 @@ export default async function CertificatesPage() {
               { key: 'i', label: 'Certificate', className: 'cell-fill' },
             ]}
             rows={hours.rows.map((r) => {
-              const cert = issued.find((c) => c.registrationId === r.registration.id);
+              const cert = issued.find((c) => c.registrationId === r.registration.id && c.kind === 'attendance');
               return [
                 <span key="n">
                   <strong>{r.registration.name}</strong>
@@ -207,7 +232,7 @@ export default async function CertificatesPage() {
                     <Tag color="green" small>
                       issued
                     </Tag>{' '}
-                    {cert.issuedAt ? cert.issuedAt.slice(0, 10) : ''}
+                    {cert.issuedAt ? eventDay(cert.issuedAt) : ''}
                     {cert.minutes !== r.minutes ? (
                       /*
                         The certificate is a frozen statement, so a later scan
@@ -240,7 +265,7 @@ export default async function CertificatesPage() {
           </p>
           <div className="cert-sheet">
             {issued.map((c) => (
-              <div className="cert" key={c.registrationId}>
+              <div className="cert" key={c.id}>
                 {/*
                   A plain `<img>` rather than `next/image`: this element is
                   printed, and the optimiser's srcset plus lazy loading are two
@@ -255,13 +280,17 @@ export default async function CertificatesPage() {
                   <img className="cert-logo" src={c.logoUrl} alt="" />
                 ) : null}
                 <div className="cert-event">{EVENT.name}</div>
-                <div className="cert-kind">Certificate of Attendance</div>
+                <div className="cert-kind">{c.title}</div>
                 <div className="cert-name">{c.name}</div>
                 <p className="cert-statement">{c.statement}</p>
-                <div className="cert-hours">
-                  {formatHours(c.minutes)} across {c.sessionTitles.length}{' '}
-                  {c.sessionTitles.length === 1 ? 'session' : 'sessions'}
-                </div>
+                {c.kind === 'ce' && c.ceMinutes ? (
+                  <div className="cert-hours">Continuing education credit: {formatHours(c.ceMinutes)}</div>
+                ) : c.minutes > 0 ? (
+                  <div className="cert-hours">
+                    {formatHours(c.minutes)} across {c.sessionTitles.length}{' '}
+                    {c.sessionTitles.length === 1 ? 'session' : 'sessions'}
+                  </div>
+                ) : null}
                 {c.sessionTitles.length > 0 ? (
                   <p className="cert-sessions muted">{c.sessionTitles.join(' · ')}</p>
                 ) : null}
@@ -276,8 +305,9 @@ export default async function CertificatesPage() {
                     ) : null}
                   </div>
                   <div className="cert-sign" style={{ textAlign: 'right' }}>
-                    Issued {c.issuedAt ? c.issuedAt.slice(0, 10) : '—'}
+                    Issued {c.issuedAt ? eventDay(c.issuedAt) : '—'}
                     <div className="muted">{EVENT.venue}</div>
+                    <div className="muted">Certificate ID {c.certificateCode}</div>
                   </div>
                 </div>
               </div>
@@ -290,15 +320,9 @@ export default async function CertificatesPage() {
         <h2 className="section-header">Not built here</h2>
         <ul className="body-2" style={{ paddingLeft: 18 }}>
           <li>
-            <strong>Sending them.</strong> Issued and printable; not mailed. A per-attendee PDF
-            posted to a thousand addresses is a job for a queue with per-recipient status and
-            bounce handling, and this dashboard has none — the transactional path in{' '}
-            <code>@kgc/scripts/src/lib</code> sends one template to one address at a time.
-          </li>
-          <li>
             <strong>Time in the seat, as opposed to time at the door.</strong> Hours are the
             session&apos;s <em>scheduled</em> length. A departure is not recorded anywhere, so the
-            number cannot be narrowed; closing this needs Checkout — an append-only movement log
+            number cannot be narrowed; closing this needs Checkout, an append-only movement log
             beside <code>checkIns</code> and a direction on the scanner.
           </li>
           <li>
@@ -307,9 +331,13 @@ export default async function CertificatesPage() {
             scanned, which is when it is still fixable.
           </li>
           <li>
-            <strong>Self-serve download.</strong> Whova lets an attendee fetch their own
-            certificate. That is a route in the app plus a rule allowing a holder to read their own
-            attendance, and today <code>checkIns</code> has no client rule at all.
+            <strong>Names outside Western European letters.</strong> The PDF uses a standard font,
+            so accents outside it are dropped and other scripts print as &ldquo;?&rdquo;. A bundled
+            Unicode font would fix it.
+          </li>
+          <li>
+            <strong>Issuing on its own.</strong> Whova can issue the moment a rule is met. Here an
+            organizer presses Issue; nothing runs on a timer.
           </li>
         </ul>
       </GapPanel>

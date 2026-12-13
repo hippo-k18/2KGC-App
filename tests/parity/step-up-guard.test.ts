@@ -83,6 +83,11 @@ const GUARDED: { what: string; file: string; action: string }[] = [
     action: 'sendCloseDecisionsAction',
   },
   {
+    what: 'emailing certificate links to every holder (T567)',
+    file: 'apps/organizer/src/app/(dash)/attendees/certificates/actions.ts',
+    action: 'emailCertificatesAction',
+  },
+  {
     what: 'mailing the call-for-papers mid-point note (E6)',
     file: 'apps/organizer/src/app/(dash)/content/call-for-speakers-abstracts/rolling-review/actions.ts',
     action: 'sendStillOpenAction',

@@ -396,6 +396,9 @@ export interface AuditEntry {
     | 'attendee.ticketType'
     | 'attendee.confirmation'
     | 'attendee.reissueQr'
+    /** T567: a seat held for somebody on the waitlist, and a row taken off it. */
+    | 'waitlist.offer'
+    | 'waitlist.remove'
     /**
      * Everything held about one person, destroyed on request.
      *
@@ -445,6 +448,8 @@ export interface AuditEntry {
      * organizer" has to survive a later recount that changes the number.
      */
     | 'certificate.issue'
+    | 'certificate.template.save'
+    | 'certificate.email'
     /**
      * The call for abstracts.
      *

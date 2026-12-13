@@ -70,6 +70,12 @@ export const SETTINGS_KEYS = {
   appContent: "appContent",
   /** Attendees > Name Badges: the badge a kiosk or a reprint prints (T535). Not public. */
   badgeLayout: "badgeLayout",
+  /**
+   * Tickets > 1.7 Registration Settings (T567): ticket transfers by the holder,
+   * and the waitlist for sold-out tickets. Not public; the website reads it
+   * with the Admin SDK.
+   */
+  registrationPolicy: "registrationPolicy",
 } as const;
 
 /**
@@ -202,6 +208,21 @@ export interface BadgeLayoutSettings {
   showLogo: boolean;
 }
 
+/**
+ * `settings/registrationPolicy` (T567).
+ *
+ * `transferDeadline` is a day in the event's time zone (`YYYY-MM-DD`), and a
+ * holder can transfer until the end of it. Blank means no deadline. An
+ * organizer can always transfer from Attendees, whatever these say.
+ */
+export interface RegistrationPolicySettings {
+  transfersEnabled: boolean;
+  transferDeadline: string;
+  waitlistEnabled: boolean;
+  /** How long an offered seat is held for the person it was offered to. */
+  waitlistOfferHours: number;
+}
+
 /** Key → value shape. The map every install indexes to get a typed bag. */
 export interface SettingsValues {
   branding: BrandingSettings;
@@ -212,6 +233,7 @@ export interface SettingsValues {
   attendeeCategories: AttendeeCategorySettings;
   appContent: AppContentSettings;
   badgeLayout: BadgeLayoutSettings;
+  registrationPolicy: RegistrationPolicySettings;
 }
 
 /**
@@ -277,6 +299,8 @@ export const SETTINGS_DEFAULTS: SettingsValues = {
   attendeeCategories: { categories: DEFAULT_ATTENDEE_CATEGORIES, ticketRules: [] },
   appContent: { sources: APP_CONTENT_DEFAULTS },
   badgeLayout: { size: "4x3", showTitle: true, showCompany: true, showLogo: true },
+  // Both off until an organizer switches them on.
+  registrationPolicy: { transfersEnabled: false, transferDeadline: "", waitlistEnabled: false, waitlistOfferHours: 48 },
 };
 
 /** The installs that can read a settings document. */
@@ -634,6 +658,28 @@ export const SETTINGS_REGISTER: Register = {
     showTitle: { status: "live", readers: ["organizer"], why: "The kiosk's badge and the desk's reprint." },
     showCompany: { status: "live", readers: ["organizer"], why: "The kiosk's badge and the desk's reprint." },
     showLogo: { status: "live", readers: ["organizer"], why: "The kiosk's badge and the desk's reprint." },
+  },
+  registrationPolicy: {
+    transfersEnabled: {
+      status: "live",
+      readers: ["organizer", "web"],
+      why: "On, the ticket page (/order/{token}) offers Transfer this ticket to the holder.",
+    },
+    transferDeadline: {
+      status: "live",
+      readers: ["organizer", "web"],
+      why: "The last day, in the event's time zone, a holder can transfer their own ticket.",
+    },
+    waitlistEnabled: {
+      status: "live",
+      readers: ["organizer", "web"],
+      why: "On, a sold-out ticket on the website shows Join the waitlist.",
+    },
+    waitlistOfferHours: {
+      status: "live",
+      readers: ["organizer", "web"],
+      why: "How long a seat offered to the waitlist is held before it goes back on sale.",
+    },
   },
 };
 

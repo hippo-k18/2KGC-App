@@ -67,6 +67,7 @@ export const RESERVED_PAGE_SLUGS: readonly string[] = [
   "blog",
   "blog-media",
   "call-for-posters",
+  "certificate",
   "checkout",
   "code-of-conduct",
   "community",

@@ -284,6 +284,13 @@ export default function MeScreen() {
             onPress={() => router.push('/me/schedule')}
             chevron
           />
+          <ListRow
+            leading={<IconTile icon="doc.text" />}
+            leadingSize={ICON_TILE}
+            title="Certificates"
+            onPress={() => router.push('/me/certificates')}
+            chevron
+          />
           {messagingEnabled ? (
             <ListRow
               leading={<IconTile icon="bubble.left" />}
