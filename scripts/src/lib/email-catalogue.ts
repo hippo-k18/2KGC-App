@@ -598,7 +598,7 @@ export const EMAIL_FORMATS: EmailFormat[] = [
     name: 'Sponsor onboarding link',
     template: 'sponsor-onboarding-link',
     sender: 'sendSponsorOnboardingLink',
-    when: 'Only when a sponsor manager presses Email it in Sponsor Manager. Each press sends a new link and stops the older ones.',
+    when: 'Never while sponsor onboarding links are off (since 2026-12-12). When on: only when a sponsor manager presses Email it in Sponsor Manager. Each press sends a new link and stops the older ones.',
     to: 'The address the sponsor manager types',
     variants: [
       v('named', 'With a contact name', () =>

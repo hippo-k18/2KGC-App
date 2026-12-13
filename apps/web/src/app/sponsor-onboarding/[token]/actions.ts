@@ -1,6 +1,8 @@
 'use server';
 
 import { redirect } from 'next/navigation';
+import { SPONSOR_SELF_ONBOARDING } from '@kgc/shared';
+import { SITE } from '@/lib/site';
 import { readDraftForm } from '@/lib/sponsor-onboarding-core';
 import {
   removeSponsorDraftLogo,
@@ -20,8 +22,16 @@ import {
 
 const pageOf = (token: string) => `/sponsor-onboarding/${encodeURIComponent(token)}`;
 
+/**
+ * T551: while `SPONSOR_SELF_ONBOARDING` is off every action refuses before it
+ * reads the token. The save redirects to the page, which is a 404; the logo
+ * buttons say why. The store refuses again underneath.
+ */
+const OFF_MESSAGE = `The KGC team now fills in sponsor details. Email them to ${SITE.contactEmail}.`;
+
 export async function saveDraftAction(formData: FormData): Promise<void> {
   const token = String(formData.get('token') ?? '');
+  if (!SPONSOR_SELF_ONBOARDING) redirect(pageOf(token));
   const submit = formData.get('intent') === 'submit';
 
   let target: string;
@@ -61,6 +71,7 @@ export interface LogoResult {
 }
 
 export async function uploadLogoAction(formData: FormData): Promise<LogoResult> {
+  if (!SPONSOR_SELF_ONBOARDING) return { ok: false, message: OFF_MESSAGE };
   const token = String(formData.get('token') ?? '');
   const file = formData.get('file');
   if (!(file instanceof File)) return { ok: false, message: 'Choose an image first.' };
@@ -82,6 +93,7 @@ export async function uploadLogoAction(formData: FormData): Promise<LogoResult> 
 }
 
 export async function removeLogoAction(token: string): Promise<LogoResult> {
+  if (!SPONSOR_SELF_ONBOARDING) return { ok: false, message: OFF_MESSAGE };
   try {
     const result = await removeSponsorDraftLogo(token);
     if (result.outcome === 'removed') return { ok: true, message: 'Logo removed.' };

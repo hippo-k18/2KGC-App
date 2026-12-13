@@ -1,6 +1,12 @@
 /* eslint-disable @next/next/no-img-element */
 import Link from 'next/link';
-import { ONBOARDING_LABELS, TIME_ZONE, groupSponsorsByTier, type SponsorOnboardingStatus } from '@kgc/shared';
+import {
+  ONBOARDING_LABELS,
+  SPONSOR_SELF_ONBOARDING,
+  TIME_ZONE,
+  groupSponsorsByTier,
+  type SponsorOnboardingStatus,
+} from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { getSponsor, listSponsors, type SponsorRow } from '@/lib/data';
 import { sponsorTiers } from '@/lib/event';
@@ -299,7 +305,14 @@ export default async function SponsorManagerPage({
   const reportId = typeof sp.report === 'string' ? sp.report : undefined;
   const creating = typeof sp.new === 'string';
   const importing = sp.tab === 'import';
-  const inviting = typeof sp.invite === 'string';
+  /*
+   * T551: with sponsor self-onboarding off (`SPONSOR_SELF_ONBOARDING` in
+   * `@kgc/shared`), this screen shows no invite button, no onboarding panel,
+   * no status tags and no draft review, and `?invite=1` is the plain list.
+   * The team fills in every field on the sponsor's own form instead.
+   */
+  const selfOnboarding = SPONSOR_SELF_ONBOARDING;
+  const inviting = selfOnboarding && typeof sp.invite === 'string';
   const showArchived = sp.archived === '1';
   const justApproved = sp.approved === 'new' || sp.approved === '1' ? sp.approved : null;
 
@@ -311,11 +324,16 @@ export default async function SponsorManagerPage({
   const sponsors = everyone.filter((s) => s.archived === showArchived);
   const editing = editId ? await getSponsor(editId) : null;
   const showForm = creating || Boolean(editing);
-  const invites = await listInvites();
+  const invites = selfOnboarding ? await listInvites() : [];
   const onboarding = onboardingBySponsor(invites);
   const sponsorIds = new Set(everyone.map((s) => s.id));
   const pendingNew = invites.filter((i) => !sponsorIds.has(i.sponsorId) && i.status !== 'revoked');
-  const staff = editing ? ((await getSponsorContacts(editing.id))?.staff ?? []) : [];
+  const contactsDoc = editing ? await getSponsorContacts(editing.id) : null;
+  const staff = contactsDoc?.staff ?? [];
+  const requests = {
+    ...(contactsDoc?.boothNeeds ? { boothNeeds: contactsDoc.boothNeeds } : {}),
+    ...(contactsDoc?.sessionTitle ? { sessionTitle: contactsDoc.sessionTitle } : {}),
+  };
   const sessionChoices = editing ? await listSessionChoices() : [];
   const sponsorNames = Object.fromEntries(everyone.map((s) => [s.id, s.name]));
   /*
@@ -355,9 +373,11 @@ export default async function SponsorManagerPage({
             </Link>
           ) : (
             <span style={{ display: 'flex', gap: 8 }}>
-              <Link href="?invite=1" className="whova-btn-main secondary">
-                Invite sponsor
-              </Link>
+              {selfOnboarding ? (
+                <Link href="?invite=1" className="whova-btn-main secondary">
+                  Invite sponsor
+                </Link>
+              ) : null}
               <Link href="?new=1" className="whova-btn-main primary">
                 + Add sponsor
               </Link>
@@ -448,17 +468,21 @@ export default async function SponsorManagerPage({
             <h2 style={{ fontSize: 15, marginTop: 0 }}>
               {editing ? `Edit ${editing.name}` : 'New sponsor'}
             </h2>
-            <SponsorForm existing={formValues} tiers={tiers} staff={staff} />
+            <SponsorForm existing={formValues} tiers={tiers} staff={staff} requests={requests} />
             {editing ? (
               <>
-                <h2 className="section-header" style={{ marginTop: 28 }}>Onboarding</h2>
-                <SponsorOnboardingPanel
-                  sponsorId={editing.id}
-                  invites={invites.filter((i) => i.sponsorId === editing.id).map((r) => inviteView(r, now))}
-                  contactEmail={editing.contactEmail}
-                  contactName={editing.contactName}
-                  staff={staff.map((p) => ({ name: p.name, email: p.email }))}
-                />
+                {selfOnboarding ? (
+                  <>
+                    <h2 className="section-header" style={{ marginTop: 28 }}>Onboarding</h2>
+                    <SponsorOnboardingPanel
+                      sponsorId={editing.id}
+                      invites={invites.filter((i) => i.sponsorId === editing.id).map((r) => inviteView(r, now))}
+                      contactEmail={editing.contactEmail}
+                      contactName={editing.contactName}
+                      staff={staff.map((p) => ({ name: p.name, email: p.email }))}
+                    />
+                  </>
+                ) : null}
 
                 <h2 className="section-header" style={{ marginTop: 28 }}>Sponsored sessions</h2>
                 <p className="body-2" style={{ marginTop: 0 }}>
@@ -490,7 +514,7 @@ export default async function SponsorManagerPage({
                 <Link href="?archived=1">Show archived ({archivedCount})</Link>
               ) : null}
             </p>
-            {!showArchived && pendingNew.length ? (
+            {selfOnboarding && !showArchived && pendingNew.length ? (
               <Banner kind="info">
                 {pendingNew.length} {pendingNew.length === 1 ? 'new sponsor is' : 'new sponsors are'} onboarding.{' '}
                 <Link href="?invite=1">See their forms</Link>.

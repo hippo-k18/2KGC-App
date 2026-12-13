@@ -6,6 +6,7 @@ import { getStorage } from 'firebase-admin/storage';
 import {
   COLLECTIONS,
   EVENT_ID,
+  SPONSOR_SELF_ONBOARDING,
   inviteAccess,
   validateSponsorDraft,
   type SponsorDraft,
@@ -54,6 +55,16 @@ export interface InviteGrant {
 
 const invites = () => db().collection(COLLECTIONS.sponsorInvites);
 
+/**
+ * T551: while `SPONSOR_SELF_ONBOARDING` is off, no link opens, valid or not.
+ * Every entry point below checks this first, so the page is a 404 and the
+ * save, logo upload and logo removal all answer `closed` without reading the
+ * invite. Nothing stored is touched.
+ */
+export function selfOnboardingOpen(): boolean {
+  return SPONSOR_SELF_ONBOARDING;
+}
+
 /** The access check, on an invite already read. */
 function access(iat: number, invite: SponsorInviteDoc | null, nowMs = Date.now()) {
   return inviteAccess({ iat, nowMs, eventId: EVENT_ID, invite });
@@ -66,6 +77,7 @@ function access(iat: number, invite: SponsorInviteDoc | null, nowMs = Date.now()
  * sponsoring?" to anybody holding an old URL.
  */
 export async function openSponsorInvite(rawToken: string): Promise<InviteGrant | null> {
+  if (!selfOnboardingOpen()) return null;
   const payload = readSponsorToken(rawToken);
   if (!payload) return null;
   const snap = await invites().doc(payload.iid).get();
@@ -96,6 +108,7 @@ export async function saveSponsorDraft(
   form: SponsorDraftForm,
   opts: { submit: boolean },
 ): Promise<SaveOutcome> {
+  if (!selfOnboardingOpen()) return { outcome: 'closed' };
   const payload = readSponsorToken(rawToken);
   if (!payload) return { outcome: 'closed' };
 
@@ -222,6 +235,7 @@ export async function uploadSponsorDraftLogo(rawToken: string, file: File): Prom
 
 /** Take the logo off the draft and delete the file. */
 export async function removeSponsorDraftLogo(rawToken: string): Promise<LogoOutcome | { outcome: 'removed' }> {
+  if (!selfOnboardingOpen()) return { outcome: 'closed' };
   const payload = readSponsorToken(rawToken);
   if (!payload) return { outcome: 'closed' };
   const ref = invites().doc(payload.iid);

@@ -545,6 +545,13 @@ must not get one:
   emails, and the onboarding links with the drafts behind them. The www form at
   `/sponsor-onboarding/{token}` writes a draft; only a sponsor manager's
   approval on the dashboard copies it to `sponsors/{id}`.
+  ⚠️ **Switched off since 2026-12-12 (T551):** `SPONSOR_SELF_ONBOARDING` in
+  `packages/shared/src/sponsor-self-onboarding.ts` is `false`, so the KGC team
+  fills in every sponsor's details on Sponsor Manager's own form (booth needs
+  and talk title included, kept in `sponsorContacts`). The invite buttons,
+  links panel and draft review are hidden, the actions refuse, the email never
+  sends and `/sponsor-onboarding/{token}` is a 404. Flip the one constant to
+  bring it all back; nothing stored was deleted.
 
 **Sponsors and exhibitors are one list in the app (T523).** `SponsorDoc` gained
 optional `exhibitor`, `hidden`, `archivedAt` and `links`; `SessionDoc` and

@@ -1,5 +1,5 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { TeamRole } from '@kgc/shared';
+import { SPONSOR_SELF_ONBOARDING, type TeamRole } from '@kgc/shared';
 import { CALL_SESSION_TYPES } from '@kgc/scripts/src/lib/cfp-core';
 
 /**
@@ -49,7 +49,10 @@ export const ROLE_LABELS: Record<TeamRole, { label: string; covers: string }> = 
   // no webpages and no exhibitor lead desks.
   sponsorManager: {
     label: 'Sponsor manager',
-    covers: 'The Sponsor Center: sponsors, onboarding links, tiers and sponsor messages, and nothing else',
+    // T551: onboarding links are named only while they exist.
+    covers: SPONSOR_SELF_ONBOARDING
+      ? 'The Sponsor Center: sponsors, onboarding links, tiers and sponsor messages, and nothing else'
+      : 'The Sponsor Center: sponsors, tiers and sponsor messages, and nothing else',
   },
   checkin: { label: 'Check-in only', covers: 'Check-in & Checkout and nothing else' },
   // Was "Reviewer manager". The same role, renamed for the request of 2026-11-20 (T444):

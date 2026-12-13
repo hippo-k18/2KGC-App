@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { COLLECTIONS } from '@kgc/shared';
+import { COLLECTIONS, SPONSOR_SELF_ONBOARDING, selfOnboardingRefusal } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { getSponsor } from '@/lib/data';
 import { db } from '@/lib/firestore';
@@ -46,6 +46,17 @@ function failure(where: string, err: unknown): FormState {
 }
 
 const str = (fd: FormData, k: string) => String(fd.get(k) ?? '').trim();
+
+/**
+ * T551: the onboarding actions refuse while `SPONSOR_SELF_ONBOARDING` is off,
+ * before reading anything, so a page left open from before the switch gets a
+ * plain sentence rather than a half-done invite. `lib/sponsor-admin.ts` refuses
+ * again underneath.
+ */
+function onboardingOff(): FormState | null {
+  const refusal = selfOnboardingRefusal(SPONSOR_SELF_ONBOARDING);
+  return refusal ? { error: refusal } : null;
+}
 
 export async function archiveSponsorAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const actor = await requireOrganizer();
@@ -102,6 +113,8 @@ export async function postSponsorMessageAction(_prev: FormState, fd: FormData): 
  */
 export async function inviteSponsorAction(_prev: LinkState, fd: FormData): Promise<LinkState> {
   const actor = await requireOrganizer();
+  const off = onboardingOff();
+  if (off) return off;
   const existingId = str(fd, 'id');
   let companyName = str(fd, 'companyName');
   let tier = str(fd, 'tier');
@@ -136,6 +149,8 @@ export async function inviteSponsorAction(_prev: LinkState, fd: FormData): Promi
 
 export async function newInviteLinkAction(_prev: LinkState, fd: FormData): Promise<LinkState> {
   const actor = await requireOrganizer();
+  const off = onboardingOff();
+  if (off) return off;
   try {
     const { link } = await newInviteLink(actor, str(fd, 'inviteId'));
     revalidatePath(ROUTE);
@@ -147,6 +162,8 @@ export async function newInviteLinkAction(_prev: LinkState, fd: FormData): Promi
 
 export async function emailInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const actor = await requireOrganizer();
+  const off = onboardingOff();
+  if (off) return off;
   try {
     const { sent, detail } = await emailInvite(actor, str(fd, 'inviteId'), str(fd, 'to'), str(fd, 'contactName') || undefined);
     revalidatePath(ROUTE);
@@ -158,6 +175,8 @@ export async function emailInviteAction(_prev: FormState, fd: FormData): Promise
 
 export async function revokeInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const actor = await requireOrganizer();
+  const off = onboardingOff();
+  if (off) return off;
   try {
     await revokeInvite(actor, str(fd, 'inviteId'));
     revalidatePath(ROUTE);
@@ -169,6 +188,8 @@ export async function revokeInviteAction(_prev: FormState, fd: FormData): Promis
 
 export async function approveInviteAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const actor = await requireOrganizer();
+  const off = onboardingOff();
+  if (off) return off;
   let approved: { sponsorId: string; created: boolean };
   try {
     approved = await approveInvite(actor, str(fd, 'inviteId'));

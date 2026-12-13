@@ -9,6 +9,7 @@ import {
   EVENT_ID,
   REMINDER_CONTACT_SOURCE,
   MERCH_PICKUP_NOTE,
+  SPONSOR_SELF_ONBOARDING,
   merchLineLabel,
   publicSiteOrigin,
   type EmailLogDoc,
@@ -2663,6 +2664,9 @@ export async function sendSponsorOnboardingLink(
   store: Firestore,
   input: SponsorOnboardingLinkInput,
 ): Promise<SendOutcome> {
+  // T551: never sent while sponsors do not fill in their own details. The
+  // dashboard refuses before it gets here; this is the last stop.
+  if (!SPONSOR_SELF_ONBOARDING) return 'skipped';
   return send(store, {
     to: input.to,
     ...sponsorOnboardingLinkMessage(input),

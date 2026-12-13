@@ -6,7 +6,9 @@ import {
   COLLECTIONS,
   EVENT_ID,
   SPONSOR_INVITE_TTL_MS,
+  SPONSOR_SELF_ONBOARDING,
   onboardingStatusOf,
+  selfOnboardingRefusal,
   publicSiteOrigin,
   type SessionDoc,
   type SponsorContactsDoc,
@@ -50,6 +52,16 @@ export class SponsorAdminError extends Error {
 const sponsors = () => db().collection(COLLECTIONS.sponsors);
 const invites = () => db().collection(COLLECTIONS.sponsorInvites);
 const contacts = () => db().collection(COLLECTIONS.sponsorContacts);
+
+/**
+ * T551: every onboarding write starts here. While `SPONSOR_SELF_ONBOARDING` is
+ * off, inviting, a new link, "Email it", stopping a link and approving a draft
+ * all throw, so a stale page or a hand-made request cannot reach them either.
+ */
+export function assertSelfOnboarding(): void {
+  const refusal = selfOnboardingRefusal(SPONSOR_SELF_ONBOARDING);
+  if (refusal) throw new SponsorAdminError(refusal);
+}
 
 function assertId(id: string, what: string): void {
   if (!isDocId(id)) throw new SponsorAdminError(`That is not a usable ${what} id.`);
@@ -165,19 +177,42 @@ export async function setSponsorArchived(actor: string, sponsorId: string, archi
   });
 }
 
-/** Replaces the whole staff list (a list, not a map: gotcha 9 does not bite). */
+/**
+ * Replaces the whole staff list (a list, not a map: gotcha 9 does not bite).
+ *
+ * T551: also the booth needs and the talk title, the two things only the
+ * onboarding form used to collect. Pass `extras` to write them; an empty string
+ * deletes the field. Leave `extras` out and both stay as they are.
+ */
 export async function saveSponsorContacts(
   actor: string,
   sponsorId: string,
   staff: SponsorContactsDoc['staff'],
+  extras?: { boothNeeds: string; sessionTitle: string },
 ): Promise<{ changed: boolean }> {
   assertId(sponsorId, 'sponsor');
   const ref = contacts().doc(sponsorId);
   const prev = (await ref.get()).data() as SponsorContactsDoc | undefined;
   const beforeList = prev?.staff ?? [];
-  if (JSON.stringify(beforeList) === JSON.stringify(staff)) return { changed: false };
+  const staffChanged = JSON.stringify(beforeList) !== JSON.stringify(staff);
+  const extrasChanged =
+    extras !== undefined &&
+    ((prev?.boothNeeds ?? '') !== extras.boothNeeds || (prev?.sessionTitle ?? '') !== extras.sessionTitle);
+  if (!staffChanged && !extrasChanged) return { changed: false };
   await ref.set(
-    { eventId: EVENT_ID, sponsorId, staff, updatedAt: FieldValue.serverTimestamp(), updatedBy: actor },
+    {
+      eventId: EVENT_ID,
+      sponsorId,
+      staff,
+      ...(extras
+        ? {
+            boothNeeds: extras.boothNeeds || FieldValue.delete(),
+            sessionTitle: extras.sessionTitle || FieldValue.delete(),
+          }
+        : {}),
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: actor,
+    },
     { merge: true },
   );
   await appendAudit({
@@ -186,8 +221,18 @@ export async function saveSponsorContacts(
     targetPath: `${COLLECTIONS.sponsorContacts}/${sponsorId}`,
     targetId: sponsorId,
     // Counts and addresses, not names: the audit log is read by every owner.
-    before: { count: beforeList.length, emails: beforeList.map((p) => p.email) },
-    after: { count: staff.length, emails: staff.map((p) => p.email) },
+    before: {
+      count: beforeList.length,
+      emails: beforeList.map((p) => p.email),
+      ...(extrasChanged ? { boothNeeds: prev?.boothNeeds ?? null, sessionTitle: prev?.sessionTitle ?? null } : {}),
+    },
+    after: {
+      count: staff.length,
+      emails: staff.map((p) => p.email),
+      ...(extrasChanged && extras
+        ? { boothNeeds: extras.boothNeeds || null, sessionTitle: extras.sessionTitle || null }
+        : {}),
+    },
   });
   return { changed: true };
 }
@@ -329,6 +374,7 @@ export async function createSponsorInvite(
   input: { sponsorId: string; companyName: string; tier: string },
   nowMs: number = Date.now(),
 ): Promise<{ inviteId: string; link: string; token: string }> {
+  assertSelfOnboarding();
   assertId(input.sponsorId, 'sponsor');
   const companyName = input.companyName.trim();
   if (companyName.length < 2) throw new SponsorAdminError('Enter the company name.');
@@ -397,6 +443,7 @@ export async function newInviteLink(
   inviteId: string,
   nowMs: number = Date.now(),
 ): Promise<{ link: string; token: string }> {
+  assertSelfOnboarding();
   const v = await readInvite(inviteId);
   if (v.status === 'revoked') throw new SponsorAdminError('This link was stopped. Make a new invite instead.');
   await invites().doc(inviteId).update({
@@ -418,6 +465,7 @@ export async function newInviteLink(
 }
 
 export async function revokeInvite(actor: string, inviteId: string): Promise<void> {
+  assertSelfOnboarding();
   const v = await readInvite(inviteId);
   if (v.status === 'approved') throw new SponsorAdminError('This form is already approved. Edit the sponsor instead.');
   if (v.status === 'revoked') return;
@@ -443,6 +491,7 @@ export async function emailInvite(
   to: string,
   contactName?: string,
 ): Promise<{ sent: boolean; detail: string }> {
+  assertSelfOnboarding();
   const address = to.trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) throw new SponsorAdminError('That email address is not valid.');
   const v = await readInvite(inviteId);
@@ -489,6 +538,7 @@ export async function emailInvite(
  * form does not overrule a decision to keep a sponsor off the app.
  */
 export async function approveInvite(actor: string, inviteId: string): Promise<{ sponsorId: string; created: boolean }> {
+  assertSelfOnboarding();
   const v = await readInvite(inviteId);
   if (v.status === 'approved') throw new SponsorAdminError('This form is already approved.');
   if (v.status === 'revoked') throw new SponsorAdminError('This link was stopped, so there is nothing to approve.');

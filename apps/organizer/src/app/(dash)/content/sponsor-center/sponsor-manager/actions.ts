@@ -2,11 +2,18 @@
 
 import { revalidatePath } from 'next/cache';
 import { FieldValue } from 'firebase-admin/firestore';
-import { COLLECTIONS, EVENT_ID, parseLinkLines, parseStaffLines } from '@kgc/shared';
+import {
+  COLLECTIONS,
+  EVENT_ID,
+  MAX_SPONSOR_DESCRIPTION,
+  checkSponsorRequests,
+  parseLinkLines,
+  parseStaffLines,
+} from '@kgc/shared';
 import { appendAudit } from '@/lib/audit';
 import { requireOrganizer } from '@/lib/auth';
 import { getSponsor } from '@/lib/data';
-import { saveSponsorContacts } from '@/lib/sponsor-admin';
+import { getSponsorContacts, saveSponsorContacts } from '@/lib/sponsor-admin';
 import { sponsorTiers } from '@/lib/event';
 import { db } from '@/lib/firestore';
 import { recordError } from '@/lib/errors';
@@ -72,10 +79,22 @@ export async function saveSponsorAction(
   const { links, error: linksError } = parseLinkLines(String(formData.get('links') ?? ''));
   const staffPosted = formData.has('staff');
   const { staff, error: staffError } = parseStaffLines(String(formData.get('staff') ?? ''));
+  // T551: what only the onboarding form used to collect, now typed in by staff.
+  // Checked by the same helper the onboarding form uses.
+  const requestsPosted = formData.has('boothNeeds') || formData.has('sessionTitle');
+  const requests = checkSponsorRequests({
+    boothNeeds: String(formData.get('boothNeeds') ?? ''),
+    sessionTitle: String(formData.get('sessionTitle') ?? ''),
+  });
 
   const fieldErrors: Record<string, string> = {};
 
   if (name.length < 2) fieldErrors.name = 'Enter the sponsoring company’s name.';
+  if (name.length > 120) fieldErrors.name = 'Keep the company name under 120 characters.';
+  if (description.length > MAX_SPONSOR_DESCRIPTION) {
+    fieldErrors.description = `Keep the description under ${MAX_SPONSOR_DESCRIPTION} characters.`;
+  }
+  if (requests.fieldErrors.sessionTitle) fieldErrors.sessionTitle = requests.fieldErrors.sessionTitle;
   if (!(await sponsorTiers()).some((t) => t.id === tier)) {
     fieldErrors.tier = 'Choose a tier. This is what the sponsor bought, and it decides their logo size on the public site.';
   }
@@ -207,7 +226,14 @@ export async function saveSponsorAction(
       },
     });
 
-    if (staffPosted) await saveSponsorContacts(actor, docId, staff);
+    if (staffPosted || requestsPosted) {
+      await saveSponsorContacts(
+        actor,
+        docId,
+        staffPosted ? staff : ((await getSponsorContacts(docId))?.staff ?? []),
+        requestsPosted ? { boothNeeds: requests.boothNeeds, sessionTitle: requests.sessionTitle } : undefined,
+      );
+    }
 
     revalidatePath(ROUTE);
     revalidatePath('/content/sponsor-center/sponsor-tiering');
