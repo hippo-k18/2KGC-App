@@ -1,6 +1,7 @@
 import 'server-only';
 
 import { randomBytes } from 'node:crypto';
+import { getAuth } from 'firebase-admin/auth';
 import { FieldValue, Timestamp } from 'firebase-admin/firestore';
 import {
   COLLECTIONS,
@@ -10,6 +11,7 @@ import {
   onboardingStatusOf,
   selfOnboardingRefusal,
   publicSiteOrigin,
+  staffEmailsOf,
   type SessionDoc,
   type SponsorContactsDoc,
   type SponsorDoc,
@@ -19,7 +21,9 @@ import {
 } from '@kgc/shared';
 import { mintSponsorToken } from '@kgc/scripts/src/lib/sponsor-token';
 import { sendOutcomeMessage, sendSponsorOnboardingLink } from '@kgc/scripts/src/lib/email';
+import { syncStaffClaim } from '@kgc/scripts/src/lib/staff-claims';
 import { appendAudit } from './audit';
+import { recordError } from './errors';
 import { db } from './firestore';
 import { isDocId } from './team-core';
 import { copyStoredImage } from './uploads';
@@ -175,6 +179,60 @@ export async function setSponsorArchived(actor: string, sponsorId: string, archi
     before: { archived: Boolean(before.archivedAt) },
     after: { archived },
   });
+  // Archive takes the stand out of every staff member's claim; restore puts it back.
+  const staff = (await contacts().doc(sponsorId).get()).data() as SponsorContactsDoc | undefined;
+  await syncStaffClaims(staffEmailsOf(staff?.staff ?? []));
+}
+
+// ---------------------------------------------------------------------------
+// The app's `exhibitorStaff` claim (T563)
+// ---------------------------------------------------------------------------
+
+export interface StaffClaimSync {
+  /** Addresses checked. */
+  checked: number;
+  /** Accounts whose claim was rewritten. */
+  changed: number;
+  /** Addresses that could not be synced. Logged; the save they followed still stands. */
+  failed: number;
+  /** Auth could not be reached safely, so nothing was checked. See `authReachable`. */
+  skipped: boolean;
+}
+
+/**
+ * Whether Admin Auth points at the same world as Firestore.
+ *
+ * With Firestore on the emulator and no `FIREBASE_AUTH_EMULATOR_HOST`, Auth
+ * would go to the real project on whatever credentials the laptop holds, and a
+ * local staff list would rewrite somebody's live claim. So that pairing syncs
+ * nothing.
+ */
+export function authReachable(): boolean {
+  return !(process.env.FIRESTORE_EMULATOR_HOST && !process.env.FIREBASE_AUTH_EMULATOR_HOST);
+}
+
+/**
+ * Brings each address's claim in line with the staff lists, through the same
+ * `syncStaffClaim` the website's refresh uses. Never throws: a slow Auth must
+ * not turn a saved staff list into a failed save.
+ */
+export async function syncStaffClaims(emails: readonly string[]): Promise<StaffClaimSync> {
+  const list = [...new Set(emails.map((e) => e.trim().toLowerCase()).filter(Boolean))];
+  if (!list.length) return { checked: 0, changed: 0, failed: 0, skipped: false };
+  if (!authReachable()) return { checked: 0, changed: 0, failed: 0, skipped: true };
+  const store = db(); // Initialises the default app before `getAuth()` reads it.
+  const auth = getAuth();
+  let changed = 0;
+  let failed = 0;
+  for (const email of list) {
+    try {
+      if ((await syncStaffClaim(store, auth, { email })).changed) changed += 1;
+    } catch (err) {
+      failed += 1;
+      recordError('sponsor.staffClaim', err);
+    }
+  }
+  return { checked: list.length, changed, failed, skipped: false };
 }
 
 /**
@@ -189,7 +247,7 @@ export async function saveSponsorContacts(
   sponsorId: string,
   staff: SponsorContactsDoc['staff'],
   extras?: { boothNeeds: string; sessionTitle: string },
-): Promise<{ changed: boolean }> {
+): Promise<{ changed: boolean; claims: StaffClaimSync }> {
   assertId(sponsorId, 'sponsor');
   const ref = contacts().doc(sponsorId);
   const prev = (await ref.get()).data() as SponsorContactsDoc | undefined;
@@ -198,12 +256,23 @@ export async function saveSponsorContacts(
   const extrasChanged =
     extras !== undefined &&
     ((prev?.boothNeeds ?? '') !== extras.boothNeeds || (prev?.sessionTitle ?? '') !== extras.sessionTitle);
-  if (!staffChanged && !extrasChanged) return { changed: false };
+  const staffEmails = staffEmailsOf(staff);
+  // Lists saved before T563 have no `staffEmails`; a save with no other change still adds it.
+  const emailsStale = JSON.stringify(prev?.staffEmails ?? null) !== JSON.stringify(staffEmails);
+  // Old ∪ new: added staff get the claim, removed staff lose it. Run on every
+  // save, changed or not, so a list saved before T563 is brought up to date.
+  const everyone = [...staffEmailsOf(beforeList), ...staffEmails];
+  if (!staffChanged && !extrasChanged) {
+    // Only the index is behind: fill it in, with no audit row for a list nobody changed.
+    if (emailsStale && prev) await ref.update({ staffEmails });
+    return { changed: false, claims: await syncStaffClaims(everyone) };
+  }
   await ref.set(
     {
       eventId: EVENT_ID,
       sponsorId,
       staff,
+      staffEmails,
       ...(extras
         ? {
             boothNeeds: extras.boothNeeds || FieldValue.delete(),
@@ -234,7 +303,7 @@ export async function saveSponsorContacts(
         : {}),
     },
   });
-  return { changed: true };
+  return { changed: true, claims: await syncStaffClaims(everyone) };
 }
 
 /**

@@ -141,8 +141,17 @@
         "expo-image-picker",
         {
           "photosPermission": "KGC opens your photos so you can choose a profile photo.",
-          "cameraPermission": "KGC uses the camera so you can take a profile photo, or if you start your video in a Zoom session.",
+          "cameraPermission": "KGC uses the camera to take a profile photo, to scan QR codes when you swap contacts or capture leads at a stand, and for your video if you start it in a Zoom session.",
           "microphonePermission": "KGC uses the microphone only if you unmute yourself in a Zoom session."
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "KGC uses the camera to take a profile photo, to scan QR codes when you swap contacts or capture leads at a stand, and for your video if you start it in a Zoom session.",
+          "microphonePermission": "KGC uses the microphone only if you unmute yourself in a Zoom session.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true
         }
       ],
       "./plugins/with-ios-scene-lifecycle",

@@ -7,16 +7,15 @@ import {
   SUBCOLLECTIONS,
   leadConsentWording,
   normaliseLeadNote,
-  readScannedCode,
   type ExhibitorDoc,
   type ExhibitorLeadDoc,
   type LeadRow,
-  type RegistrationDoc,
 } from '@kgc/shared';
 import {
   exhibitorLinkOpens,
   readExhibitorToken,
 } from '@kgc/scripts/src/lib/exhibitor-token';
+import { resolveBadge, type ScannedAttendee } from '@/lib/badge-resolve';
 import { db } from '@/lib/firestore';
 
 /**
@@ -145,13 +144,7 @@ export type ScanOutcome =
   | { outcome: 'closed' }
   | { outcome: 'error' };
 
-export interface ScannedAttendee {
-  registrationId: string;
-  name: string;
-  email: string;
-  company?: string;
-  title?: string;
-}
+export type { ScannedAttendee } from '@/lib/badge-resolve';
 
 /**
  * Resolve a scanned code to the person standing in front of the stand.
@@ -160,84 +153,24 @@ export interface ScannedAttendee {
  * would be shared, so the attendee can read it before deciding. Storing on
  * sight would make the consent line a notice rather than a choice.
  *
- * The lookup is a single-field equality query, not a scan of the collection:
- * `qrSecret` has no `fieldOverrides` entry, so it is singly indexed by default
- * and this works in production as well as on the emulator. The check-in desk
- * reads the whole collection instead because it also renders it; nothing here
- * ever holds more than one registration.
+ * The lookup itself, and which profile fields it reads, is `resolveBadge` in
+ * `badge-resolve.ts`, shared with the app's lead scanner (T563).
  */
 export async function scanBadge(rawToken: string, rawCode: string): Promise<ScanOutcome> {
   try {
     const grant = await openLeadDesk(rawToken);
     if (!grant) return { outcome: 'closed' };
 
-    const parsed = readScannedCode(rawCode);
-    if (!parsed) return { outcome: 'unreadable' };
-
-    const field = parsed.kind === 'badge' ? 'qrSecret' : 'claimCode';
-    const snap = await db()
-      .collection(COLLECTIONS.registrations)
-      .where(field, '==', parsed.code)
-      .limit(2)
-      .get();
-
-    const doc = snap.docs.find((d) => (d.data() as RegistrationDoc).eventId === EVENT_ID);
-    if (!doc) return { outcome: 'unknown' };
-
-    const reg = doc.data() as RegistrationDoc;
-    /*
-     * A refunded or transferred badge resolves to a document — it is kept so
-     * the check-in desk has an answer — but it is not somebody who may be added
-     * to a mailing list on the strength of it.
-     */
-    if (reg.status !== 'active') return { outcome: 'not-active' };
-
-    /*
-     * Company and job title come from the attendee's own profile where they
-     * have one, and from the registration otherwise.
-     *
-     * That is the order `RegistrationDoc.title` already states for the name
-     * badge — "the attendee's own profile wins wherever both exist" — and it is
-     * the right one here for a stronger reason: the consent sentence says "your
-     * company and job title", and the version the attendee typed themselves is
-     * the one they mean. A registration's copy is what an organizer typed to
-     * print a badge, which is often a purchase-order company rather than the
-     * one on their card.
-     *
-     * ⚠️ No other field of the profile is read, and the privacy switches on it
-     * are deliberately not consulted. `visibleInDirectory` is about being
-     * listed to a thousand attendees; this is one person, standing at a stand,
-     * agreeing on screen. Reading anything else here — the bio, the interests,
-     * the photo — would be sharing something nobody was asked about.
-     */
-    let company = reg.company?.trim() || undefined;
-    let title = reg.title?.trim() || undefined;
-    if (reg.claimedByUid) {
-      try {
-        const profile = await db().collection(COLLECTIONS.users).doc(reg.claimedByUid).get();
-        const u = profile.data() as { company?: string; title?: string } | undefined;
-        company = u?.company?.trim() || company;
-        title = u?.title?.trim() || title;
-      } catch (err) {
-        // The registration is enough to record a lead. A profile that cannot be
-        // read costs two optional columns, not the scan.
-        console.error('[exhibitor-leads] could not read the profile for a scan', err);
-      }
-    }
-
-    const attendee: ScannedAttendee = {
-      registrationId: doc.id,
-      name: reg.name?.trim() || reg.email,
-      email: reg.email,
-      company,
-      title,
-    };
+    // The badge to the person: shared with the app's lead scanner (T563).
+    const resolved = await resolveBadge(db(), rawCode);
+    if (resolved.outcome !== 'found') return resolved;
+    const { attendee } = resolved;
 
     const existing = await db()
       .collection(COLLECTIONS.exhibitors)
       .doc(grant.exhibitorId)
       .collection(SUBCOLLECTIONS.leads)
-      .doc(doc.id)
+      .doc(attendee.registrationId)
       .get();
 
     if (existing.exists) {

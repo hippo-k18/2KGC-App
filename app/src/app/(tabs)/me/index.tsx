@@ -34,6 +34,7 @@ import { allConferences } from '@/lib/conference/conference';
 import { useConference } from '@/lib/conference/conference-gate';
 import { useFeedback } from '@/components/feedback-layer';
 import { LiveActivitySetting } from '@/components/live-activity-setting';
+import { NetworkingSection } from '@/components/networking-section';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -302,6 +303,8 @@ export default function MeScreen() {
             last
           />
         </View>
+
+        <NetworkingSection />
 
         <SectionHeader>Privacy</SectionHeader>
         <View style={{ paddingHorizontal: Layout.cardGutter }}>

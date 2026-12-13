@@ -9,11 +9,14 @@ import {
   checkSponsorRequests,
   parseLinkLines,
   parseStaffLines,
+  staffEmailsOf,
 } from '@kgc/shared';
 import { appendAudit } from '@/lib/audit';
 import { requireOrganizer } from '@/lib/auth';
 import { getSponsor } from '@/lib/data';
 import { getSponsorContacts, saveSponsorContacts } from '@/lib/sponsor-admin';
+import { staffAppAccess } from '@/lib/sponsor-leads';
+import { staffScanSentence } from '@/lib/sponsor-leads-core';
 import { sponsorTiers } from '@/lib/event';
 import { db } from '@/lib/firestore';
 import { recordError } from '@/lib/errors';
@@ -226,13 +229,22 @@ export async function saveSponsorAction(
       },
     });
 
+    // T563: the sentence about who can scan leads, when there is staff to speak of.
+    let scanNote = '';
     if (staffPosted || requestsPosted) {
-      await saveSponsorContacts(
+      const savedStaff = staffPosted ? staff : ((await getSponsorContacts(docId))?.staff ?? []);
+      const { claims } = await saveSponsorContacts(
         actor,
         docId,
-        staffPosted ? staff : ((await getSponsorContacts(docId))?.staff ?? []),
+        savedStaff,
         requestsPosted ? { boothNeeds: requests.boothNeeds, sessionTitle: requests.sessionTitle } : undefined,
       );
+      const emails = staffEmailsOf(savedStaff);
+      const access = emails.length ? await staffAppAccess(docId, emails) : null;
+      if (access) scanNote = ` ${staffScanSentence(emails.map((e) => access[e] ?? 'none'))}`;
+      if (claims.failed) {
+        scanNote += ` App access could not be updated for ${claims.failed} ${claims.failed === 1 ? 'person' : 'people'}. It updates when they next sign in or open Me in the app.`;
+      }
     }
 
     revalidatePath(ROUTE);
@@ -243,7 +255,7 @@ export async function saveSponsorAction(
     return {
       ok: true,
       message: existing
-        ? `Saved ${name}.`
+        ? `Saved ${name}.${scanNote}`
         : shown
           ? `Added ${name}. They are on the public sponsor page and in the app now.`
           : `Added ${name}. Hidden for now: tick "Show in the app and on the website" when they are ready.`,

@@ -190,6 +190,21 @@ interface SendInput {
    * code. Masked in the subject, HTML and text before anything is written.
    */
   secrets?: readonly string[];
+  /**
+   * Files sent with the mail (T563: the app's contact and lead exports).
+   * Base64 content. Only the filenames are kept anywhere: not in `emailLog`,
+   * not in `emailBodies`, not in a capture file, because the content is a
+   * list of other people's contact details.
+   */
+  attachments?: EmailAttachment[];
+}
+
+/** One attached file, as `SendInput.attachments` takes it. */
+export interface EmailAttachment {
+  filename: string;
+  /** The file, base64-encoded. */
+  content: string;
+  contentType?: string;
 }
 
 /**
@@ -409,6 +424,15 @@ async function send(store: Firestore, input: SendInput): Promise<SendOutcome> {
     // spam folder is the failure this whole file exists to avoid.
     text: input.text,
     ...(headers ? { headers } : {}),
+    ...(input.attachments?.length
+      ? {
+          attachments: input.attachments.map((a) => ({
+            filename: a.filename,
+            content: a.content,
+            ...(a.contentType ? { content_type: a.contentType } : {}),
+          })),
+        }
+      : {}),
   });
   const key = idempotencyKeyFor(input.template, input.idempotencyKey ?? randomUUID(), input.to);
 
@@ -623,6 +647,8 @@ function capture(input: SendInput): string | null {
           subject: input.subject,
           template: input.template,
           submissionId: input.submissionId,
+          // Names only: the content is other people's details (T563).
+          ...(input.attachments?.length ? { attachments: input.attachments.map((a) => a.filename) } : {}),
           text: input.text,
           html: input.html,
         },
@@ -3471,4 +3497,102 @@ export async function sendChangeRequestBuilt(store: Firestore, input: ChangeRequ
 /** The "live" email. Never throws; the Email Log records what happened. */
 export async function sendChangeRequestLive(store: Firestore, input: ChangeRequestEmailInput): Promise<SendOutcome> {
   return send(store, { to: input.to, ...changeRequestLiveMessage(input), template: 'change-request-live', actor: input.actor });
+}
+
+// ---------------------------------------------------------------------------
+// Exports from the app (T563)
+//
+// Both go to the address the person is signed in with, never one they type,
+// with the file attached. Transactional and asked for by the reader, so no
+// unsubscribe link. The attachment content is never stored (see `send()`).
+// ---------------------------------------------------------------------------
+
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+
+export interface ContactsExportMessageInput {
+  name?: string;
+  count: number;
+  /** Which files are attached. */
+  formats: readonly ('csv' | 'vcard')[];
+}
+
+export interface ContactsExportInput extends ContactsExportMessageInput {
+  to: string;
+  attachments: EmailAttachment[];
+}
+
+/** A person's My Contacts, as a spreadsheet, a vCard file or both. */
+export async function sendContactsExport(store: Firestore, input: ContactsExportInput): Promise<SendOutcome> {
+  return send(store, {
+    to: input.to,
+    ...contactsExportMessage(input),
+    template: 'contacts-export',
+    attachments: input.attachments,
+  });
+}
+
+/** The contacts export, built and not sent. */
+export function contactsExportMessage(input: ContactsExportMessageInput): EmailMessage {
+  const first = firstNameOf(input.name);
+  const greeting = first ? `Hi ${first},` : 'Hi,';
+  const lead = `${greeting} your ${plural(input.count, 'contact', 'contacts')} from Knowledge Graph Conference 2027 ${
+    input.count === 1 ? 'is' : 'are'
+  } attached.`;
+  const lines: string[] = [];
+  if (input.formats.includes('vcard')) lines.push('Open contacts.vcf on your phone or computer to add them to your address book.');
+  if (input.formats.includes('csv')) lines.push('contacts.csv opens in Excel, Numbers or Google Sheets.');
+
+  const html = shell(
+    'Your contacts',
+    `<p style="${P}">${esc(lead)}</p>
+     ${lines.map((l) => `<p style="${P}">${esc(l)}</p>`).join('')}
+     <p style="${SMALL}">You asked for this from the KGC app. Your notes are included; nobody else sees them.</p>`,
+  );
+  const text = `${lead}
+
+${lines.join('\n')}${lines.length ? '\n\n' : ''}You asked for this from the KGC app. Your notes are included; nobody else sees them.`;
+  return { subject: 'Your contacts from KGC 2027', html, text };
+}
+
+export interface LeadsExportMessageInput {
+  name?: string;
+  sponsorName: string;
+  count: number;
+}
+
+export interface LeadsExportInput extends LeadsExportMessageInput {
+  to: string;
+  attachments: EmailAttachment[];
+}
+
+/** A stand's leads, as a spreadsheet, to the staff member who asked. */
+export async function sendLeadsExport(store: Firestore, input: LeadsExportInput): Promise<SendOutcome> {
+  return send(store, {
+    to: input.to,
+    ...leadsExportMessage(input),
+    template: 'leads-export',
+    attachments: input.attachments,
+  });
+}
+
+/** The leads export, built and not sent. */
+export function leadsExportMessage(input: LeadsExportMessageInput): EmailMessage {
+  const first = firstNameOf(input.name);
+  const greeting = first ? `Hi ${first},` : 'Hi,';
+  const lead = `${greeting} the ${plural(input.count, 'lead', 'leads')} ${input.sponsorName} scanned at Knowledge Graph Conference 2027 ${
+    input.count === 1 ? 'is' : 'are'
+  } attached as a spreadsheet.`;
+  const care = 'The file holds attendees\' contact details. Share it only with your team.';
+  const html = shell(
+    'Your leads',
+    `<p style="${P}">${esc(lead)}</p>
+     <p style="${P}">It opens in Excel, Numbers or Google Sheets.</p>
+     <p style="${SMALL}">${esc(care)}</p>`,
+  );
+  const text = `${lead}
+
+It opens in Excel, Numbers or Google Sheets.
+
+${care}`;
+  return { subject: headerText(`Your leads from KGC 2027: ${input.sponsorName}`), html, text };
 }

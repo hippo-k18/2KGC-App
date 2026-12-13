@@ -14,6 +14,7 @@ describe('describeAction', () => {
     expect(describeAction('checkout.return')).toBe('Checkout: return');
     expect(describeAction('referral.record')).toBe('Referral: record');
     expect(describeAction('attendee.leadLinkSend')).toBe('Sent the lead link for attendee');
+    expect(describeAction('sponsor.leadSettings')).toBe('Changed the lead questions of sponsor');
   });
 
   it('still conjugates the regular verbs it always did', () => {

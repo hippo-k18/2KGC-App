@@ -42,6 +42,7 @@ export const AUDIT_VERB: Record<string, string> = {
   hold: 'Held',
   import: 'Imported',
   leadLinkRevoke: 'Revoked the lead link for',
+  leadSettings: 'Changed the lead questions of',
   leadLinkSend: 'Sent the lead link for',
   invite: 'Invited',
   manual: 'Recorded a payment on',

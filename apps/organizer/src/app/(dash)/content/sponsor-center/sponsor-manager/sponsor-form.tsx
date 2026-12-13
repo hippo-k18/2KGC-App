@@ -219,7 +219,7 @@ export function SponsorForm({
         defaultValue={staffToLines(staff)}
         placeholder={'Ana Diaz, ana@example.com, Booth lead\nSam Lee, sam@example.com'}
         error={state.fieldErrors?.staff}
-        hint="One person per line: name, email, and a role if you like. Kept on the dashboard only, never shown in the app."
+        hint="One person per line: name, email, and a role if you like. Staff sign in to the KGC app with the address listed here to scan badges at the stand."
       />
 
       <Field

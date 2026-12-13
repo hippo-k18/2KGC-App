@@ -286,6 +286,16 @@ export const AVATAR_SIZE = 44;
 /** Cards and separators are a true 1pt line in the design. */
 export const HAIRLINE = 1;
 
+/**
+ * The camera scanner (T563) draws over a live viewfinder, which is dark in
+ * both appearances, so its chrome does not follow the theme.
+ */
+export const CameraChrome = {
+  background: '#000000',
+  overlay: 'rgba(0,0,0,0.45)',
+  text: '#FFFFFF',
+} as const;
+
 /** Primary button height. */
 export const BUTTON_HEIGHT = 48;
 

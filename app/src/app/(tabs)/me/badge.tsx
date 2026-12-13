@@ -7,7 +7,11 @@ import {
   View,
 } from 'react-native';
 
+import { useLocalSearchParams } from 'expo-router';
+
 import { Button } from '@/components/button';
+import { ConnectCard } from '@/components/connect-card';
+import { SegmentedControl } from '@/components/segmented-control';
 import { PushedHeader } from '@/components/pushed-header';
 import { Text } from '@/components/text';
 import { QrCode } from '@/components/qr-code';
@@ -59,9 +63,16 @@ export default function BadgeScreen() {
   const { user } = useAuth();
   const { width } = useWindowDimensions();
   const { badges, loading, error, retry } = useBadge();
+  // T563: the connect QR is a second, separate code on its own tab, so a
+  // reader at the door never sees it and a contact scanner never sees the badge.
+  const { show } = useLocalSearchParams<{ show?: string }>();
+  const [tab, setTab] = useState(show === 'connect' ? 1 : 0);
+  useEffect(() => {
+    if (show === 'connect') setTab(1);
+  }, [show]);
 
-  const brightness = useMaxBrightness(badges.length > 0);
-  useKeepScreenAwake(badges.length > 0);
+  const brightness = useMaxBrightness(badges.length > 0 || tab === 1);
+  useKeepScreenAwake(badges.length > 0 || tab === 1);
 
   // The symbol spans the screen less the screen gutters, the card's padding
   // and the plate's own, so the plate sits inside the card rather than past
@@ -89,7 +100,15 @@ export default function BadgeScreen() {
           style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
           My badge
         </Text>
-        {loading ? (
+        <SegmentedControl
+          options={['Check in', 'Connect']}
+          value={tab}
+          onChange={setTab}
+          label="Which code"
+        />
+        {tab === 1 ? (
+          <ConnectCard plate={plate} />
+        ) : loading ? (
           <View style={{ paddingVertical: Spacing.xxl, alignItems: 'center', gap: Spacing.md }}>
             <ActivityIndicator />
             <Text tone="secondary">Finding your ticket…</Text>

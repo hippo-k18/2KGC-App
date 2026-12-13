@@ -220,6 +220,8 @@ export interface AuditEntry {
     | 'sponsor.contacts'
     | 'sponsor.sessions'
     | 'sponsor.message'
+    /** T563: a sponsor's lead qualifier questions and suggested tags, for booth staff scanning in the app. */
+    | 'sponsor.leadSettings'
     | 'sponsorInvite.create'
     | 'sponsorInvite.send'
     | 'sponsorInvite.newLink'

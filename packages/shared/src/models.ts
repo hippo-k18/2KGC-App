@@ -1577,6 +1577,12 @@ export interface SponsorContactsDoc {
   sponsorId: string;
   /** Booth and event staff, in the order the sponsor gave them. */
   staff: { name: string; email: string; role?: string }[];
+  /**
+   * T563: `staff` addresses, lower-cased and sorted, so "which stands does
+   * this address work?" is one `array-contains` query. Written beside `staff`
+   * on every save; absent on documents saved before T563.
+   */
+  staffEmails?: string[];
   /** What the sponsor asked for on the onboarding form: power, a table, a screen. */
   boothNeeds?: string;
   /** The talk title a sponsor with a session gave on the form. A session is made by hand. */
@@ -2379,6 +2385,10 @@ export interface EmailLogDoc {
     | "exhibitor-lead-link"
     /** A sponsor's onboarding form link (T523), only when a sponsor manager presses "Email it". */
     | "sponsor-onboarding-link"
+    /** A person's My Contacts from the app, attached as CSV and/or vCard, to their own address (T563). */
+    | "contacts-export"
+    /** A stand's leads from the app, attached as CSV, to the staff member who asked (T563). */
+    | "leads-export"
     /** The blog editor's six-digit sign-in code. Never carries the code itself. */
     | "blog-sign-in-code"
     /** The organizer dashboard's sign-in or confirmation code. Never carries the code. */

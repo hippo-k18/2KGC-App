@@ -18,6 +18,7 @@ import { ExhibitorTag } from '@/components/sponsors/exhibitor-tag';
 import { Text } from '@/components/text';
 import { groupEdge } from '@/components/list-row';
 import { MessagesButton } from '@/components/messages-button';
+import { RoundIconButton } from '@/components/round-button';
 import { SegmentedControl } from '@/components/segmented-control';
 import { SAMPLE_NOTE, TabHeader } from '@/components/tab-header';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
@@ -345,7 +346,17 @@ export default function PeopleScreen() {
         note={
           [samplePeople, sampleSpeakers, sampleSponsors][segment] ? SAMPLE_NOTE : undefined
         }
-        trailing={messagingEnabled ? <MessagesButton from="people" /> : null}
+        trailing={
+          // T563: Scan sits beside Messages, as Whova's People tab has it.
+          <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+            <RoundIconButton
+              icon="qrcode.viewfinder"
+              label="Scan a contact code"
+              onPress={() => router.push({ pathname: '/scan', params: { mode: 'connect' } })}
+            />
+            {messagingEnabled ? <MessagesButton from="people" /> : null}
+          </View>
+        }
         segments={{
           options: SEGMENTS,
           value: segment,
