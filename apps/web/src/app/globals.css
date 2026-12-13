@@ -7622,6 +7622,34 @@ a.li-icon::after {
   max-width: 68ch;
 }
 
+/* The sponsor banner under the pass (T566): in the flow, after everything the
+   buyer came for, never over it. 4:1 artwork, scaled to the column. */
+.order-sponsor {
+  margin-top: 36px;
+  max-width: 640px;
+}
+
+.order-sponsor a {
+  display: block;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.order-sponsor img {
+  display: block;
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 1;
+  object-fit: cover;
+}
+
+.order-sponsor-caption {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
 /* ------------------------------------------------------- agenda filters -- */
 
 /*

@@ -64,6 +64,8 @@ export const RESERVED_PAGE_SLUGS: readonly string[] = [
   "agenda",
   "announcements",
   "api",
+  // T566: sponsor banner taps on the order page.
+  "b",
   "blog",
   "blog-media",
   "call-for-posters",
@@ -75,6 +77,8 @@ export const RESERVED_PAGE_SLUGS: readonly string[] = [
   "exhibitor",
   "exhibitors",
   "sponsor-onboarding",
+  // T566: the shareable sponsor ROI report.
+  "sponsor-report",
   "favicon.ico",
   "hcls",
   "kgc-lifetime-achievement-awards",

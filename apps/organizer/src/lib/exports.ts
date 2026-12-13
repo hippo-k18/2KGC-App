@@ -7,6 +7,7 @@ import {
   type RegistrationDoc,
   type TicketAudience,
   ticketLabel,
+  roiTotals,
 } from '@kgc/shared';
 import { toCsv, type Column } from './csv';
 import { orderStatusLabel } from './order-status-core';
@@ -446,8 +447,9 @@ export const EXPORTS: ExportDef[] = [
   {
     kind: 'sponsor-report',
     title: 'Sponsor report',
-    purpose: 'What a sponsor gets back at the end: their links, their clicks, their leads.',
-    contains: 'Name, tier, booth, tracked links and clicks, purchases attributed, and leads.',
+    purpose: 'What a sponsor gets back at the end: banners, profile views, booth visits, links and leads.',
+    contains:
+      'Name, tier, booth, banner impressions and taps, profile views, document opens, booth visits, tracked links and clicks, purchases attributed, and leads by rating.',
     build: async () => {
       const rows = await sponsorReports();
       return {
@@ -459,7 +461,16 @@ export const EXPORTS: ExportDef[] = [
           { header: 'Link clicks', value: (r) => r.clicks },
           { header: 'Purchases through their links', value: (r) => r.orders },
           { header: 'Leads', value: (r) => r.leads },
+          { header: 'Hot leads', value: (r) => r.stats?.leads.hot ?? '' },
+          { header: 'Warm leads', value: (r) => r.stats?.leads.warm ?? '' },
+          { header: 'Cold leads', value: (r) => r.stats?.leads.cold ?? '' },
           { header: 'Last click', value: (r) => dayOfInstant(r.lastClickAt) },
+          { header: 'Banner impressions', value: (r) => roiTotals(r.stats).impressions },
+          { header: 'Banner taps', value: (r) => roiTotals(r.stats).taps },
+          { header: 'Profile views', value: (r) => roiTotals(r.stats).profileViews },
+          { header: 'Document opens', value: (r) => roiTotals(r.stats).documentOpens },
+          { header: 'Booth visits', value: (r) => roiTotals(r.stats).boothVisits },
+          { header: 'Numbers as of', value: (r) => r.stats?.rolledUpAt ?? '' },
         ]),
         rows: rows.length,
       };

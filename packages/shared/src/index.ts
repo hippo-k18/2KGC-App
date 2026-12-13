@@ -69,3 +69,5 @@ export * from "./engagement.js";
 export * from "./push.js";
 export * from "./live-activity-timeline.js";
 export * from "./networking.js";
+export * from "./sponsor-roi.js";
+export * from "./passport.js";

@@ -1,7 +1,8 @@
 /**
  * The booth passport: which stands on the floor this attendee has visited.
  *
- * Kept on the device only (`passport.ts`, `useLocalSet`). Stamps are keyed by
+ * Stamps are on the server since T566 (`passport.ts`; the Demo Conference
+ * keeps them on the phone). They are keyed by
  * the sponsor or exhibitor id, not the booth number, because a booth can be
  * reassigned between the floor plan being drawn and the doors opening, and a
  * stamp is a visit to a company. A stamp whose company is no longer listed is

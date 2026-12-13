@@ -1,5 +1,6 @@
 import { useMemo, useRef, useState } from 'react';
 import { FlatList, Pressable, View } from 'react-native';
+import { SponsorBanner } from '@/components/sponsor-banner';
 import Animated from 'react-native-reanimated';
 import { useRouter } from 'expo-router';
 
@@ -273,6 +274,8 @@ export default function CommunityScreen() {
           ListHeaderComponent={
             <View style={{ gap: 12, paddingTop: 8 }}>
               {pinned}
+              {/* Sponsor banner, Community feed (T566): under the pinned posts, above the feed. */}
+              <SponsorBanner placement="community" />
               {/* How many posts, and the sort, which opens a sheet. */}
               <View
                 style={{

@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { FlatList, View } from 'react-native';
+import { SponsorBanner } from '@/components/sponsor-banner';
 
 import { CATEGORY_TILE, CategoryTile } from '@/components/category-tile';
 import { DataError } from '@/components/data-error';
@@ -59,16 +60,20 @@ export default function AnnouncementsScreen() {
           paddingBottom: Spacing.xxl,
         }}
         ListHeaderComponent={
-          <Text
-            variant="title"
-            accessibilityRole="header"
-            style={{
-              paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
-              paddingTop: Spacing.sm,
-              paddingBottom: Spacing.md,
-            }}>
-            Announcements
-          </Text>
+          <>
+            <Text
+              variant="title"
+              accessibilityRole="header"
+              style={{
+                paddingHorizontal: Layout.titleGutter - Layout.cardGutter,
+                paddingTop: Spacing.sm,
+                paddingBottom: Spacing.md,
+              }}>
+              Announcements
+            </Text>
+            {/* Sponsor banner, Announcements (T566). The list is already inset, so no second gutter. */}
+            <SponsorBanner placement="announcements" style={{ paddingHorizontal: 0, paddingBottom: Spacing.md }} />
+          </>
         }
         renderItem={({ item, index }) => (
           <View

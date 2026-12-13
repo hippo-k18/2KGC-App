@@ -4,7 +4,16 @@ import { PassTilt } from '@/components/pass-tilt';
 import type { SiteEvent } from '@/lib/data';
 import { APP_URL, SITE } from '@/lib/site';
 import Link from 'next/link';
-import { MERCH_PICKUP_NOTE, merchLineLabel, type MerchLine } from '@kgc/shared';
+import { MERCH_PICKUP_NOTE, merchLineLabel, sponsoredByLabel, type MerchLine } from '@kgc/shared';
+import { bannerTapPath } from '@/lib/sponsor-banner-web-core';
+
+/** The one sponsor banner the confirmation can carry (T566). Data only; picked and counted by the caller. */
+export interface OrderBanner {
+  id: string;
+  sponsorName: string;
+  imageURL: string;
+  alt: string;
+}
 
 /** `https://app.example.org` → `app.example.org`. */
 const appHost = APP_URL?.replace(/^https?:\/\//, '') ?? '';
@@ -66,6 +75,7 @@ export function OrderView({
   merch = [],
   merchUrl,
   merchJustBought = false,
+  banner,
 }: {
   ev: SiteEvent;
   reg: OrderViewRegistration;
@@ -75,6 +85,8 @@ export function OrderView({
   merchUrl?: string;
   /** Back from a merch-only payment, which the webhook may still be recording. */
   merchJustBought?: boolean;
+  /** A sponsor banner for the `registration` placement. Absent on the preview. */
+  banner?: OrderBanner | null;
 }) {
   /*
    * `name` and `ticketType` are both optional on `RegistrationDoc`, and not
@@ -234,6 +246,17 @@ export function OrderView({
             )}
           </div>
         )}
+
+        {banner ? (
+          <aside className="order-sponsor" aria-label="Sponsor">
+            <a href={bannerTapPath(banner.id)} rel="sponsored nofollow noopener" target="_blank">
+              {/* A Firebase Storage upload; next/image has no remote hosts configured. */}
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={banner.imageURL} alt={banner.alt} width={1200} height={300} loading="lazy" />
+            </a>
+            {banner.sponsorName ? <p className="order-sponsor-caption">{sponsoredByLabel(banner.sponsorName)}</p> : null}
+          </aside>
+        ) : null}
 
         <p className="muted order-fine">
           Questions about your ticket:{' '}

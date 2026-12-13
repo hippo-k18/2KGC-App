@@ -20,7 +20,7 @@ import { getLeadSettings, listSponsorLeads, staffAppAccess } from '@/lib/sponsor
 import { STAFF_APP_LABELS, type StaffAppStatus } from '@/lib/sponsor-leads-core';
 import { isUploadedImageUrl } from '@/lib/uploads';
 import { ROUTES } from '@/lib/nav';
-import { linksWithoutASponsor, sponsorReport } from '@/lib/sponsor-report';
+import { getShareLink, linksWithoutASponsor, sponsorReport } from '@/lib/sponsor-report';
 import {
   getSponsorContacts,
   listInvites,
@@ -421,6 +421,7 @@ export default async function SponsorManagerPage({
 
   const report = reportId ? await sponsorReport(reportId) : null;
   const strayLinks = report ? await linksWithoutASponsor() : [];
+  const shareLink = report ? await getShareLink(report.id) : null;
 
   const everyone = await listSponsors({ includeArchived: true });
   const archivedCount = everyone.filter((s) => s.archived).length;
@@ -520,7 +521,7 @@ export default async function SponsorManagerPage({
         />
 
         {report ? (
-          <SponsorReportView report={report} strays={strayLinks} />
+          <SponsorReportView report={report} strays={strayLinks} share={shareLink} />
         ) : reportId ? (
           <p className="body-2" style={{ marginTop: 12 }}>
             That sponsor is no longer on the list. <Link href={ROUTES.sponsorManager}>Back to the list</Link>.

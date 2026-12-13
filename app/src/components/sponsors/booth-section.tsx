@@ -116,14 +116,22 @@ export function BoothSection({
 }
 
 /**
- * "Stamp my passport". Device-local, so it works for sample booths and offline.
- * A second tap takes the stamp back, because a stamp pressed by mistake on
- * the wrong page should not be permanent.
+ * The passport stamp for this booth.
+ *
+ * Since T566 a stamp comes from scanning the booth's printed code, so the
+ * button opens the scanner rather than stamping on a tap: the stamp is proof
+ * of a visit, which is what the prize draw and the sponsor's booth traffic
+ * count. A stamp from a scan has no undo. A booth this phone marked before
+ * codes existed reads "Visited" until it is scanned.
+ *
+ * The Demo Conference keeps the phone-only tap, with a second tap to undo.
  */
 export function StampButton({ id, name }: { id: string; name: string }) {
   const colors = useTheme();
-  const { isStamped, stamp } = usePassport();
+  const router = useRouter();
+  const { isStamped, isCarried, byScan, stamp } = usePassport();
   const stamped = isStamped(id);
+  const carried = !stamped && isCarried(id);
   const scale = useSharedValue(1);
   const was = useRef(stamped);
 
@@ -141,35 +149,61 @@ export function StampButton({ id, name }: { id: string; name: string }) {
 
   const pop = useAnimatedStyle(() => ({ transform: [{ scale: scale.value }] }));
 
+  const label = stamped
+    ? 'Stamped'
+    : byScan
+      ? 'Scan the booth code to stamp'
+      : 'Stamp my passport';
+  const onPress = () => {
+    if (!byScan) stamp(id, !stamped);
+    else if (!stamped) router.push({ pathname: '/scan', params: { mode: 'booth', boothId: id } });
+  };
+
   return (
-    <Animated.View style={pop}>
-      <Pressable
-        onPress={() => stamp(id, !stamped)}
-        accessibilityRole="button"
-        accessibilityState={{ selected: stamped }}
-        accessibilityLabel={stamped ? `${name} stamped. Tap to remove the stamp` : 'Stamp my passport'}
-        style={({ pressed }) => ({
-          flexDirection: 'row',
-          alignItems: 'center',
-          justifyContent: 'center',
-          gap: Spacing.sm,
-          minHeight: BUTTON_HEIGHT,
-          borderRadius: Radius.button,
-          paddingHorizontal: 16,
-          backgroundColor: stamped ? colors.accentSoft : colors.surface,
-          borderWidth: HAIRLINE,
-          borderColor: stamped ? colors.accentSoft : colors.border,
-          opacity: pressed ? 0.8 : 1,
-        })}>
-        <Icon
-          name={stamped ? 'checkmark.circle.fill' : 'ticket'}
-          size={20}
-          color={colors.tint}
-        />
-        <Text variant="heading" tone="tint">
-          {stamped ? 'Stamped' : 'Stamp my passport'}
+    <View style={{ gap: 6 }}>
+      <Animated.View style={pop}>
+        <Pressable
+          onPress={onPress}
+          disabled={byScan && stamped}
+          accessibilityRole="button"
+          accessibilityState={{ selected: stamped, disabled: byScan && stamped }}
+          accessibilityLabel={
+            stamped
+              ? byScan
+                ? `${name} stamped`
+                : `${name} stamped. Tap to remove the stamp`
+              : byScan
+                ? `Scan ${name}'s booth code to stamp your passport`
+                : 'Stamp my passport'
+          }
+          style={({ pressed }) => ({
+            flexDirection: 'row',
+            alignItems: 'center',
+            justifyContent: 'center',
+            gap: Spacing.sm,
+            minHeight: BUTTON_HEIGHT,
+            borderRadius: Radius.button,
+            paddingHorizontal: 16,
+            backgroundColor: stamped ? colors.accentSoft : colors.surface,
+            borderWidth: HAIRLINE,
+            borderColor: stamped ? colors.accentSoft : colors.border,
+            opacity: pressed ? 0.8 : 1,
+          })}>
+          <Icon
+            name={stamped ? 'checkmark.circle.fill' : byScan ? 'qrcode.viewfinder' : 'ticket'}
+            size={20}
+            color={colors.tint}
+          />
+          <Text variant="heading" tone="tint">
+            {label}
+          </Text>
+        </Pressable>
+      </Animated.View>
+      {carried ? (
+        <Text variant="subhead" tone="secondary" style={{ textAlign: 'center' }}>
+          You marked this booth before booth codes. Scan its code to count it.
         </Text>
-      </Pressable>
-    </Animated.View>
+      ) : null}
+    </View>
   );
 }
