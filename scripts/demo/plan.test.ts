@@ -9,6 +9,9 @@ import { buildDemoPlan, countByCollection } from './plan';
 import { leftoverFixtureIds } from './rekey';
 import { TEAM } from './team';
 import { TEAM_POSTS } from './team-posts';
+import { DEMO_DOCUMENTS, DEMO_PAGES, DEMO_SURVEYS } from './content';
+import { sessionClockWrites } from './seed';
+import { SETTINGS_KEYS, parseRichText } from '@kgc/shared';
 
 const NOW = new Date('2026-12-06T20:20:00Z'); // Sunday 15:20 in New York
 const ORIGIN = 'https://www.knowledgegraph.tech';
@@ -177,5 +180,67 @@ describe('the demo seed plan', () => {
     // The social slots carry no stream flags at all.
     expect(get('sessions/dx-s-201').streamState).toBeUndefined();
     expect(get('sessions/dx-s-201').streamProvider).toBeUndefined();
+  });
+});
+
+describe('the demo content added in T550', () => {
+  it('gives every session its own abstract, not the format line', () => {
+    const generic = /^(A 45 minute talk|A keynote for the whole conference|Three practitioners compare notes|Hands-on\. Bring a laptop|Food, coffee and time)/;
+    for (const w of docs(COLLECTIONS.sessions)) {
+      const d = (w.data as Record<string, any>).description as string;
+      expect(d, w.path).toBeTruthy();
+      expect(d, w.path).not.toMatch(generic);
+      expect(d, w.path).not.toMatch(/\u2014/);
+    }
+  });
+
+  it('fills Documents, Pages, Surveys and the emergency card', () => {
+    expect(docs(COLLECTIONS.documents)).toHaveLength(DEMO_DOCUMENTS.length);
+    for (const w of docs(COLLECTIONS.documents)) {
+      expect(w.data).toMatchObject({ status: 'published', visibleToTicketTypes: [] });
+      expect((w.data as any).url).toMatch(/^https:\/\//);
+      if ((w.data as any).sessionId) expect(get(`${COLLECTIONS.sessions}/${(w.data as any).sessionId}`)).toBeDefined();
+    }
+    expect(docs(COLLECTIONS.pages)).toHaveLength(DEMO_PAGES.length);
+    for (const w of docs(COLLECTIONS.pages)) {
+      expect(w.data).toMatchObject({ published: true });
+      expect(parseRichText((w.data as any).body).length).toBeGreaterThan(2);
+    }
+    expect(docs(COLLECTIONS.surveys)).toHaveLength(DEMO_SURVEYS.length);
+    for (const w of docs(COLLECTIONS.surveys)) {
+      const s = w.data as any;
+      expect(s.status).toBe('published');
+      for (const q of s.questions) {
+        if (q.kind === 'single' || q.kind === 'multi') expect(q.options.length).toBeGreaterThan(1);
+        else expect(q.options).toBeUndefined();
+      }
+      if (s.sessionId) expect(get(`${COLLECTIONS.sessions}/${s.sessionId}`)).toBeDefined();
+    }
+    const logistics = get(`${COLLECTIONS.settings}/${SETTINGS_KEYS.logistics}`);
+    expect(logistics.values.planReady).toBe(true);
+    expect(logistics.values.emergencyNumber).toBe('911');
+    expect(logistics.values.onSiteLeadPhone).toMatch(/555-01\d\d/);
+  });
+
+  it('titles the Meetups topic in capitals, whoever typed it first', () => {
+    const t = get(`${COLLECTIONS.communityTopics}/meetups`);
+    expect(t.title).toBe('Meetups');
+    for (const w of docs(COLLECTIONS.communityTopics)) {
+      const title = (w.data as any).title as string;
+      expect(title[0], title).toBe(title[0].toUpperCase());
+    }
+  });
+
+  it('re-anchors only the clock: sessions, watch links, the Zoom join and the event dates', () => {
+    const clock = sessionClockWrites(plan.writes);
+    const tops = new Set(clock.map((w) => w.path.split('/')[0]));
+    expect(tops).toEqual(new Set([COLLECTIONS.sessions, COLLECTIONS.sessionZoom, COLLECTIONS.settings]));
+    expect(clock.filter((w) => w.path.startsWith(`${COLLECTIONS.settings}/`)).map((w) => w.path)).toEqual([`${COLLECTIONS.settings}/${SETTINGS_KEYS.event}`]);
+    for (const w of clock) {
+      const segs = w.path.split('/');
+      if (segs[0] === COLLECTIONS.sessions && segs.length > 2) expect(segs[2]).toBe('watch');
+    }
+    expect(clock.filter((w) => w.path.split('/').length === 2 && w.path.startsWith(`${COLLECTIONS.sessions}/`))).toHaveLength(docs(COLLECTIONS.sessions).length);
+    expect(clock.length).toBeLessThan(130);
   });
 });

@@ -37,6 +37,11 @@ const watchDocs = (p: Plan) => p.writes.filter((w) => w.path.includes(`/${SUBCOL
 
 const TALKS = ['dx-s-202', 'dx-s-203', 'dx-s-204', 'dx-s-205', 'dx-s-206', 'dx-s-207', 'dx-s-209', 'dx-s-210', 'dx-s-211', 'dx-s-212', 'dx-s-213'];
 const SOCIAL = ['dx-s-201', 'dx-s-208', 'dx-s-214'];
+/** The talks on the two days before today (T550): a recording each, no stream. */
+const PAST_TALKS = [
+  'dx-s-002', 'dx-s-003', 'dx-s-004', 'dx-s-005',
+  'dx-s-102', 'dx-s-103', 'dx-s-104', 'dx-s-105', 'dx-s-106', 'dx-s-107', 'dx-s-109', 'dx-s-110', 'dx-s-111', 'dx-s-112', 'dx-s-113',
+];
 
 /** The keys `saveStreamAction` writes (watch-actions.ts), `videoId` only when parsed. */
 const STREAM_KEYS = ['allowedTicketTypes', 'embedUrl', 'embeddable', 'eventId', 'provider', 'sessionId', 'source', 'state', 'updatedAt', 'watchUrl'];
@@ -78,7 +83,29 @@ describe('demo watch links after an anchored reset', () => {
       expect(get(plan, watchPath(id, WATCH_RECORDING_DOC))).toBeUndefined();
       for (const f of WATCH_FLAGS) expect(session(plan, id)[f]).toBeUndefined();
     }
-    expect(watchDocs(plan)).toHaveLength(TALKS.length * 2);
+    expect(watchDocs(plan)).toHaveLength(TALKS.length * 2 + PAST_TALKS.length);
+  });
+
+  it('gives earlier days\' talks their recording only, already up, and nothing to stream (T550)', () => {
+    expect([...plan.watch.recordings].sort()).toEqual([...PAST_TALKS].sort());
+    for (const id of PAST_TALKS) {
+      const s = session(plan, id);
+      expect(s.hasRecording).toBe(true);
+      expect(s.streamState).toBeUndefined();
+      expect(s.streamProvider).toBeUndefined();
+      expect(get(plan, watchPath(id, WATCH_STREAM_DOC))).toBeUndefined();
+      const rec = get(plan, watchPath(id, WATCH_RECORDING_DOC));
+      expect(Object.keys(rec).sort()).toEqual([...RECORDING_KEYS, 'videoId'].sort());
+      expect(['youtube', 'vimeo']).toContain(rec.provider);
+      expect(s.endsAt.getTime()).toBeLessThan(NOW.getTime());
+    }
+    const providers = new Set(PAST_TALKS.map((id) => get(plan, watchPath(id, WATCH_RECORDING_DOC)).provider));
+    expect(providers).toEqual(new Set(['youtube', 'vimeo']));
+    // Later days have nothing yet.
+    for (const w of watchDocs(plan)) {
+      const id = w.path.split('/')[1];
+      expect(TALKS.includes(id) || PAST_TALKS.includes(id), id).toBe(true);
+    }
   });
 
   it('puts the Zoom join in the server-only sessionZoom, never in a client document (T540)', () => {
@@ -210,7 +237,7 @@ describe('a nightly --no-anchor reset', () => {
   it('still writes every link, all scheduled', () => {
     expect(night.watch.sessions).toEqual(TALKS);
     expect(night.watch.scheduled).toEqual(TALKS);
-    expect(watchDocs(night)).toHaveLength(TALKS.length * 2);
+    expect(watchDocs(night)).toHaveLength(TALKS.length * 2 + PAST_TALKS.length);
   });
 
   it('is moved along by the alive clock through the day, two documents per change', () => {

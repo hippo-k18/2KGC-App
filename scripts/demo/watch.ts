@@ -118,8 +118,14 @@ export interface WatchCandidateSession {
   format: string;
   startsAt: Date;
   endsAt: Date;
-  /** Only today's sessions are considered. */
+  /** Only today's sessions are streamed. */
   today: boolean;
+  /**
+   * On a day before today (T550): the talk is over, so it gets its recording
+   * only, already up, and no stream. Watch's "Recordings" then has the earlier
+   * days' talks whatever the time, not just what ended today.
+   */
+  past?: boolean;
 }
 
 /** The public watch flags a session carries at one moment. */
@@ -146,6 +152,13 @@ export function watchableSessions<T extends WatchCandidateSession>(sessions: rea
     .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.id.localeCompare(b.id));
 }
 
+/** Earlier days' talks that have finished, in start order (T550). */
+export function pastRecordedSessions<T extends WatchCandidateSession>(sessions: readonly T[]): T[] {
+  return sessions
+    .filter((s) => s.past && !s.today && s.format !== 'social')
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || a.id.localeCompare(b.id));
+}
+
 /**
  * The session-document fields for some flags, as `stampSession()` writes them:
  * `hasRecording` is `true` or absent, never `false`.
@@ -157,13 +170,18 @@ export function sessionWatchFields(f: WatchFlags): { streamState: StreamState; h
 /** The session-document watch fields: the clock's flags plus `streamProvider` (T540). */
 export type SessionWatchFields = { streamState: StreamState; hasRecording?: true; streamProvider: StreamProvider };
 
+/** A past day's talk: its recording is up and it never streamed. */
+export type PastRecordingFields = { hasRecording: true };
+
 export interface DemoWatchPlan {
   /** Session id → the flags to put on the session document. */
-  sessionFlags: Map<string, SessionWatchFields>;
+  sessionFlags: Map<string, SessionWatchFields | PastRecordingFields>;
   /** The watch documents, ready for the seed's batch writer. */
   writes: DemoWrite[];
-  /** Every session given links, in start order. */
+  /** Every session given a stream today, in start order. */
   sessions: string[];
+  /** Earlier days' talks given a recording only (T550), in start order. */
+  recordings: string[];
   /** Of those, by state at `now`. */
   live: string[];
   scheduled: string[];
@@ -202,7 +220,7 @@ function linkFields(sessionId: string, provider: StreamProvider, now: Date, over
 }
 
 export function buildDemoWatch(sessions: readonly WatchCandidateSession[], now: Date): DemoWatchPlan {
-  const plan: DemoWatchPlan = { sessionFlags: new Map(), writes: [], sessions: [], live: [], scheduled: [], ended: [] };
+  const plan: DemoWatchPlan = { sessionFlags: new Map(), writes: [], sessions: [], recordings: [], live: [], scheduled: [], ended: [] };
   const t = now.getTime();
 
   watchableSessions(sessions).forEach((s, i) => {
@@ -242,6 +260,16 @@ export function buildDemoWatch(sessions: readonly WatchCandidateSession[], now: 
     plan.sessionFlags.set(s.id, { ...sessionWatchFields(flags), streamProvider });
     plan.sessions.push(s.id);
     plan[flags.streamState === 'live' ? 'live' : flags.streamState === 'scheduled' ? 'scheduled' : 'ended'].push(s.id);
+  });
+
+  pastRecordedSessions(sessions).forEach((s, i) => {
+    const provider: StreamProvider = i % 2 === 0 ? 'vimeo' : 'youtube';
+    plan.writes.push({
+      path: watchPath(s.id, WATCH_RECORDING_DOC),
+      data: { ...linkFields(s.id, provider, now), title: s.title },
+    });
+    plan.sessionFlags.set(s.id, { hasRecording: true });
+    plan.recordings.push(s.id);
   });
 
   return plan;

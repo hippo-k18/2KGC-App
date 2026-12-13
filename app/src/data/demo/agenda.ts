@@ -186,6 +186,64 @@ const SPONSORED: Record<string, string> = {
   'demo-s-203': 'demo-spn-vellum',
 };
 
+/**
+ * One short abstract per sample session (T550), so a session page reads like a
+ * real programme rather than a format label. Invented, like everything here.
+ * A session missing from this list falls back to its format's line.
+ */
+const ABSTRACTS: Record<string, string> = {
+  'demo-s-001': 'Pick up your badge at the Expo Hall desk. Coffee and pastries until the tutorials start.',
+  'demo-s-002': 'The same small dataset modelled twice, once as a property graph and once in RDF, with the queries for each written live. You leave knowing which questions each model makes easy and which it makes awkward.',
+  'demo-s-003': 'Start from an empty file and finish with shapes that catch the five most common mistakes in partner data. No prior SHACL needed, only a laptop and some patience with Turtle syntax.',
+  'demo-s-004': 'Build a small question set, run two retrieval pipelines against it and score the answers. We cover faithfulness, citation checks and the cases where a human still has to judge.',
+  'demo-s-005': 'PageRank, community detection and shortest paths on a 2 million edge graph, all on your own machine. Notebooks are shared at the start; bring a laptop with Python 3.11.',
+  'demo-s-101': 'Badges, breakfast and the first coffee of the main conference. The sponsor booths open at the same time.',
+  'demo-s-102': 'Fernway Mutual stopped treating its knowledge graph as a data project and started shipping it as a product, with a roadmap, users and a support rota. Imogen explains what changed in funding, staffing and the questions the board now asks.',
+  'demo-s-103': 'Eighteen months of GraphRAG behind a customer support assistant: the retrieval bugs, the evaluation gaps and the two design choices that held up under load.',
+  'demo-s-104': 'Most ontologies are built once and never reused. Priya walks through three that were, and the habits behind them: small modules, plain labels and change notes people read.',
+  'demo-s-105': 'A guided build of an ingestion pipeline that merges records from many systems into one property graph. Covers keys, late-arriving data and how to replay a bad load.',
+  'demo-s-106': 'Fraud rings hide in the links between accounts, not in any one account. Hana shows how a graph neural network flagged rings the rules engine missed, and what it cost to run.',
+  'demo-s-107': 'Copperleaf Health moved clinical data from a lake to a knowledge graph in 18 months. Delphine covers the order they migrated sources in and what they would do differently.',
+  'demo-s-108': 'Lunch is served in the Expo Hall. Tables near the booths are reserved for topic tables; look for the signs.',
+  'demo-s-109': 'Three people who build retrieval systems for a living disagree, politely, about where structure helps a language model and where it only adds cost.',
+  'demo-s-110': 'Validating a billion triples every night without holding up the morning load. Soo-ah covers shape design, partitioning and the reports that reach the people who can fix the data.',
+  'demo-s-111': 'Pinecrest Media linked 90 years of articles to people, places and events. Zainab shows the entity linking pipeline and the archive features readers use most.',
+  'demo-s-112': 'Lineage and risk data usually live in separate tools. Lorenzo shows a single model that answers both "where did this number come from" and "what is our exposure".',
+  'demo-s-113': 'Property graph and RDF engines are borrowing each other\'s best ideas. Ravi maps where query languages and storage are converging, and what that means for teams choosing one today.',
+  'demo-s-114': 'Drinks and snacks in the Expo Hall to close the first day. Sponsor booths stay open until 7.',
+  'demo-s-201': 'Breakfast and coffee in the Expo Hall before the keynote.',
+  'demo-s-202': 'Vellumcraft ran the same questions through models with and without a knowledge graph behind them, across five domains. Ayesha shares where structure improved accuracy, where it made no difference and how to measure it on your own data.',
+  'demo-s-203': 'Contracts are full of parties, obligations and references to other contracts. Kwame shows how Vellumcraft turns them into a graph lawyers can query, and where extraction still needs a human.',
+  'demo-s-204': 'Halcyon Bio\'s drug discovery ontology is five years old and used by 400 scientists. Greta covers how it grew, how changes are reviewed and what they would model differently now.',
+  'demo-s-205': 'Hands-on: load a small document set, build the graph, wire up retrieval and ask it questions. Quillmesh engineers help at every table. Bring a laptop with Docker installed.',
+  'demo-s-206': 'Saltmarsh Logistics models ports, routes and suppliers as one graph to find the bottleneck before a delay spreads. Marisol shows the analyses the operations team runs every morning.',
+  'demo-s-207': 'Northbank turned dozens of open city datasets into a knowledge graph planners and residents can query. Ingrid covers the data, the model and what the public uses it for.',
+  'demo-s-208': 'Lunch in the Expo Hall, with research posters on the east wall until 3 PM.',
+  'demo-s-209': 'People searching connected data want answers and a reason to trust them. Freya and Theo show the search interface Meridian Loop built, and the usability tests that shaped it.',
+  'demo-s-210': 'Provenance is only useful if you can ask questions of it. Rosalind shows a practical PROV-O setup and the queries that answer "who changed this, and why".',
+  'demo-s-211': 'Saltmarsh streams ship positions and port events into a graph that is never more than a minute old. Anselm covers the streaming architecture and the queries it serves.',
+  'demo-s-212': 'Everyone wants to read the graph; not everyone should see all of it. Governance, data and platform leads compare how they handle access, audit and ownership.',
+  'demo-s-213': 'Two approaches to entity resolution compared on the same data: rules plus graph features, and learned graph embeddings. Hana and Ravi share precision, recall and running costs.',
+  'demo-s-214': 'An evening for the graph community, hosted in the Expo Hall. Drinks, snacks and short lightning talks from attendees. Sign up for a lightning slot at the info desk.',
+  'demo-s-301': 'Breakfast and coffee in the Expo Hall before the keynote.',
+  'demo-s-302': 'Good semantics comes from many people agreeing on meaning, not from one modeller. Rosalind on the practices that get domain experts, engineers and analysts to the same definitions.',
+  'demo-s-303': 'Long documents overflow context windows and lose their structure. Oluwaseun shows how a document graph keeps sections, references and definitions available to the model.',
+  'demo-s-304': 'Benedikt argues that most data quality problems start as naming problems, with examples from Kestrelworks and a short checklist for reviewing a model.',
+  'demo-s-305': 'Model a small domain from interviews to a first OWL file, then add SHACL shapes to check it. Work in pairs; templates are provided.',
+  'demo-s-306': 'Regulatory reports pull from dozens of systems. Lorenzo shows how a knowledge graph keeps every figure traceable to its source, and how the team proves it to auditors.',
+  'demo-s-307': 'Useful graph analytics without a cluster: sampling, incremental computation and knowing when a SQL query is enough.',
+  'demo-s-308': 'Lunch in the Expo Hall. The job board is next to the info desk.',
+  'demo-s-309': 'Scientists only use a knowledge graph they trust. Greta covers the provenance, review and feedback features that took adoption at Halcyon Bio from a pilot to every team.',
+  'demo-s-310': 'Embeddings that know about graph structure retrieve better neighbours than text embeddings alone. Yusuf shows how Quillmesh trains them and what they improved.',
+  'demo-s-311': 'After a merger, two media archives with two graphs had to become one. Zainab and Freya cover the mapping, the arguments and the result.',
+  'demo-s-401': 'Five years after Copperleaf\'s first clinical knowledge graph, Delphine looks at what paid off, what was rebuilt and what the next five years need.',
+  'demo-s-402': 'Lineage is useful when risk teams can query it themselves. Lorenzo shows the model, the access rules and the questions risk analysts now answer without help.',
+  'demo-s-403': 'A follow-up to the opening keynote on measuring structure, with more data: the question types where a graph helps a model, the ones where it hurts and a quick test to tell them apart.',
+  'demo-s-404': 'Who owns an ontology when many teams depend on it? Three panellists on provenance, trust and the governance models that worked for them.',
+  'demo-s-312': 'Imogen and Ayesha close the conference with what they heard this week and the problems they want the community to work on next year.',
+  'demo-s-313': 'Farewell drinks in the Expo Hall. Thank you for coming.',
+};
+
 const SPEAKER_NAME = Object.fromEntries(SPEAKER_ROWS.map(([id, name]) => [id, name]));
 
 const DESCRIPTIONS: Partial<Record<SessionFormat, string>> = {
@@ -208,7 +266,7 @@ export const FIXTURE_SESSIONS: WithId<SessionDoc>[] = SESSION_ROWS.map(
       createdAt: STAMP,
       updatedAt: STAMP,
       title,
-      description: DESCRIPTIONS[format],
+      description: ABSTRACTS[id] ?? DESCRIPTIONS[format],
       timeZone: TIME_ZONE,
       startsAtLocal,
       endsAtLocal,

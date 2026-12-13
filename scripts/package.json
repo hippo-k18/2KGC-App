@@ -15,7 +15,8 @@
     "demo:reset": "tsx demo/reset.ts",
     "demo:organizer": "tsx demo/organizer.ts",
     "demo:alive": "tsx demo/alive.ts",
-    "demo:counts": "tsx demo/counts.ts"
+    "demo:counts": "tsx demo/counts.ts",
+    "demo:audit": "tsx demo/audit.ts"
   },
   "dependencies": {
     "@kgc/shared": "*",

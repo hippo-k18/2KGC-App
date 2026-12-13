@@ -1,6 +1,7 @@
 import { DEMO_ID_PREFIX, correspondentIn, reactionDocId } from '@kgc/shared';
 
 import type { FakePerson } from './plan.js';
+import type { WatchClockEntry } from './watch.js';
 
 /**
  * What the sample people in the Demo Conference do when a tester talks to
@@ -244,4 +245,59 @@ export function planUpvotes(
 /** Drops markers older than the TTL so the state document stays small. */
 export function pruneHandled(handled: Record<string, number>, nowMs: number, ttlMs = HANDLED_TTL_MS) {
   return Object.fromEntries(Object.entries(handled).filter(([, at]) => nowMs - at < ttlMs));
+}
+
+/** A talk due within this long counts as "coming up": no re-anchor yet. */
+export const REANCHOR_LOOKAHEAD_MS = 75 * 60_000;
+/** Never re-anchor twice within this long, whatever the clock says. */
+export const REANCHOR_MIN_GAP_MS = 30 * 60_000;
+
+/**
+ * Whether the programme should be re-anchored to now (T550): true when none of
+ * today's streamed talks is live and none starts within the lookahead. That is
+ * the evening after the last talk, the night, and the morning before the first
+ * one, and after the date has changed. Lunch is not (the next talk is within
+ * the hour), so a day that is running is never moved under anybody.
+ */
+export function needsReanchor(
+  talks: Readonly<Record<string, WatchClockEntry>> | undefined,
+  nowMs: number,
+  lastAnchorAtMs?: number,
+): boolean {
+  if (lastAnchorAtMs !== undefined && nowMs - lastAnchorAtMs < REANCHOR_MIN_GAP_MS) return false;
+  return !Object.values(talks ?? {}).some(
+    (t) => t.startsAtMs - REANCHOR_LOOKAHEAD_MS <= nowMs && nowMs < t.endsAtMs,
+  );
+}
+
+export interface WelcomePlan {
+  key: string;
+  fakeUid: string;
+  testerUid: string;
+  text: string;
+}
+
+/**
+ * A first message for a tester's new demo account (T550), so Messages is not
+ * empty and there is somebody to reply to. From a sample attendee chosen by
+ * the uid; their auto-replies then follow as for any DM.
+ */
+export function planWelcome(
+  testerUid: string,
+  testerName: string | undefined,
+  attendees: readonly FakePerson[],
+  handled: Record<string, number>,
+): WelcomePlan | null {
+  if (!testerUid || isFakeUid(testerUid) || !attendees.length) return null;
+  const key = `welcome:${testerUid}`;
+  if (handled[key]) return null;
+  const p = attendees[hash(testerUid) % attendees.length];
+  const first = (testerName ?? '').trim().split(/\s+/)[0];
+  // A name that is really an address (an account made before setup) is not used.
+  const hello = first && !first.includes('@') ? `Hi ${first}!` : 'Hi!';
+  const text = labelled(
+    `${hello} ${p.name.split(' ')[0]} here${nameTag(p.title, p.company)}. I saw you just joined. ` +
+      `Which sessions are you going to today? Reply here and I'll answer.`,
+  );
+  return { key, fakeUid: p.uid, testerUid, text };
 }

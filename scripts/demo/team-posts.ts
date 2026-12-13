@@ -141,7 +141,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-thomas-1',
     author: 'thomas',
-    topic: 'meetups',
+    topic: 'Meetups',
     title: 'Breakfast table for first timers',
     body:
       'Breakfast is at 8 AM in the Expo Hall. I hold a table near the coffee for anyone at their first KGC. ' +
@@ -167,7 +167,7 @@ export const TEAM_POSTS: TeamPostSpec[] = [
   {
     id: 'dx-team-poyao-1',
     author: 'poyao',
-    topic: 'Meetups',
+    topic: 'meetups',
     title: 'Sponsor booth tour at 12:30',
     body:
       'I am walking a small group around the Expo Hall after lunch: Quillmesh, Lattice & Lark, ' +

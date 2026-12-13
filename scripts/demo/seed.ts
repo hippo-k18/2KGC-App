@@ -11,12 +11,14 @@
  */
 import { pathToFileURL } from 'node:url';
 
-import { COLLECTIONS, DEMO_PROJECT_ID, EVENT_ID, assertDemoProjectId } from '@kgc/shared';
+import { COLLECTIONS, DEMO_PROJECT_ID, EVENT_ID, SETTINGS_KEYS, SUBCOLLECTIONS, assertDemoProjectId } from '@kgc/shared';
 import type { Auth } from 'firebase-admin/auth';
+import type { Firestore } from 'firebase-admin/firestore';
 
 import { ALIVE_STATE_PATH } from './alive-core.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
 import { DEFAULT_PHOTO_ORIGIN, buildDemoPlan, countByCollection, type DemoPlan } from './plan.js';
+import type { DemoWrite } from './rekey.js';
 import type { TeamMember } from './team.js';
 import { staleWatchPaths } from './watch.js';
 
@@ -66,6 +68,64 @@ async function ensureTeamAccount(auth: Auth, member: TeamMember, uid: string): P
   return created ? 'created' : 'updated';
 }
 
+async function commitWrites(db: Firestore, writes: readonly DemoWrite[]) {
+  for (let i = 0; i < writes.length; i += 400) {
+    const batch = db.batch();
+    for (const w of writes.slice(i, i + 400)) {
+      if (w.merge) batch.set(db.doc(w.path), w.data, { merge: true });
+      else batch.set(db.doc(w.path), w.data);
+    }
+    await batch.commit();
+  }
+}
+
+/**
+ * Watch links live on today's talks and earlier days' recordings: drop the
+ * ones a run did not write, so a talk whose flags were just cleared keeps no
+ * orphan link.
+ */
+async function deleteStaleWatch(db: Firestore, writes: readonly DemoWrite[]) {
+  const sessionIds = writes
+    .map((w) => w.path.split('/'))
+    .filter((segs) => segs.length === 2 && segs[0] === COLLECTIONS.sessions)
+    .map((segs) => segs[1]);
+  const stale = staleWatchPaths(sessionIds, writes);
+  for (let i = 0; i < stale.length; i += 400) {
+    const batch = db.batch();
+    for (const path of stale.slice(i, i + 400)) batch.delete(db.doc(path));
+    await batch.commit();
+  }
+}
+
+/**
+ * The part of a plan that sets the clock (T550): every session, its watch
+ * documents, the Zoom join and the event dates. Nothing else: no people,
+ * posts, Q&A, polls or messages, so testers' content and counts are untouched.
+ */
+export function sessionClockWrites(writes: readonly DemoWrite[]): DemoWrite[] {
+  return writes.filter((w) => {
+    const segs = w.path.split('/');
+    if (segs[0] === COLLECTIONS.sessions) return segs.length === 2 || segs[2] === SUBCOLLECTIONS.watch;
+    if (segs[0] === COLLECTIONS.sessionZoom) return true;
+    return w.path === `${COLLECTIONS.settings}/${SETTINGS_KEYS.event}`;
+  });
+}
+
+/**
+ * Re-anchors the programme to now without reseeding anything else (T550):
+ * today's 10:00 block starts at the top of the current hour, so a talk is live
+ * and more are coming up. `alive.ts` calls it when nothing is on or due soon,
+ * which is what keeps the demo live at any hour. About 120 writes.
+ */
+export async function runReanchor(admin: DemoAdmin, now: Date): Promise<DemoPlan> {
+  assertDemoProjectId(admin.app.options.projectId, 're-anchor');
+  const plan = buildDemoPlan({ now, photoOrigin: DEFAULT_PHOTO_ORIGIN, anchorNow: true });
+  const writes = sessionClockWrites(plan.writes);
+  await commitWrites(admin.db, writes);
+  await deleteStaleWatch(admin.db, writes);
+  return plan;
+}
+
 export async function runSeed(admin: DemoAdmin, opts: SeedOptions = {}): Promise<DemoPlan> {
   assertDemoProjectId(admin.app.options.projectId, 'seed');
   const plan = buildDemoPlan({
@@ -79,30 +139,10 @@ export async function runSeed(admin: DemoAdmin, opts: SeedOptions = {}): Promise
     if (!opts.quiet) console.log(`  team ${r.padEnd(7)} ${member.name.padEnd(24)} ${uid}`);
   }
 
-  const { db } = admin;
-  for (let i = 0; i < plan.writes.length; i += 400) {
-    const batch = db.batch();
-    for (const w of plan.writes.slice(i, i + 400)) {
-      if (w.merge) batch.set(db.doc(w.path), w.data, { merge: true });
-      else batch.set(db.doc(w.path), w.data);
-    }
-    await batch.commit();
-  }
-  // Watch links are on today's talks only (T539): drop the ones this run did
-  // not write, so yesterday's talks and sessions whose flags were just cleared
-  // keep no orphan link.
-  const sessionIds = plan.writes
-    .map((w) => w.path.split('/'))
-    .filter((segs) => segs.length === 2 && segs[0] === COLLECTIONS.sessions)
-    .map((segs) => segs[1]);
-  const stale = staleWatchPaths(sessionIds, plan.writes);
-  for (let i = 0; i < stale.length; i += 400) {
-    const batch = db.batch();
-    for (const path of stale.slice(i, i + 400)) batch.delete(db.doc(path));
-    await batch.commit();
-  }
+  await commitWrites(admin.db, plan.writes);
+  await deleteStaleWatch(admin.db, plan.writes);
   // Dates may have moved: make the alive runner re-read today's sessions.
-  await db.doc(ALIVE_STATE_PATH).set({ liveSessions: null }, { merge: true });
+  await admin.db.doc(ALIVE_STATE_PATH).set({ liveSessions: null }, { merge: true });
 
   if (!opts.quiet) {
     console.log(`Seeded ${plan.writes.length} documents. Days ${plan.days.join(', ')} (today ${plan.days[2]}).`);

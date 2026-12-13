@@ -26,6 +26,7 @@ import {
   FIXTURE_COMMUNITY_REPLIES,
 } from '../../app/src/data/demo/community.js';
 import { TODAY_INDEX, anchorShiftHours, rollSession, rolledDays, weekdayName } from './dates.js';
+import { contentWrites } from './content.js';
 import { leftoverFixtureIds, rekey, rekeyAll, toNative, type DemoWrite } from './rekey.js';
 import { sponsoredSessions, sponsorWrites } from './sponsors.js';
 import { TEAM, authorUid, teamByKey, teamUid, type TeamMember } from './team.js';
@@ -87,7 +88,7 @@ export interface DemoPlan {
   team: { member: TeamMember; uid: string }[];
   people: FakePerson[];
   /** Today's talks given watch links (T539), and their state at `now`. */
-  watch: { sessions: string[]; live: string[]; scheduled: string[]; ended: string[] };
+  watch: { sessions: string[]; recordings: string[]; live: string[]; scheduled: string[]; ended: string[] };
 }
 
 const HOUR = 3_600_000;
@@ -168,6 +169,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
       startsAt: times.startsAt,
       endsAt: times.endsAt,
       today: dayIndex === TODAY_INDEX,
+      past: dayIndex < TODAY_INDEX,
     })),
     now,
   );
@@ -568,16 +570,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
       eventId: EVENT_ID, title, body, authorId: organizer, push: false, createdAt: when, updatedAt: when,
     });
   });
-  put(`${COLLECTIONS.documents}/dx-doc-1`, {
-    ...stamp,
-    title: 'Code of conduct',
-    description: 'What we expect of everyone, and how to report a problem.',
-    url: 'https://www.knowledgegraph.tech/code-of-conduct',
-    kind: 'link',
-    visibleToTicketTypes: [],
-    status: 'published',
-    order: 0,
-  });
+  writes.push(...contentWrites(now));
 
   // --- settings -------------------------------------------------------------
   const settings = (key: string, values: Record<string, unknown>) =>
@@ -606,7 +599,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
     if (paths.has(w.path)) throw new Error(`Written twice: ${w.path}`);
     paths.add(w.path);
   }
-  return { writes, days, shiftHours, team, people, watch: { sessions: watch.sessions, live: watch.live, scheduled: watch.scheduled, ended: watch.ended } };
+  return { writes, days, shiftHours, team, people, watch: { sessions: watch.sessions, recordings: watch.recordings, live: watch.live, scheduled: watch.scheduled, ended: watch.ended } };
 }
 
 /** Count per top-level collection, and per subcollection name, for logs. */

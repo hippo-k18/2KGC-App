@@ -7,8 +7,12 @@ import {
   closingLine,
   dmReplyText,
   introSentence,
+  REANCHOR_LOOKAHEAD_MS,
+  REANCHOR_MIN_GAP_MS,
   isFakeUid,
+  needsReanchor,
   planDm,
+  planWelcome,
   planPost,
   planUpvotes,
   pruneHandled,
@@ -136,5 +140,56 @@ describe('posts and questions', () => {
 
   it('prunes old markers', () => {
     expect(pruneHandled({ a: 0, b: 1_000_000_000 }, 1_000_000_000 + 1000)).toEqual({ b: 1_000_000_000 });
+  });
+});
+
+describe('needsReanchor (T550: always something on)', () => {
+  const H = 3_600_000;
+  const t0 = Date.UTC(2026, 11, 12, 15); // 10:00 in New York
+  const talk = (startH: number, endH: number) => ({ startsAtMs: t0 + startH * H, endsAtMs: t0 + endH * H, streamState: 'scheduled' as const, hasRecording: false });
+  const day = { a: talk(0, 0.75), b: talk(1, 2), c: talk(3, 3.75), d: talk(6, 6.75) };
+
+  it('leaves a running day alone: during a talk, in a short break and over lunch', () => {
+    expect(needsReanchor(day, t0 + 0.5 * H)).toBe(false);
+    expect(needsReanchor(day, t0 + 0.8 * H)).toBe(false);
+    expect(needsReanchor(day, t0 + 2.1 * H)).toBe(false); // 54 min before the next talk
+  });
+
+  it('re-anchors after the last talk, overnight and with nothing on the date at all', () => {
+    expect(needsReanchor(day, t0 + 6.75 * H)).toBe(true);
+    expect(needsReanchor(day, t0 + 14 * H)).toBe(true);
+    expect(needsReanchor(day, t0 - 2 * H)).toBe(true); // before the lookahead of the first talk
+    expect(needsReanchor({}, t0)).toBe(true);
+    expect(needsReanchor(undefined, t0)).toBe(true);
+  });
+
+  it('counts a talk as coming up from the lookahead, and never re-anchors twice in quick succession', () => {
+    expect(needsReanchor(day, day.d.startsAtMs - REANCHOR_LOOKAHEAD_MS)).toBe(false);
+    expect(needsReanchor(day, day.d.startsAtMs - REANCHOR_LOOKAHEAD_MS - 1)).toBe(true);
+    const now = t0 + 14 * H;
+    expect(needsReanchor(day, now, now - REANCHOR_MIN_GAP_MS + 1)).toBe(false);
+    expect(needsReanchor(day, now, now - REANCHOR_MIN_GAP_MS)).toBe(true);
+  });
+});
+
+describe('planWelcome (T550)', () => {
+  const fake = plan.people.filter((p) => p.role === 'attendee');
+
+  it('sends one labelled first message from a sample attendee, by first name', () => {
+    const w = planWelcome(TESTER, 'Ada Lovelace', fake, {})!;
+    expect(w.key).toBe(`welcome:${TESTER}`);
+    expect(w.testerUid).toBe(TESTER);
+    expect(isFakeUid(w.fakeUid)).toBe(true);
+    expect(fake.map((p) => p.uid)).toContain(w.fakeUid);
+    expect(w.text.startsWith('Hi Ada! ')).toBe(true);
+    expect(w.text.endsWith(AUTO_REPLY_LABEL)).toBe(true);
+    expect(planWelcome(TESTER, 'Ada Lovelace', fake, {})).toEqual(w);
+  });
+
+  it('never twice, never to a sample person, and no address as a name', () => {
+    expect(planWelcome(TESTER, 'Ada', fake, { [`welcome:${TESTER}`]: 1 })).toBeNull();
+    expect(planWelcome('dx-u-01', 'Sample', fake, {})).toBeNull();
+    expect(planWelcome(TESTER, 'ada@example.com', fake, {})!.text.startsWith('Hi! ')).toBe(true);
+    expect(planWelcome(TESTER, undefined, fake, {})!.text.startsWith('Hi! ')).toBe(true);
   });
 });

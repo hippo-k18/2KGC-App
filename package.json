@@ -56,6 +56,7 @@
     "demo:organizer": "npm run demo:organizer --workspace=@kgc/scripts --",
     "demo:alive": "npm run demo:alive --workspace=@kgc/scripts --",
     "demo:counts": "npm run demo:counts --workspace=@kgc/scripts --",
+    "demo:audit": "npm run demo:audit --workspace=@kgc/scripts --",
     "demo:rules": "node scripts/demo/build-rules.mjs",
     "demo:emulator": "firebase emulators:start --only firestore,auth --config firebase.demo-rules-test.json --project kgc-demo-event",
     "test:demo": "node scripts/demo/build-rules.mjs --check && vitest run scripts/demo",
