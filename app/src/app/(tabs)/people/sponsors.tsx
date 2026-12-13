@@ -110,6 +110,17 @@ export default function SponsorShowcaseScreen() {
         style={{ backgroundColor: colors.background }}
         contentContainerStyle={{ paddingTop: Spacing.sm, paddingBottom: Spacing.xxl }}>
         <View style={{ alignSelf: 'center', width: '100%', maxWidth: MAX_WIDTH }}>
+          {/* First thing on the page: at a stand, the scanner is why you came here. */}
+          {booths.length && byScan && !progress.complete ? (
+            <View style={{ paddingHorizontal: Layout.cardGutter, paddingBottom: Spacing.md }}>
+              <Button
+                label="Stamp my passport"
+                icon="qrcode.viewfinder"
+                testID="sponsors-stamp-passport"
+                onPress={() => router.push({ pathname: '/scan', params: { mode: 'booth' } })}
+              />
+            </View>
+          ) : null}
           <ShowcaseHero
             scrollY={scrollY}
             title="Sponsors"
@@ -120,16 +131,6 @@ export default function SponsorShowcaseScreen() {
           {/* Overlaps the hero's lower edge, which is where the depth reads. */}
           <View style={{ marginTop: -28 }}>
             {booths.length ? <PassportCard progress={progress} /> : null}
-            {booths.length && byScan && !progress.complete ? (
-              <View style={{ paddingHorizontal: Layout.cardGutter, paddingTop: Spacing.sm }}>
-                <Button
-                  label="Scan a booth code"
-                  icon="qrcode.viewfinder"
-                  variant="secondary"
-                  onPress={() => router.push({ pathname: '/scan', params: { mode: 'booth' } })}
-                />
-              </View>
-            ) : null}
           </View>
 
           {loading && !entries ? (

@@ -23,15 +23,12 @@ import {
   bucketYaw,
   cameraFrame,
   DEFAULT_YAW,
-  cumulativeLengths,
   faceSize,
   faceTransform,
   orderBucket,
   paintOrder,
   project,
-  projectDir,
   shade,
-  walkerAt,
   type Box,
   type Camera,
   type CameraFrame,
@@ -103,11 +100,11 @@ export function usePlaceSwatches(): Record<PlaceGroup, Swatch> & { hall: Swatch;
  * View count for the sample venue (34 places, 1 floor slab):
  *   boxes 35 x 3 faces x 2 Views = 210; labels 36 plus one Text each, two
  *   for a booth with an exhibitor name (72 to 90); with a route, the route
- *   layer 2 + 2 per leg + start dot, pin 2, walker 7, pulse 3.
+ *   layer 2 + 2 per leg + start dot, pin 2, pulse 3.
  * About 300 without a route, about 330 with a typical one. Animated styles
  * that run while turning or tilting: 105 faces, 3 shared inner rotations, 36
- * labels, the pulse, route layer, pin and walker, about 150. While panning or
- * pinching: only the start dot, pin and walker (they keep a constant size).
+ * labels, the pulse, route layer and pin, about 150. While panning or
+ * pinching: only the start dot and pin (they keep a constant size).
  */
 
 interface Painted {
@@ -438,8 +435,6 @@ interface FloorPlanProps {
   route?: Point[] | null;
   /** 0 to 1, how much of the route is drawn. */
   routeProgress?: SharedValue<number>;
-  /** 0 to 1, how far along the route the walker is. */
-  walk?: SharedValue<number>;
 }
 
 /**
@@ -457,7 +452,6 @@ export function FloorPlan({
   occupants,
   route,
   routeProgress,
-  walk,
 }: FloorPlanProps) {
   const pivot = useMemo(() => pivotOf(plan), [plan]);
   const { places, slabs } = useBoxes(plan, highlightId, focusGroup);
@@ -525,7 +519,6 @@ export function FloorPlan({
             <RouteLine points={route} k={k} progress={routeProgress} zoom={zoom} />
           </LiveFace>
           <Pin p={route[route.length - 1]} z={floorZ} k={k} frame={frame} pivot={pivot} zoom={zoom} progress={routeProgress} />
-          {walk ? <Walker points={route} z={floorZ} k={k} frame={frame} pivot={pivot} zoom={zoom} walk={walk} /> : null}
         </>
       ) : null}
     </View>
@@ -776,104 +769,6 @@ function Pin({
         style,
       ]}>
       <Icon name="mappin" size={16} color={colors.onAccent} />
-    </Animated.View>
-  );
-}
-
-const FIGURE_W = 16;
-const FIGURE_H = 34;
-
-/**
- * A small person who walks the route: head, body and two legs, in the accent
- * colour, feet on the floor at their spot on the route. They face the way they
- * are going (mirrored when travel is leftward on screen) and swing their legs
- * while moving.
- */
-function Walker({
-  points,
-  z,
-  k,
-  frame,
-  pivot,
-  zoom,
-  walk,
-}: {
-  points: Point[];
-  z: number;
-  k: number;
-  frame: SharedValue<CameraFrame>;
-  pivot: Pivot;
-  zoom: SharedValue<number>;
-  walk: SharedValue<number>;
-}) {
-  const colors = useTheme();
-  const path = useMemo(() => {
-    const lens = cumulativeLengths(points);
-    return { xs: points.map((p) => p.x), ys: points.map((p) => p.y), lens, total: lens[lens.length - 1] };
-  }, [points]);
-  const style = useAnimatedStyle(() => {
-    const pose = walkerAt(path.xs, path.ys, path.lens, walk.value);
-    const cam = frame.value.cam;
-    const u = project(pose.x, pose.y, z, cam, pivot);
-    const d = projectDir(Math.cos(pose.heading), Math.sin(pose.heading), 0, cam);
-    return {
-      transform: [
-        { translateX: u.x * k - FIGURE_W / 2 },
-        { translateY: u.y * k - FIGURE_H },
-        { scale: 1 / zoom.value },
-        { scaleX: d.x < 0 ? -1 : 1 },
-      ],
-    };
-  });
-  // A stride every 12 plan units (1.2 m), legs still once arrived.
-  const legA = useAnimatedStyle(() => {
-    const moving = walk.value > 0 && walk.value < 1;
-    const swing = moving ? Math.sin((walk.value * path.total * Math.PI) / 6) * 28 : 0;
-    return { transform: [{ rotate: `${swing}deg` }] };
-  });
-  const legB = useAnimatedStyle(() => {
-    const moving = walk.value > 0 && walk.value < 1;
-    const swing = moving ? -Math.sin((walk.value * path.total * Math.PI) / 6) * 28 : 0;
-    return { transform: [{ rotate: `${swing}deg` }] };
-  });
-  const leg = { position: 'absolute' as const, top: 22, left: 5, width: 5, height: 12, borderRadius: 2.5, backgroundColor: colors.accent, transformOrigin: 'center top' };
-  return (
-    <Animated.View
-      pointerEvents="none"
-      style={[{ position: 'absolute', left: 0, top: 0, width: FIGURE_W, height: FIGURE_H, transformOrigin: 'center bottom' }, style]}>
-      <View
-        style={{ position: 'absolute', left: 0, right: 0, bottom: -3, height: 6, borderRadius: 3, backgroundColor: colors.scrim }}
-      />
-      <Animated.View style={[leg, legA]} />
-      <Animated.View style={[leg, { left: 7 }, legB]} />
-      <View
-        style={{
-          position: 'absolute',
-          left: 2,
-          top: 10,
-          width: 12,
-          height: 15,
-          borderRadius: 6,
-          backgroundColor: colors.accent,
-          borderWidth: 1.5,
-          borderColor: colors.surface,
-        }}
-      />
-      <View
-        style={{
-          position: 'absolute',
-          left: 3,
-          top: 0,
-          width: 11,
-          height: 11,
-          borderRadius: 5.5,
-          backgroundColor: colors.accent,
-          borderWidth: 1.5,
-          borderColor: colors.surface,
-        }}
-      />
-      {/* The face side, so the figure reads as facing its way. */}
-      <View style={{ position: 'absolute', left: 10, top: 4, width: 3, height: 3, borderRadius: 1.5, backgroundColor: colors.surface }} />
     </Animated.View>
   );
 }

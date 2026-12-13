@@ -570,54 +570,6 @@ export function wrapAngle(a: number): number {
   return r;
 }
 
-// ── The walker ─────────────────────────────────────────────────────────────
-
-/** Running lengths along a polyline: [0, |p0p1|, |p0p1| + |p1p2|, ...]. */
-export function cumulativeLengths(points: Vec[]): number[] {
-  const out = [0];
-  for (let i = 1; i < points.length; i++) {
-    out.push(out[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
-  }
-  return out;
-}
-
-export interface WalkerPose {
-  x: number;
-  y: number;
-  /** Direction of travel on the plan, radians from +x toward +y. */
-  heading: number;
-}
-
-/**
- * Where somebody walking the polyline at constant speed is at fraction `t`.
- * Points and lengths are flat arrays so a worklet can take them by copy.
- */
-export function walkerAt(xs: number[], ys: number[], lens: number[], t: number): WalkerPose {
-  'worklet';
-  const n = xs.length;
-  if (n === 0) return { x: 0, y: 0, heading: 0 };
-  if (n === 1) return { x: xs[0], y: ys[0], heading: 0 };
-  const total = lens[n - 1];
-  const at = Math.min(1, Math.max(0, t)) * total;
-  let i = 1;
-  while (i < n - 1 && lens[i] < at) i++;
-  // Skip zero-length legs so the heading is always a real direction.
-  let j = i;
-  while (j < n - 1 && lens[j] - lens[j - 1] === 0) j++;
-  const seg = lens[i] - lens[i - 1];
-  const f = seg > 0 ? (at - lens[i - 1]) / seg : 0;
-  return {
-    x: xs[i - 1] + (xs[i] - xs[i - 1]) * f,
-    y: ys[i - 1] + (ys[i] - ys[i - 1]) * f,
-    heading: Math.atan2(ys[j] - ys[j - 1], xs[j] - xs[j - 1]),
-  };
-}
-
-/** A few seconds whatever the distance: about 22 m a second, 2 to 6 s. */
-export function walkDurationMs(metres: number): number {
-  return Math.round(Math.min(6000, Math.max(2000, metres * 45)));
-}
-
 // ── Colour ─────────────────────────────────────────────────────────────────
 
 /** A theme colour darkened toward black by `f` (0 none, 1 black). Hex only. */

@@ -14,7 +14,6 @@ import {
   fitInArea,
   clipSegment,
   compareBoxes,
-  cumulativeLengths,
   faceSize,
   faceTransform,
   frameBounds,
@@ -28,8 +27,6 @@ import {
   shade,
   svd2,
   unproject,
-  walkDurationMs,
-  walkerAt,
   wrapAngle,
   type Box,
   type Camera,
@@ -301,49 +298,6 @@ describe('framing', () => {
     expect(wrapAngle(Math.PI * 3)).toBeCloseTo(Math.PI, 9);
     expect(wrapAngle(-Math.PI * 2.5)).toBeCloseTo(-Math.PI / 2, 9);
     expect(wrapAngle(0.3)).toBe(0.3);
-  });
-});
-
-describe('the walker', () => {
-  const xs = [0, 100, 100];
-  const ys = [0, 0, 50];
-  const lens = cumulativeLengths(xs.map((x, i) => ({ x, y: ys[i] })));
-
-  it('measures the polyline', () => {
-    expect(lens).toEqual([0, 100, 150]);
-  });
-
-  it('walks at constant speed', () => {
-    expect(walkerAt(xs, ys, lens, 0)).toMatchObject({ x: 0, y: 0 });
-    expect(walkerAt(xs, ys, lens, 0.5)).toMatchObject({ x: 75, y: 0 });
-    const end = walkerAt(xs, ys, lens, 1);
-    expect(end.x).toBe(100);
-    expect(end.y).toBe(50);
-    const late = walkerAt(xs, ys, lens, 0.9);
-    expect(late.x).toBe(100);
-    expect(late.y).toBeCloseTo(35, 9);
-  });
-
-  it('faces the way it is going', () => {
-    expect(walkerAt(xs, ys, lens, 0.2).heading).toBe(0);
-    expect(walkerAt(xs, ys, lens, 0.9).heading).toBeCloseTo(Math.PI / 2, 9);
-    // Past the end and before the start, it holds the first or last heading.
-    expect(walkerAt(xs, ys, lens, 2).heading).toBeCloseTo(Math.PI / 2, 9);
-    expect(walkerAt(xs, ys, lens, -1).heading).toBe(0);
-  });
-
-  it('skips zero-length legs for its heading', () => {
-    const zx = [0, 0, 0, 10];
-    const zy = [0, 10, 10, 10];
-    const zl = cumulativeLengths(zx.map((x, i) => ({ x, y: zy[i] })));
-    expect(walkerAt(zx, zy, zl, 0.5).heading).toBeCloseTo(Math.PI / 2, 9);
-    expect(walkerAt(zx, zy, zl, 0.75).heading).toBe(0);
-  });
-
-  it('takes a few seconds whatever the distance', () => {
-    expect(walkDurationMs(5)).toBe(2000);
-    expect(walkDurationMs(80)).toBe(3600);
-    expect(walkDurationMs(500)).toBe(6000);
   });
 });
 

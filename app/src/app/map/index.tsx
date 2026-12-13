@@ -3,11 +3,9 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Keyboard, Pressable, ScrollView, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
-  Easing,
   useAnimatedStyle,
   useReducedMotion,
   useSharedValue,
-  withDelay,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,7 +41,6 @@ import {
   paintOrder,
   projectedBounds,
   tiltAfterDrag,
-  walkDurationMs,
   wrapAngle,
   type Camera,
 } from '@/lib/venue/projection-core';
@@ -81,7 +78,7 @@ const FRAME_MS = 450;
 const TILT_FLAT = 0.1;
 /** Points between the opening view of the venue and the edges of its free area. */
 const OVERVIEW_MARGIN = 16;
-/** How long the route takes to draw in before the walker sets off. */
+/** How long the route takes to draw in. */
 const DRAW_MS = 900;
 
 const BOXES = boxesOf(VENUE);
@@ -222,7 +219,6 @@ function MapView({
   const tilt = useSharedValue(DEFAULT_TILT);
   const [threeD, setThreeD] = useState(true);
   const progress = useSharedValue(1);
-  const walk = useSharedValue(0);
 
   // The part of the map the bottom panel leaves showing. Vertical clamping
   // keeps the middle of this strip over the floor, not the middle of the whole
@@ -302,21 +298,16 @@ function MapView({
     // not every new callback identity.
   }, [routeKey, selectedId, panelH, view.w, view.h, controls]);
 
-  // Draw the route in, then walk it. Under Reduce Motion the route is simply
-  // there and the walker stands at the start.
-  const routeMetres = route?.metres ?? 0;
+  // Draw the route in. Under Reduce Motion the route is simply there.
   useEffect(() => {
     if (!routeKey) return;
     if (reduceMotion) {
       progress.value = 1;
-      walk.value = 0;
       return;
     }
     progress.value = 0;
     progress.value = withTiming(1, { duration: DRAW_MS });
-    walk.value = 0;
-    walk.value = withDelay(DRAW_MS, withTiming(1, { duration: walkDurationMs(routeMetres), easing: Easing.linear }));
-  }, [routeKey, routeMetres, reduceMotion, progress, walk]);
+  }, [routeKey, reduceMotion, progress]);
 
   const onTap = useCallback(
     (x: number, y: number) => {
@@ -530,7 +521,6 @@ function MapView({
                   occupants={occupants}
                   route={route?.points}
                   routeProgress={progress}
-                  walk={walk}
                 />
               </Animated.View>
             </View>
