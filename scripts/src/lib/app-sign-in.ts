@@ -46,15 +46,15 @@ const ALT_EMAIL_QUERY_LIMIT = 5;
  * proved the address to the live project, so like Google there is no password
  * to set and none is asked for.
  */
-export type SignInMethod = 'code' | 'google' | 'exchange';
+export type SignInMethod = 'code' | 'google' | 'apple' | 'exchange';
 
 /** Methods that never leave the app asking for a password. */
-const PASSWORDLESS: ReadonlySet<SignInMethod> = new Set(['google', 'exchange']);
+const PASSWORDLESS: ReadonlySet<SignInMethod> = new Set(['google', 'apple', 'exchange']);
 
 export interface AppAccountInput {
   email: string;
   method: SignInMethod;
-  /** From Google's profile, when there is one. Used only for a new profile. */
+  /** From Google's profile or Apple's first sign-in. Used only for a new profile. */
   name?: string;
 }
 

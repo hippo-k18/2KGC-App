@@ -36,10 +36,18 @@ import {
 } from '@/lib/auth/otp';
 import { getFirebaseAuth } from '@/lib/firebase/client';
 import { googleMode, signInWithGoogle, signInWithGoogleStandIn } from '@/lib/auth/google';
+import { appleSignInAvailable, signInWithApple } from '@/lib/auth/apple';
+import { AppleButton } from '@/components/apple-button';
 
 /**
- * Sign-in. Sign in with Google first (T477), then an emailed code, then a
- * password.
+ * Sign-in. Sign in with Apple (iPhone, T553) and Sign in with Google first
+ * (T477), then an emailed code, then a password.
+ *
+ * ── Apple ──────────────────────────────────────────────────────────────────
+ *
+ *   **Sign in with Apple** sits above Google on an iPhone, the same size, drawn
+ *   by Apple's own button (App Review guideline 4.8 and the HIG). Not on
+ *   Android: the emailed code and Google cover every address there.
  *
  * ── Google ─────────────────────────────────────────────────────────────────
  *
@@ -158,6 +166,17 @@ export default function LoginScreen() {
   const [busy, setBusy] = useState(false);
   /** Google's sheet is open or its token is being redeemed. Its own spinner. */
   const [googleBusy, setGoogleBusy] = useState(false);
+  /** The same for Apple's sheet. */
+  const [appleBusy, setAppleBusy] = useState(false);
+  /** Sign in with Apple, once iOS has said it is available. */
+  const [apple, setApple] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void appleSignInAvailable().then((ok) => live && setApple(ok));
+    return () => {
+      live = false;
+    };
+  }, []);
 
   /**
    * Which panel is on screen: `'email'` asks for the address, `'code'` takes
@@ -270,6 +289,20 @@ export default function LoginScreen() {
       // No navigation on success: `useAuth` flips and the redirect above fires.
     } finally {
       setGoogleBusy(false);
+    }
+  }
+
+  async function continueWithApple() {
+    setError(null);
+    setNotice(null);
+    setAppleBusy(true);
+    try {
+      const result = await signInWithApple();
+      if (!result.ok && !result.cancelled) setError(result.message);
+      // No navigation on success: `useAuth` flips and the redirect above fires.
+      // Without a ticket, Home offers to link one under another address.
+    } finally {
+      setAppleBusy(false);
     }
   }
 
@@ -625,17 +658,17 @@ export default function LoginScreen() {
           </>
         ) : (
           <>
-            {google !== 'off' ? (
-              <>
-                <GoogleButton
-                  busy={googleBusy}
-                  disabled={busy || PREVIEW_DEMO}
-                  hint={PREVIEW_HINT}
-                  onPress={continueWithGoogle}
-                />
-                <OrRule />
-              </>
+            {/*
+              Apple and Google stay usable in a preview build (T553): only the
+              email paths are locked there, so a tester can try either sheet.
+            */}
+            {apple ? (
+              <AppleButton busy={appleBusy} disabled={busy || googleBusy} onPress={continueWithApple} />
             ) : null}
+            {google !== 'off' ? (
+              <GoogleButton busy={googleBusy} disabled={busy || appleBusy} onPress={continueWithGoogle} />
+            ) : null}
+            {apple || google !== 'off' ? <OrRule /> : null}
             <View style={PREVIEW_DEMO ? { opacity: 0.45 } : undefined}>{label('Email')}</View>
             <View {...LOCKED_WRAPPER}>
               <TextInput
@@ -667,10 +700,10 @@ export default function LoginScreen() {
             <Button
               label="Email me a code"
               accessibilityLabel="Email me a sign-in code"
-              variant={google === 'off' ? 'primary' : 'secondary'}
+              variant={google === 'off' && !apple ? 'primary' : 'secondary'}
               large
               busy={busy}
-              disabled={!emailLooksValid || googleBusy || PREVIEW_DEMO}
+              disabled={!emailLooksValid || googleBusy || appleBusy || PREVIEW_DEMO}
               accessibilityHint={PREVIEW_HINT}
               onPress={() => sendCode()}
               style={{ marginTop: 4 }}

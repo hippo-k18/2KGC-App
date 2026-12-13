@@ -252,8 +252,9 @@ app/
     app/
       _layout.tsx            root stack, theme, auth providers, splash
       index.tsx              routes to /login or /home
-      login.tsx              sign-in: Sign in with Google first (T477), then an
-                             emailed six-digit code, then email + password
+      login.tsx              sign-in: Sign in with Apple (iPhone, T553) and with
+                             Google (T477) first, then an emailed six-digit code
+                             (which covers every address), then email + password
       +not-found.tsx
       (tabs)/
         _layout.tsx          Home · Agenda · People · Community · Me

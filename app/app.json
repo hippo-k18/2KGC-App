@@ -12,6 +12,7 @@
       "bundleIdentifier": "tech.knowledgegraph.kgc.preview",
       "appleTeamId": "2CCJX7WC3H",
       "buildNumber": "10",
+      "usesAppleSignIn": true,
       "icon": {
         "light": "./assets/images/icon.png",
         "dark": "./assets/images/icon-dark.png",
@@ -161,7 +162,8 @@
           }
         }
       ],
-      "expo-screen-orientation"
+      "expo-screen-orientation",
+      "expo-apple-authentication"
     ],
     "experiments": {
       "typedRoutes": true,

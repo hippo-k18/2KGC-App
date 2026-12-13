@@ -29,6 +29,7 @@ import { SuggestedCarousel } from '@/components/suggested-people';
 import { ProfileButton, TabHeader } from '@/components/tab-header';
 import { useVenueMapAvailable } from '@/lib/data/app-content';
 import { VenueMapCard } from '@/components/venue/home-map-card';
+import { TicketLinkOffer } from '@/components/ticket-link-offer';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
 import { usePullToRefresh } from '@/hooks/use-pull-to-refresh';
 import { Text } from '@/components/text';
@@ -246,6 +247,7 @@ export default function HomeScreen() {
         refreshControl={refreshControl}>
         {failure ? <DataErrorBanner {...failure} /> : null}
         <RefreshedNote stamp={refreshedAt} />
+        <TicketLinkOffer />
 
         {preEvent && days[0] ? (
           <Enter index={order++}>

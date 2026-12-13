@@ -15,6 +15,8 @@ import { HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useCanLinkTicket } from '@/lib/auth/apple';
+import { useRouter } from 'expo-router';
 import { type Badge, badgeIsScannable, badgePayload, useBadge, useCheckInStatus } from '@/lib/data/badge';
 
 /**
@@ -57,6 +59,7 @@ import { type Badge, badgeIsScannable, badgePayload, useBadge, useCheckInStatus 
 export default function BadgeScreen() {
   const colors = useTheme();
   const { user } = useAuth();
+  const canLink = useCanLinkTicket(user);
   const { width } = useWindowDimensions();
   const { badges, loading, error, retry } = useBadge();
 
@@ -98,7 +101,7 @@ export default function BadgeScreen() {
           error ? (
             <BadgeUnavailable onRetry={retry} />
           ) : (
-            <NoTicket email={user?.email ?? null} />
+            <NoTicket email={user?.email ?? null} canLink={canLink} />
           )
         ) : (
           <>
@@ -323,8 +326,9 @@ function BadgeUnavailable({ onRetry }: { onRetry: () => void }) {
  * signing in with a different address from the one the ticket was bought with,
  * which the website's confirmation page warns about in as many words.
  */
-function NoTicket({ email }: { email: string | null }) {
+function NoTicket({ email, canLink }: { email: string | null; canLink: boolean }) {
   const colors = useTheme();
+  const router = useRouter();
   return (
     <View
       style={{
@@ -340,6 +344,14 @@ function NoTicket({ email }: { email: string | null }) {
         No ticket matches {email ?? 'this email'}. Sign in with the email you bought it with, or
         ask the registration desk.
       </Text>
+      {/* Signed in with Apple, maybe behind Hide My Email (T553). */}
+      {canLink ? (
+        <Button
+          variant="secondary"
+          label="Have a ticket under another email? Link it"
+          onPress={() => router.push('/me/link-ticket')}
+        />
+      ) : null}
     </View>
   );
 }

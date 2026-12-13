@@ -220,6 +220,16 @@ export const COLLECTIONS = {
   /** Server-only: written and read by Cloud Functions with the Admin SDK. */
   otpCodes: "otpCodes",
   rateLimits: "rateLimits",
+  /**
+   * Server-only (T553). One document per Sign in with Apple identity, keyed by
+   * Apple's `sub`, naming the app account it signs in to. Apple's address can
+   * be a Hide My Email relay that matches no ticket, so the account is found by
+   * this link rather than by address once the person has linked a ticket under
+   * another email. May hold Apple's refresh token, kept only so deleting the
+   * account can revoke it. No `firestore.rules` match block, and it must not
+   * get one.
+   */
+  appleSignIns: "appleSignIns",
   auditLog: "auditLog",
   /**
    * Server-only. Stripe activity the ticketing webhook saw and deliberately
