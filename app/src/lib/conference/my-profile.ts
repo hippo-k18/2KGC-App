@@ -23,6 +23,7 @@ import {
   type StoredProfileLike,
 } from '@/lib/conference/my-profile-core';
 import { clearSignedOutUserData } from '@/lib/auth/sign-out-cleanup';
+import { unregisterPush } from '@/lib/push/device';
 import { getDb, getFirebaseAuth } from '@/lib/firebase/client';
 import { saveProfile } from '@/lib/profile/save-profile';
 
@@ -173,6 +174,8 @@ export async function signedInConferences(): Promise<ConferenceId[]> {
 
 /** "Sign out everywhere": every conference account on this phone, the KGC account included. */
 export async function signOutEverywhere(): Promise<void> {
+  // First, while the account can still delete its own token (T562).
+  await unregisterPush();
   for (const id of CONFERENCE_IDS) {
     const auth = getFirebaseAuth(allConferences()[id]);
     await auth.authStateReady().catch(() => {});

@@ -270,8 +270,7 @@ export async function SurveyScreen({
           </li>
           <li>
             <strong>Prompting after a session.</strong> The moment feedback actually gets given is a
-            push notification as somebody walks out of the room. Push exists in the dashboard
-            (Admin SDK) and the app cannot receive it — Expo Go has no push.
+            push notification as somebody walks out of the room. Nothing sends that prompt yet.
           </li>
           <li>
             <strong>Required questions.</strong> The field is on the model and the parser always

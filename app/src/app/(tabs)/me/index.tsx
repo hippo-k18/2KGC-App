@@ -36,6 +36,7 @@ import { allConferences } from '@/lib/conference/conference';
 import { useConference } from '@/lib/conference/conference-gate';
 import { useFeedback } from '@/components/feedback-layer';
 import { LiveActivitySetting } from '@/components/live-activity-setting';
+import { PUSH_AVAILABLE } from '@/lib/push/registration';
 
 const APPEARANCE_CHOICES: AppearanceChoice[] = ['light', 'dark', 'system'];
 const APPEARANCE_LABELS = ['Light', 'Dark', 'Automatic'] as const;
@@ -300,6 +301,17 @@ export default function MeScreen() {
               title="Messages"
               value={unread ? `${unread} unread` : undefined}
               onPress={() => router.push({ pathname: '/messages', params: { from: 'me' } })}
+              chevron
+            />
+          ) : null}
+          {/* Push (T562). KGC 2027 only: the Demo Conference sends none. */}
+          {conference === 'kgc-2027' && PUSH_AVAILABLE ? (
+            <ListRow
+              testID="me-notifications"
+              leading={<IconTile icon="bell" />}
+              leadingSize={ICON_TILE}
+              title="Notifications"
+              onPress={() => router.push('/me/notifications')}
               chevron
             />
           ) : null}

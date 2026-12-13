@@ -20,12 +20,10 @@ export const dynamic = 'force-dynamic';
  * ── Why it is a settings form rather than a feature ─────────────────────────
  *
  * Whova's Emergency Manager can broadcast an alert to every phone. Ours cannot,
- * and the reason is specific rather than general: `apps/organizer/src/lib/push.ts`
- * really does send FCM from this dashboard (the sender is real and works), but
- * nothing in the app ever writes `users/{uid}/fcmTokens`, so the token list it
- * queries is empty, and receiving a push needs a development build rather than
- * Expo Go. A broadcast button here would send successfully to nobody, which in
- * an emergency is the worst possible failure mode: it reports success.
+ * yet. Since T562 the app registers for push and an announcement can go out as
+ * one (Engagement › Announcements, "Also send as a push notification"), which
+ * is the broadcast to use. A separate emergency button with its own audience
+ * and wording is not built.
  *
  * So this stores the plan, and the Banner says what the team actually does
  * instead — which is a human with a microphone, and is what most conferences

@@ -15,7 +15,7 @@ import { deriveTimes } from '@/lib/time';
 import { readCsvUpload, type ProgrammeImportState } from '@/lib/csv-import';
 import { commitSessionImport, previewSessionCsv, type SessionImportOutcome } from './import';
 import { recordError } from '@/lib/errors';
-import { roomChangePush } from '@/lib/push';
+import { agendaPush } from '@/lib/push';
 import { setSessionCap } from '@/lib/session-seats';
 import {
   parseSessionForm,
@@ -535,14 +535,21 @@ export async function saveSessionAction(
       noticeNote = notice.detail;
     }
 
+    /**
+     * The push (T562): the same people, the same three facts, to the phones of
+     * those who left "Schedule changes" on. Coalescing and the bulk-edit
+     * breaker are in `@kgc/scripts/src/lib/push/agenda.ts`.
+     */
     let pushNote: string | undefined;
-    if (outcome.roomChanged) {
-      const result = await roomChangePush({
+    if (outcome.wasPublished && (outcome.agendaChanges.length > 0 || outcome.cancelled)) {
+      const result = await agendaPush({
         sessionId: sessionDocId,
         title: outcome.title,
-        roomName: room?.name ?? 'no room',
+        changed: outcome.agendaChanges,
+        cancelled: outcome.cancelled,
+        roomName: room?.name ?? null,
       });
-      pushNote = result.detail;
+      pushNote = result.detail || undefined;
     }
 
     revalidateAgenda(sessionDocId);

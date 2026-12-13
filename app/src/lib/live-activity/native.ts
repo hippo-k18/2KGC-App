@@ -23,6 +23,13 @@ interface NativeModule {
     allowStart: boolean;
   }): Promise<string | null>;
   end(finalPhase: Phase | null, immediate: boolean): Promise<void>;
+  /** Phase 2 (T562). Absent in a build made before it. */
+  pushToken?(): { activityId: string; token: string } | null;
+  observePushTokens?(): void;
+  addListener?(
+    event: 'onPushToken',
+    listener: (e: { activityId: string; token: string }) => void,
+  ): { remove(): void };
 }
 
 const native: NativeModule | null =
@@ -69,4 +76,29 @@ export async function showActivity(
 export async function endActivity(finalPhase: Phase | null = null, immediate = true): Promise<void> {
   if (!native) return;
   await native.end(finalPhase, immediate);
+}
+
+/**
+ * The running activity's ActivityKit push token (T562), for the server's
+ * push-to-update. Null when none is running, or in a build without the
+ * push entitlement (the activity then has no token and updates from the app).
+ */
+export function activityPushToken(): string | null {
+  try {
+    return native?.pushToken?.()?.token ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Calls back with each new token. Returns the unsubscribe. */
+export function onActivityPushToken(cb: (token: string) => void): () => void {
+  if (!native?.addListener) return () => {};
+  try {
+    native.observePushTokens?.();
+    const sub = native.addListener('onPushToken', (e) => cb(e.token));
+    return () => sub.remove();
+  } catch {
+    return () => {};
+  }
 }

@@ -22,6 +22,7 @@ import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { FeedbackLayer } from '@/components/feedback-layer';
 import { InAppBanner } from '@/components/in-app-banner';
 import { PointsToast } from '@/components/points-toast';
+import { PushRegistrar } from '@/components/push-registrar';
 import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
@@ -310,6 +311,8 @@ function RootNavigator() {
       {user && !redirectTo && gate.kind !== 'welcome' ? <InAppBanner uid={user.uid} /> : null}
       {/* "+10 points" after an action that earns them (T555). */}
       {user && !redirectTo && gate.kind !== 'welcome' ? <PointsToast /> : null}
+      {/* Push (T562): registered, and the prompt shown, only once past the first-run profile. */}
+      {user && !redirectTo && gate.kind !== 'welcome' ? <PushRegistrar uid={user.uid} /> : null}
       {redirectTo ? <GateCover /> : null}
       {gate.kind === 'welcome' ? <WelcomeOverlay onDone={welcome.finish} /> : null}
     </>
