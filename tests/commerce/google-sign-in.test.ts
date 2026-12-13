@@ -150,13 +150,16 @@ describe('Sign in with Google', () => {
   });
 
   it('adopts an older account made with an auto-assigned uid instead of making a second', async () => {
-    const old = await auth.createUser({ email: 'bo@example.com' });
+    // The pre-T477 code sign-in made these verified (`createUser({ email,
+    // emailVerified: true })`). An UNverified account with an automatic uid
+    // is one whose holder put the address on it themselves, and is not
+    // adopted (T565, tests/commerce/address-squatter.test.ts).
+    const old = await auth.createUser({ email: 'bo@example.com', emailVerified: true });
     await auth.setCustomUserClaims(old.uid, ATTENDEE);
 
     const r = await google(googleToken('bo@example.com'));
     expect(r.ok && r.uid).toBe(old.uid);
     expect((await auth.listUsers(1000)).users).toHaveLength(1);
-    // The address is now proven.
     expect((await auth.getUser(old.uid)).emailVerified).toBe(true);
   });
 

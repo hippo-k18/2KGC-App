@@ -30,6 +30,25 @@ import { normaliseEmail, registrationId } from './ids.js';
  * code or Google runs first owns the uid. No second account is ever made for
  * an address that already has one.
  *
+ * ── An address its holder never proved is not adopted (T565) ──────────────
+ *
+ * "Any account holding the address" used to mean any account at all. Anyone
+ * can make an account hold an address they do not own: sign up with it
+ * (`accounts:signUp`), or change their own account's address through the
+ * public Auth API (`accounts:update`). Either leaves it unverified. When the
+ * real owner later proved the address, they landed in that account, it was
+ * marked verified, and the squatter's existing session refreshed into a
+ * verified token for the owner's address: the Demo exchange as them, their
+ * registration and its QR secret.
+ *
+ * So an account found by address alone is adopted only when it is the
+ * address's own derived uid, its address is verified, or an organizer granted
+ * it more than attendee access (`isPrivilegedAccount`). Any other holder is a
+ * squatter: its sessions are revoked, the address is taken off it (put back to
+ * the address its profile was made with, when that is free), and the person
+ * who proved the address gets their own account under the derived uid. The
+ * squatter's account is otherwise left as it was, unverified.
+ *
  * ── Claims ─────────────────────────────────────────────────────────────────
  *
  * Stamped only when `registered` is missing, carrying forward every other
@@ -39,6 +58,9 @@ import { normaliseEmail, registrationId } from './ids.js';
  */
 
 const ALT_EMAIL_QUERY_LIMIT = 5;
+
+/** Lookups before `ensureAppAccount` gives up on an address that keeps changing hands. */
+const MAX_ACCOUNT_ATTEMPTS = 4;
 
 /**
  * How the caller proved the address. `exchange` is the Demo Conference's
@@ -108,6 +130,52 @@ const notFound = (err: { code?: string }) => {
   throw err;
 };
 
+const PLAIN_CLAIMS = new Set(['registered', 'roles', 'eventId']);
+
+/**
+ * An account holding more than a plain attendee's access: an organizer or
+ * speaker role, the demo flag, or any other claim set by hand. Claims are
+ * server-only, so nobody can make their own account privileged.
+ */
+export function isPrivilegedAccount(user: UserRecord): boolean {
+  const claims = (user.customClaims ?? {}) as Record<string, unknown>;
+  const roles = Array.isArray(claims.roles) ? claims.roles : [];
+  if (roles.some((r) => r !== 'attendee')) return true;
+  return Object.entries(claims).some(([k, v]) => !PLAIN_CLAIMS.has(k) && Boolean(v));
+}
+
+/**
+ * Whether an account found by email may be treated as that address's owner
+ * (T565). Its own derived uid, a verified address, or an organizer-granted
+ * claim. Not an account that merely holds the address: its holder can put any
+ * free address on it, unverified, through the public Auth API.
+ */
+function ownsAddress(user: UserRecord, address: string): boolean {
+  if (normaliseEmail(user.email ?? '') !== address) return false;
+  if (user.uid === registrationId(address)) return true;
+  return user.emailVerified || isPrivilegedAccount(user);
+}
+
+export interface AppAccountLookup {
+  /** The account that owns the address, to sign in to. */
+  account: UserRecord | null;
+  /** An account holding the address without having proved it (T565). Never signed in to. */
+  squatter: UserRecord | null;
+}
+
+/**
+ * The existing account for an address, and any account squatting on it.
+ * Derived uid first, then by email; see `findAppAccount`.
+ */
+export async function lookupAppAccount(auth: Auth, email: string): Promise<AppAccountLookup> {
+  const address = normaliseEmail(email);
+  const byUid = await auth.getUser(registrationId(address)).catch(notFound);
+  if (byUid && normaliseEmail(byUid.email ?? '') === address) return { account: byUid, squatter: null };
+  const byEmail = await auth.getUserByEmail(address).catch(notFound);
+  if (!byEmail) return { account: null, squatter: null };
+  return ownsAddress(byEmail, address) ? { account: byEmail, squatter: null } : { account: null, squatter: byEmail };
+}
+
 /**
  * The existing account for an address: derived uid first, then by email.
  *
@@ -116,12 +184,51 @@ const notFound = (err: { code?: string }) => {
  * moves the Auth account to the new address and it keeps the uid derived from
  * the old one. Trusting the uid alone handed the corrected person's account to
  * whoever controls the old, wrong address.
+ *
+ * ⚠️ The by-email match counts only for an account that owns the address
+ * (T565): verified, or privileged. One whose holder merely put the address on
+ * it is not returned; `ensureAppAccount` takes the address off it.
  */
 export async function findAppAccount(auth: Auth, email: string): Promise<UserRecord | null> {
-  const address = normaliseEmail(email);
-  const byUid = await auth.getUser(registrationId(address)).catch(notFound);
-  if (byUid && normaliseEmail(byUid.email ?? '') === address) return byUid;
-  return auth.getUserByEmail(address).catch(notFound);
+  return (await lookupAppAccount(auth, email)).account;
+}
+
+/** Where a squatter's address goes when nothing better is free. Reserved TLD: never delivered. */
+export function releasedAddress(uid: string): string {
+  return `released.${uid.toLowerCase()}@kgc.invalid`;
+}
+
+/**
+ * Take an address off an account that holds it without having proved it
+ * (T565), before the person who did prove it gets an account for it.
+ *
+ * Its refresh tokens are revoked FIRST, so no session of the squatter's can
+ * refresh into a token for an account that is about to be verified, nor carry
+ * on as the address. The address then goes back to the one its profile was
+ * made with (written by the server, and not something a client can change),
+ * when that is free; otherwise to a placeholder that can never receive mail.
+ * The account is not deleted, disabled or verified; its holder can still reach
+ * it by any sign-in still linked to it.
+ */
+async function releaseAddress(db: Firestore, auth: Auth, squatter: UserRecord, address: string): Promise<void> {
+  await auth.revokeRefreshTokens(squatter.uid);
+
+  const profile = await db.collection(COLLECTIONS.users).doc(squatter.uid).get();
+  const stored = profile.exists ? profile.get('email') : undefined;
+  const original = typeof stored === 'string' ? normaliseEmail(stored) : '';
+  let target = releasedAddress(squatter.uid);
+  if (original && original !== address && original.includes('@')) {
+    const holder = await auth.getUserByEmail(original).catch(notFound);
+    if (!holder || holder.uid === squatter.uid) target = original;
+  }
+  try {
+    await auth.updateUser(squatter.uid, { email: target, emailVerified: false });
+  } catch (err) {
+    const code = (err as { code?: string }).code;
+    if (code !== 'auth/email-already-exists' && code !== 'auth/invalid-email') throw err;
+    await auth.updateUser(squatter.uid, { email: releasedAddress(squatter.uid), emailVerified: false });
+  }
+  console.warn(`[ensureAppAccount] released an unproven address from account ${squatter.uid} (T565)`);
 }
 
 /**
@@ -179,21 +286,27 @@ export async function ensureAppAccount(
   const email = normaliseEmail(input.email);
   const registration = await findActiveRegistration(db, email);
 
-  let user = await findAppAccount(auth, email);
+  let user: UserRecord | null = null;
   let created = false;
-  if (!user) {
-    user = await createAppAccount(auth, email, input.name);
-    if (user) {
-      created = true;
-    } else {
-      // Two sign-ins for one new address at once: the other one won the
-      // create. Adopt its account rather than fail or make a second.
-      user = await findAppAccount(auth, email);
-      if (!user) throw new Error(`ensureAppAccount: no account for ${email} after a lost create race`);
+  for (let attempt = 0; !user; attempt++) {
+    if (attempt === MAX_ACCOUNT_ATTEMPTS) {
+      throw new Error(`ensureAppAccount: no account for ${email} after ${attempt} attempts`);
     }
-  } else if (!user.emailVerified) {
-    // The caller just proved the address, which is what this flag means.
-    await auth.updateUser(user.uid, { emailVerified: true });
+    const found = await lookupAppAccount(auth, email);
+    if (found.account) {
+      user = found.account;
+      // The caller just proved the address, which is what this flag means.
+      // Only ever on the account that owns it (T565): see `lookupAppAccount`.
+      if (!user.emailVerified) await auth.updateUser(user.uid, { emailVerified: true });
+      break;
+    }
+    // Somebody else's account holds the address without having proved it.
+    // Its sessions go before anything is made or verified for the address.
+    if (found.squatter) await releaseAddress(db, auth, found.squatter, email);
+    user = await createAppAccount(auth, email, input.name);
+    if (user) created = true;
+    // Otherwise a concurrent sign-in won the create, or the address was taken
+    // again in between: look again rather than fail or make a second account.
   }
 
   const uid = user.uid;
