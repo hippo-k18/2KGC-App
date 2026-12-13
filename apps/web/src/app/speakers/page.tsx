@@ -39,8 +39,10 @@ export const metadata: Metadata = {
  * Manager, the entire reason the roster was moved out of the bundle.
  *
  * Since T304 it publishes confirmed speakers only: listed in Speaker Manager
- * and named on a published session. A seeded or imported person who is on no
- * published session no longer appears.
+ * and named on a published session. Since T549 a speaker announced in Speaker
+ * Manager is shown too, before they have a session, and every shown speaker
+ * has a page at `/speakers/<slug>`. A seeded or imported person who is neither
+ * announced nor on a published session does not appear.
  *
  * `Roster2026` below is the fallback, not dead code: flipping the constant back
  * renders the published 2026 roster from `@kgc/scripts/src/lib/speakers-2026`.
@@ -125,7 +127,7 @@ function Roster2026() {
  * only, each with a bio and the talks they give (T304).
  *
  * "Confirmed" is `confirmSpeakers()` in `lib/confirmed-speakers.ts`: listed in
- * Speaker Manager and named on at least one published session. Featured
+ * Speaker Manager, and announced or named on at least one published session. Featured
  * speakers come first. With nobody confirmed yet the page says speakers will
  * be announced soon and points at the call for speakers, rather than showing
  * an empty grid.
@@ -153,6 +155,7 @@ async function LiveRoster() {
     bio: s.bio,
     featured: s.featured,
     talks: s.talks,
+    href: `/speakers/${s.slug}`,
   }));
 
   return (

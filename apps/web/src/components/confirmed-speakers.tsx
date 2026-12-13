@@ -11,6 +11,8 @@ export interface ConfirmedSpeakerTile extends SpeakerTile {
   bio?: string;
   featured?: boolean;
   talks: SpeakerTalk[];
+  /** The speaker's own page, `/speakers/<slug>` (T549). */
+  href?: string;
 }
 
 /** Above this many speakers the page offers a search box. */
@@ -100,7 +102,9 @@ function SpeakerProfile({ speaker: s, eager }: { speaker: ConfirmedSpeakerTile; 
           {initials(s.name)}
         </div>
       )}
-      <h2 className="speaker-name">{s.name}</h2>
+      <h2 className="speaker-name">
+        {s.href ? <Link href={s.href}>{s.name}</Link> : s.name}
+      </h2>
       {s.company ? <p className="speaker-org">{s.company}</p> : null}
       {s.role ? <p className="speaker-role">{s.role}</p> : null}
 
@@ -108,6 +112,8 @@ function SpeakerProfile({ speaker: s, eager }: { speaker: ConfirmedSpeakerTile; 
         <Clamp text={s.bio} className="speaker-bio" label={`about ${s.name}`} />
       ) : null}
 
+      {/* An announced speaker with no published session yet has no talk line (T549). */}
+      {s.talks.length ? (
       <ul className="speaker-talks">
         {s.talks.map((t) => {
           const meta = talkMeta(t);
@@ -128,6 +134,7 @@ function SpeakerProfile({ speaker: s, eager }: { speaker: ConfirmedSpeakerTile; 
           );
         })}
       </ul>
+      ) : null}
     </article>
   );
 }

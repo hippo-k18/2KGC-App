@@ -52,7 +52,8 @@ import { unstable_cache } from 'next/cache';
 import { cache } from 'react';
 import { db } from './firestore';
 import { learnPreviewDraft } from './learn-preview';
-import { confirmSpeakers, isPublicSession, type ConfirmedSpeaker } from './confirmed-speakers';
+import { isPublicSession, type ConfirmedSpeaker } from './confirmed-speakers';
+import { findShownSpeaker, shownSpeakersWithSlugs } from './speaker-page-core';
 import { SITE } from './site';
 
 /**
@@ -455,6 +456,17 @@ export interface SpeakerCard {
   /** Intrinsic portrait size, so the box is reserved before the image loads. */
   photoWidth?: number;
   photoHeight?: number;
+  /** Announced on the website before they have a session (T549). */
+  announced?: boolean;
+  /** Creation time in ms, a number so it survives the cache. Settles slug collisions. */
+  createdAtMs?: number;
+}
+
+/** A Firestore `Timestamp`, a `Date` or nothing, as milliseconds. */
+function millis(v: unknown): number | undefined {
+  if (v instanceof Date) return v.getTime();
+  const t = v as { toMillis?: () => number } | null | undefined;
+  return typeof t?.toMillis === 'function' ? t.toMillis() : undefined;
 }
 
 export async function listSpeakers(): Promise<SpeakerCard[]> {
@@ -484,6 +496,8 @@ export async function listSpeakers(): Promise<SpeakerCard[]> {
         displayOrder: s.displayOrder,
         photoWidth: s.photoWidth,
         photoHeight: s.photoHeight,
+        announced: s.announced === true,
+        createdAtMs: millis(s.createdAt),
       };
     })
     /*
@@ -754,20 +768,29 @@ export async function listAgenda(): Promise<AgendaDay[]> {
  * free without changing what `/speakers` or the dashboard exports do.
  */
 /**
- * The speakers `/speakers` lists: listed, and named on at least one published
- * session, featured first, each with their talks (T304). The rule is
- * `confirmSpeakers()` in `confirmed-speakers.ts`, where it is tested.
+ * The speakers `/speakers` lists: listed, and announced or named on at least
+ * one published session, featured first, each with their talks (T304, T549).
+ * The rule is `confirmSpeakers()` in `confirmed-speakers.ts`, where it is
+ * tested. Each carries the slug of its page, `/speakers/<slug>`, assigned over
+ * every listed speaker by `assignSpeakerSlugs()`.
  *
  * Built from `listSpeakers()` and `listAgenda()`, both already cached, so it
  * costs no read of its own. `programmeCounts()` counts this list, so the
  * homepage number and the page agree.
  */
-export async function listConfirmedSpeakers(): Promise<ConfirmedSpeaker<SpeakerCard>[]> {
+export async function listConfirmedSpeakers(): Promise<ShownSpeaker[]> {
   const [speakers, days] = await Promise.all([listSpeakers(), listAgenda()]);
-  return confirmSpeakers(
+  return shownSpeakersWithSlugs(
     speakers,
     days.flatMap((d) => d.sessions.map((s) => ({ ...s, status: 'published' }))),
   );
+}
+
+export type ShownSpeaker = ConfirmedSpeaker<SpeakerCard> & { slug: string };
+
+/** One shown speaker by the slug of their page, or `null`: a 404 for anybody not on `/speakers`. */
+export async function shownSpeakerBySlug(slug: string): Promise<ShownSpeaker | null> {
+  return findShownSpeaker(await listConfirmedSpeakers(), slug);
 }
 
 export const agendaSpeakers = cache(async function agendaSpeakers(): Promise<

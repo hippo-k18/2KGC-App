@@ -98,6 +98,8 @@ export interface AuditEntry {
     | 'message.send'
     | 'campaign.send'
     | 'speaker.portalSendGroup'
+    | 'speaker.announce'
+    | 'speaker.unannounce'
     /** Discount codes live in Stripe, so this records a write we made there. */
     | 'discountCode.create'
     /** A merch item created, edited, switched on or off (T380). */

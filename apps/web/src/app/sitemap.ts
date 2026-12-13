@@ -1,10 +1,11 @@
 import type { MetadataRoute } from 'next';
 import { separateBlogOrigin } from '@kgc/shared';
-import { listPublicPages, siteVisibility } from '@/lib/data';
+import { listConfirmedSpeakers, listPublicPages, siteVisibility } from '@/lib/data';
 import { publicPosts } from '@/lib/blog/public';
 import { requestHost } from '@/lib/indexing';
 import { PAST_SPEAKERS, PAST_YEARS } from '@/lib/past-speakers';
 import { termsPublished } from '@/lib/terms-core';
+import { speakerSitemapPaths } from '@/lib/speaker-page-core';
 
 export const dynamic = 'force-dynamic';
 
@@ -39,10 +40,12 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     listPublicPages(),
     separateBlogOrigin() ? [] : publicPosts(),
   ]);
+  // Each shown speaker's page (T549), only while /speakers itself is shown.
+  const speakers = show.speakers ? await listConfirmedSpeakers() : [];
   const paths = [
     ...PAGES,
     ...(show.agenda ? ['/agenda'] : []),
-    ...(show.speakers ? ['/speakers'] : []),
+    ...speakerSitemapPaths(show.speakers, speakers),
     ...pages.map((p) => `/${p.slug}`),
     // Only once the terms are published; until then `/terms` is a 404.
     ...(termsPublished() ? ['/terms'] : []),

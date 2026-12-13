@@ -1028,6 +1028,18 @@ export interface SpeakerDoc extends BaseDoc {
    */
   unlisted?: boolean;
   /**
+   * Announced on the website before they have a published session (T549).
+   *
+   * The website's `/speakers` lists a speaker who is announced OR named on a
+   * published session, and gives each a page at `/speakers/<slug>`. `unlisted`
+   * still wins: a hidden speaker is not shown whatever this says. Announcing
+   * from Speaker Manager clears `unlisted`, because announcing is listing.
+   * Absent means not announced.
+   */
+  announced?: boolean;
+  /** When `announced` last went from off to on. Cleared with it. */
+  announcedAt?: Timestamp;
+  /**
    * ⚠️ Legacy: nothing writes this any more. Addresses live in
    * `speakerContacts/{id}` (T252), and readers fall back to this field only so
    * a record written before the move still has its address.

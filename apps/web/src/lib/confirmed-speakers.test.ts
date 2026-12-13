@@ -100,7 +100,73 @@ describe('confirmSpeakers', () => {
   });
 });
 
+describe('confirmSpeakers with announcements (T549)', () => {
+  const pub = (ids: string[]) => session({ id: 'pub', speakerIds: ids });
+
+  it('shows an announced speaker with no session, with no talks', () => {
+    const out = confirmSpeakers([{ ...ada, announced: true }], []);
+    expect(out.map((s) => s.id)).toEqual(['ada']);
+    expect(out[0].talks).toEqual([]);
+  });
+
+  it('shows a speaker on a published session who is not announced', () => {
+    expect(confirmSpeakers([ada], [pub(['ada'])]).map((s) => s.id)).toEqual(['ada']);
+  });
+
+  it('shows a speaker who is both, once, with the talk', () => {
+    const out = confirmSpeakers([{ ...ada, announced: true }], [pub(['ada'])]);
+    expect(out.map((s) => s.id)).toEqual(['ada']);
+    expect(out[0].talks.map((t) => t.id)).toEqual(['pub']);
+  });
+
+  it('shows nobody who is neither announced nor on a published session', () => {
+    const out = confirmSpeakers(
+      [ada, { ...ben, announced: false }],
+      [session({ id: 'draft', status: 'draft', speakerIds: ['ada', 'ben'] })],
+    );
+    expect(out).toEqual([]);
+  });
+
+  it('keeps a hidden speaker off, announced or not', () => {
+    const out = confirmSpeakers(
+      [
+        { ...ada, announced: true, unlisted: true },
+        { ...ben, announced: true, unlisted: true },
+      ],
+      [pub(['ben'])],
+    );
+    expect(out).toEqual([]);
+  });
+
+  it('keeps a blank-named announced record off', () => {
+    expect(confirmSpeakers([{ id: 'x', name: ' ', announced: true }], [])).toEqual([]);
+  });
+
+  it('puts featured announced speakers first and keeps the roster order otherwise', () => {
+    const out = confirmSpeakers(
+      [
+        { id: 'a', name: 'A', announced: true },
+        { id: 'b', name: 'B', announced: true, featured: true },
+        { id: 'c', name: 'C' },
+      ],
+      [pub(['c'])],
+    );
+    expect(out.map((s) => s.id)).toEqual(['b', 'a', 'c']);
+  });
+});
+
 describe('ConfirmedSpeakers', () => {
+  it('links the name to the speaker page and leaves out the talk line when there is no talk', () => {
+    const html = renderToStaticMarkup(
+      createElement(ConfirmedSpeakers, {
+        applyHref: '/sponsor#speak',
+        speakers: [{ id: 'ada', name: 'Ada Example', bio: 'Bio.', talks: [], href: '/speakers/ada-example' }],
+      }),
+    );
+    expect(html).toContain('href="/speakers/ada-example"');
+    expect(html).not.toContain('speaker-talks');
+  });
+
   it('shows the announced-soon state and a link to the call when nobody is confirmed', () => {
     const html = renderToStaticMarkup(
       createElement(ConfirmedSpeakers, { speakers: [], applyHref: '/submit/cfp-2027' }),

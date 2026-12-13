@@ -39,6 +39,7 @@ export interface EditableSpeaker {
   featured?: boolean;
   displayOrder?: number;
   unlisted?: boolean;
+  announced?: boolean;
 }
 
 /**
@@ -196,10 +197,30 @@ export function SpeakerForm({ existing }: { existing?: EditableSpeaker }) {
           label="Not on the website or in the app yet"
           description={
             <>
-              Set on speakers the call for papers accepts. Untick it to announce them.
+              Set on speakers the call for papers accepts. Hides them everywhere, even when
+              announced or on a session.
             </>
           }
         />
+
+        <CheckboxField
+          name="announced"
+          value="1"
+          defaultChecked={existing?.announced}
+          label="Announce on website"
+          description={
+            <>
+              Shows them on the speakers page with their own page, before they have a session. Their
+              talk appears once a session naming them is published. Speakers on a published session
+              show either way.
+            </>
+          }
+        />
+        {state.fieldErrors?.announced ? (
+          <p role="alert" style={{ color: 'var(--danger)', fontSize: 13, margin: '4px 0 0' }}>
+            {state.fieldErrors.announced}
+          </p>
+        ) : null}
 
         <CheckboxField
           name="featured"

@@ -1,18 +1,24 @@
 /**
- * Who the public `/speakers` page lists (T304), as a pure function so the rule
- * is tested rather than described.
+ * Who the public `/speakers` page lists (T304, T549), as a pure function so
+ * the rule is tested rather than described.
  *
- * ── A speaker is confirmed when all of these hold ────────────────────────────
+ * ── A speaker is shown when all of these hold ────────────────────────────────
  *
  *   1. **Listed.** `unlisted !== true`. The call for papers creates a speaker
  *      unlisted the moment a submission is accepted, and Speaker Manager clears
- *      it when the organizer is ready to announce them (T249).
- *   2. **On the published programme.** At least one session that is
- *      `published` and not deleted names them in its `speakerIds`. A draft
- *      session is not a promise to anybody, and a speaker whose only talk was
- *      withdrawn has nothing to be announced for.
+ *      it when the organizer is ready to announce them (T249). Hidden wins over
+ *      everything below.
+ *   2. **Announced, or on the published programme.** Either `announced` is
+ *      true (Speaker Manager's "Announce on website", T549: confirmed speakers
+ *      go up for SEO and marketing well before the agenda is set), or at least
+ *      one session that is `published` and not deleted names them in its
+ *      `speakerIds` (the T304 rule, kept as an OR). A draft session is not a
+ *      promise to anybody, so it neither shows a speaker nor adds a talk line.
  *   3. **Named.** A record with a blank name is a half-made document, not a
  *      person.
+ *
+ * An announced speaker with no published session is shown with no talks; the
+ * talk appears by itself once a session naming them is published.
  *
  * The session's `speakerIds` is the link, not `SpeakerDoc.sessionIds`, because
  * that is the side the agenda and its session pages read. If the two ever
@@ -50,6 +56,8 @@ export interface RosterSpeaker {
   name: string;
   unlisted?: boolean;
   featured?: boolean;
+  /** Announced on the website before the agenda is set (T549). */
+  announced?: boolean;
 }
 
 export type ConfirmedSpeaker<S extends RosterSpeaker> = S & { talks: SpeakerTalk[] };
@@ -60,7 +68,7 @@ export function isPublicSession(s: { status?: string; deletedAt?: unknown }): bo
 }
 
 /**
- * The confirmed speakers, featured first, each with their talks in programme
+ * The shown speakers, featured first, each with their talks in programme
  * order.
  *
  * `speakers` keeps its incoming order within each half, so the roster order an
@@ -91,11 +99,16 @@ export function confirmSpeakers<S extends RosterSpeaker>(
   }
 
   const confirmed = speakers
-    .filter((s) => s.unlisted !== true && s.name?.trim() && talksBySpeaker.has(s.id))
+    .filter(
+      (s) =>
+        s.unlisted !== true &&
+        Boolean(s.name?.trim()) &&
+        (s.announced === true || talksBySpeaker.has(s.id)),
+    )
     .map((s) => ({
       ...s,
       // A fixed-width wall-clock string, so a string compare is a time compare.
-      talks: [...talksBySpeaker.get(s.id)!].sort(
+      talks: [...(talksBySpeaker.get(s.id) ?? [])].sort(
         (a, b) =>
           (a.startsAtLocal ?? '').localeCompare(b.startsAtLocal ?? '') ||
           a.title.localeCompare(b.title),

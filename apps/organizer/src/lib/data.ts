@@ -422,6 +422,8 @@ export interface SpeakerRow {
   hasPhoto: boolean;
   /** Kept off the website and the app until listed (T249). */
   unlisted?: boolean;
+  /** Announced on the website before they have a session (T549). */
+  announced?: boolean;
   /**
    * The portrait itself, resolved by `imageSrc`, and the bio text — not just
    * whether each exists.
@@ -477,6 +479,7 @@ export async function listSpeakers(): Promise<SpeakerRow[]> {
         company: s.company,
         hasBio: Boolean(s.bio && s.bio.trim()),
         unlisted: s.unlisted === true,
+        announced: s.announced === true,
         hasPhoto: Boolean(s.photoURL),
         photoURL: imageSrc(s.photoURL),
         bio: s.bio,

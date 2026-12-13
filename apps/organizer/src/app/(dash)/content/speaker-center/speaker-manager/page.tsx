@@ -20,6 +20,7 @@ import { CsvImportPanel } from '../../csv-import-panel';
 import { commitSpeakerImportAction, previewSpeakerImportAction } from './actions';
 import { DecisionForm, RevokeLinkForm, SendLinkForm, type LinkTarget } from './portal-forms';
 import { SpeakerForm, type EditableSpeaker } from './speaker-form';
+import { AnnounceBar, AnnounceCheckbox, AnnounceSelectAll } from './announce-bar';
 
 export const dynamic = 'force-dynamic';
 
@@ -284,6 +285,7 @@ export default async function SpeakerManagerPage({
         featured: doc.featured,
         displayOrder: doc.displayOrder,
         unlisted: doc.unlisted,
+        announced: doc.announced,
       }
     : undefined;
   const showForm = creating || Boolean(editing);
@@ -293,6 +295,7 @@ export default async function SpeakerManagerPage({
   const noSession = all.filter((s) => s.sessionCount === 0);
   const complete = all.filter((s) => s.hasBio && s.hasPhoto);
   const noEmail = all.filter((s) => !s.contactEmail);
+  const announcedList = all.filter((s) => s.announced && !s.unlisted);
 
   /*
    * The self-service tracker, counted once so the tiles, the chips and the
@@ -321,7 +324,9 @@ export default async function SpeakerManagerPage({
         ? noPhoto
         : filter === 'no-session'
           ? noSession
-          : all;
+          : filter === 'announced'
+            ? announcedList
+            : all;
 
   const needle = (q ?? '').trim().toLowerCase();
   const matched = needle
@@ -351,6 +356,7 @@ export default async function SpeakerManagerPage({
     ['No bio', 'no-bio', noBio.length],
     ['No photo', 'no-photo', noPhoto.length],
     ['No session', 'no-session', noSession.length],
+    ['Announced', 'announced', announcedList.length],
   ];
 
   return (
@@ -582,6 +588,7 @@ export default async function SpeakerManagerPage({
           <Table
             stackSm
             cols={[
+              { key: 'pick', label: <AnnounceSelectAll />, className: 'cell-xs' },
               { key: 's', label: 'Speaker', className: 'cell-md', sortKey: 'speaker' },
               { key: 'a', label: 'Affiliation', className: 'cell-mdsm', sortKey: 'affiliation' },
               { key: 'p', label: 'Profile', className: 'cell-sm', sortKey: 'profile' },
@@ -592,6 +599,9 @@ export default async function SpeakerManagerPage({
             sort={sort}
             empty="Nothing here yet"
             rows={pageRows.map((s) => [
+              <span key="pick">
+                <AnnounceCheckbox id={s.id} name={s.name} />
+              </span>,
               <DetailDisclosure
                 key="s"
                 trigger={
@@ -637,6 +647,11 @@ export default async function SpeakerManagerPage({
                 {s.unlisted && (
                   <Tag color="orange" small>
                     not listed
+                  </Tag>
+                )}
+                {s.announced && !s.unlisted && (
+                  <Tag color="blue" small>
+                    announced
                   </Tag>
                 )}
                 <Tag color={s.hasBio ? 'green' : 'red'} small>
@@ -713,6 +728,7 @@ export default async function SpeakerManagerPage({
             ])}
           />
           <Pagination total={rows.length} page={page} perPage={PER_PAGE} baseParams={baseParams} />
+          <AnnounceBar />
             </>
           )}
 

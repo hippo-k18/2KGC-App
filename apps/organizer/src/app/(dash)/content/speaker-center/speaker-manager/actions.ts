@@ -4,7 +4,9 @@ import { revalidatePath } from 'next/cache';
 import { FieldValue } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID } from '@kgc/shared';
 import { speakerId as mintSpeakerId } from '@kgc/scripts/src/lib/ids';
+import type { SpeakerDoc } from '@kgc/shared';
 import { appendAudit } from '@/lib/audit';
+import { announceSummary, planAnnounce } from '@/lib/speaker-announce-core';
 import { requireOrganizer } from '@/lib/auth';
 import { getSpeaker, listSpeakers } from '@/lib/data';
 import {
@@ -119,6 +121,7 @@ export async function saveSpeakerAction(
   const contactEmail = String(formData.get('contactEmail') ?? '').trim();
   const featured = String(formData.get('featured') ?? '') === '1';
   const unlisted = String(formData.get('unlisted') ?? '') === '1';
+  const announced = String(formData.get('announced') ?? '') === '1';
 
   /*
    * Position is optional and an empty box means "no editorial position", not
@@ -134,6 +137,10 @@ export async function saveSpeakerAction(
   if (name.length < 2) fieldErrors.name = 'Enter the speaker’s name as it should appear on the agenda.';
   if (contactEmail && !EMAIL.test(contactEmail)) {
     fieldErrors.contactEmail = 'That email address is not valid.';
+  }
+  if (announced && unlisted) {
+    fieldErrors.announced =
+      'A hidden speaker cannot be announced. Untick “Not on the website or in the app yet” to announce them.';
   }
   if (displayOrder !== null && (!Number.isInteger(displayOrder) || displayOrder < 0)) {
     fieldErrors.displayOrder = 'Position must be a whole number, 0 or greater. Leave it empty for no set position.';
@@ -248,6 +255,17 @@ export async function saveSpeakerAction(
             (T252).
           */
           unlisted,
+          /*
+            T549. Absent means not announced, so off is a delete. The time is
+            stamped only when it goes from off to on, so re-saving the form
+            does not move it.
+          */
+          announced: announced ? true : FieldValue.delete(),
+          ...(announced
+            ? existing?.announced === true
+              ? {}
+              : { announcedAt: new Date() }
+            : { announcedAt: FieldValue.delete() }),
           displayOrder: displayOrder === null ? FieldValue.delete() : displayOrder,
           ...(photoURL === undefined ? {} : { photoURL }),
           // Never on an update — see the header. `userId` is absent for the
@@ -294,10 +312,12 @@ export async function saveSpeakerAction(
           contactEmail: (await speakerContact(docId, existing.contactEmail)) ?? null,
           hasBio: Boolean(existing.bio),
           photoURL: existing.photoURL ?? null,
+          announced: existing.announced === true,
         }
       : {},
     after: {
       name,
+      announced,
       title: title || null,
       company: company || null,
       contactEmail: contactEmail || null,
@@ -310,6 +330,8 @@ export async function saveSpeakerAction(
   });
 
   revalidatePath(ROUTES.speakerManager);
+  // The website has no on-demand hook into this deployment; its /speakers and
+  // /speakers/<slug> revalidate on their own within a minute (T549).
   // The rename rewrote `speakerNames` on sessions, so the agenda screens are
   // stale too. Cheap, and the alternative is an organizer seeing the old name
   // on the next screen and saving again.
@@ -324,6 +346,89 @@ export async function saveSpeakerAction(
     fanOut,
     fanOutOk,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Announce on website (T549)
+// ---------------------------------------------------------------------------
+
+/**
+ * Announce, or un-announce, every ticked speaker.
+ *
+ * The role check is `requireOrganizer()`, the guard every action here uses:
+ * the action is imported only by Speaker Manager, so only a role that can open
+ * that screen can run it. Today that is owners and the Agenda role
+ * (`team-core.ts`; pinned by `lib/speaker-announce.test.ts`).
+ *
+ * One audit row per speaker whose state changed, so the trail answers "who
+ * announced this person, and when" for each of them.
+ *
+ * The website reads with a thirty-second page window over a thirty-second
+ * shared read, so a change shows on `/speakers` within about a minute. There is
+ * no on-demand hook from this deployment into that one (`SITE_CONTENT_TAG` in
+ * `apps/web/src/lib/data.ts` says why).
+ */
+export async function bulkAnnounceAction(
+  _prev: SpeakerState,
+  formData: FormData,
+): Promise<SpeakerState> {
+  const actor = await requireOrganizer();
+
+  const verb = String(formData.get('verb') ?? '');
+  if (verb !== 'announce' && verb !== 'unannounce') return { error: 'Choose Announce or Un-announce.' };
+  const announce = verb === 'announce';
+  const ids = formData.getAll('ids').map(String).filter(Boolean);
+  if (ids.length === 0) return { error: 'Tick at least one speaker first.' };
+
+  const refs = ids.map((id) => db().collection(COLLECTIONS.speakers).doc(id));
+  const snaps = await db().getAll(...refs);
+  const speakers = snaps
+    .filter((d) => d.exists && (d.data() as SpeakerDoc).eventId === EVENT_ID)
+    .map((d) => {
+      const s = d.data() as SpeakerDoc;
+      return { id: d.id, name: s.name, announced: s.announced, unlisted: s.unlisted };
+    });
+  const plan = planAnnounce(speakers, ids, announce);
+
+  try {
+    const batch = db().batch();
+    for (const w of plan.writes) {
+      const ref = db().collection(COLLECTIONS.speakers).doc(w.id);
+      batch.set(
+        ref,
+        w.announced
+          ? {
+              announced: true,
+              // Announcing is listing; see `speaker-announce-core.ts`.
+              unlisted: false,
+              ...(w.stampAnnouncedAt ? { announcedAt: new Date() } : {}),
+              updatedAt: new Date(),
+            }
+          : { announced: FieldValue.delete(), announcedAt: FieldValue.delete(), updatedAt: new Date() },
+        { merge: true },
+      );
+    }
+    if (plan.writes.length) await batch.commit();
+  } catch (err) {
+    recordError('speaker.announce', err);
+    return { error: err instanceof Error ? err.message : 'Could not save the change.' };
+  }
+
+  const byId = new Map(speakers.map((s) => [s.id, s]));
+  for (const w of plan.writes) {
+    const s = byId.get(w.id)!;
+    await appendAudit({
+      actor,
+      action: announce ? 'speaker.announce' : 'speaker.unannounce',
+      targetPath: `${COLLECTIONS.speakers}/${w.id}`,
+      targetId: w.id,
+      before: { announced: s.announced === true, unlisted: s.unlisted === true },
+      after: announce ? { announced: true, unlisted: false } : { announced: false, unlisted: s.unlisted === true },
+    });
+  }
+
+  revalidatePath(ROUTES.speakerManager);
+  return { ok: true, message: announceSummary(plan, announce) };
 }
 
 // ---------------------------------------------------------------------------

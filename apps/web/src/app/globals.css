@@ -11008,3 +11008,13 @@ body:has([data-home-venue]) .venue-home {
   margin: 8px 0;
   padding-left: 1.2rem;
 }
+
+/* T549: a speaker's name on /speakers links to their page. */
+.speaker-name a {
+  color: inherit;
+  text-decoration: none;
+}
+.speaker-name a:hover,
+.speaker-name a:focus-visible {
+  text-decoration: underline;
+}
