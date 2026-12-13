@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { useRef, useState } from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
 import { CHAT_MAX_LENGTH, WORD_FILTER_MESSAGE, findBlockedWord, type ChatBadge } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
 import { DataErrorBanner } from '@/components/data-error';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import type { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useCommunityAuthors } from '@/lib/data/community-authors';
@@ -27,8 +28,18 @@ import { notePoints } from '@/lib/engagement/points-events';
  * Realtime from one listener. A message an organizer hides drops out of the
  * listener's query on every phone at once.
  */
-export function SessionChat({ sessionId, chatOn }: { sessionId: string; chatOn: boolean }) {
+export function SessionChat({
+  sessionId,
+  chatOn,
+  reveal,
+}: {
+  sessionId: string;
+  chatOn: boolean;
+  /** The session screen's `useKeyboardScroll().reveal`: keeps the box and Send above the keys. */
+  reveal?: ReturnType<typeof useKeyboardScroll>['reveal'];
+}) {
   const colors = useTheme();
+  const composer = useRef<View>(null);
   const { isDemo } = useAuth();
   const { messages, error, loading, retry } = useChatMessages(sessionId);
   const muted = useMyChatMute(sessionId);
@@ -92,7 +103,10 @@ export function SessionChat({ sessionId, chatOn }: { sessionId: string; chatOn: 
           {closedReason}
         </Text>
       ) : (
-        <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'flex-end' }}>
+        <View
+          ref={composer}
+          collapsable={false}
+          style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'flex-end' }}>
           <TextInput
             value={draft}
             onChangeText={(t) => {
@@ -103,6 +117,12 @@ export function SessionChat({ sessionId, chatOn }: { sessionId: string; chatOn: 
             placeholderTextColor={colors.textTertiary}
             accessibilityLabel="Chat message"
             testID="chat-input"
+            // The whole row, Send included, goes above the keys and their
+            // suggestion bar, and again as a long message grows the box.
+            onFocus={reveal?.(composer)}
+            onContentSizeChange={() => {
+              if (Keyboard.isVisible()) reveal?.(composer)();
+            }}
             multiline
             maxLength={CHAT_MAX_LENGTH}
             style={{

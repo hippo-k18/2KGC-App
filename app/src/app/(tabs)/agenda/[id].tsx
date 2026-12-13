@@ -37,6 +37,7 @@ import { SessionQA } from '@/components/session-qa';
 import { SessionWatch } from '@/components/session-watch';
 import { SponsoredChip } from '@/components/sponsors/sponsored-chip';
 import { Screen } from '@/components/screen';
+import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { SkeletonBlock, SkeletonScreen, SkeletonText } from '@/components/skeleton';
 import { Text } from '@/components/text';
 import { FindRoomLink } from '@/components/venue/find-on-map';
@@ -281,6 +282,10 @@ export default function SessionDetailScreen() {
   const { id, section: tabParam } = useLocalSearchParams<{ id: string; section?: string }>();
   const colors = useTheme();
   const [tab, setTab] = useState<SessionTab>(asTab(tabParam));
+  // The Q&A and chat boxes sit under the player and the tabs, often low on
+  // the page. iOS's own inset scrolls only the caret clear of the keys, which
+  // left Send under the suggestion bar; this reveals the whole row (T564).
+  const kb = useKeyboardScroll();
   // A link that arrives while this screen is mounted (Home's "Ask a
   // question", a notification) moves the tab: state that follows a prop,
   // applied during render rather than in an effect.
@@ -522,7 +527,12 @@ export default function SessionDetailScreen() {
   return (
     <>
       {header}
-      <Screen avoidKeyboard padded={false} contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
+      <Screen
+        avoidKeyboard
+        scrollRef={kb.ref}
+        scrollProps={kb.scrollProps}
+        padded={false}
+        contentStyle={{ gap: 0, paddingBottom: Spacing.xxl }}>
         <View style={{ paddingHorizontal: Layout.titleGutter, paddingTop: 6, gap: 12 }}>
           {session.primaryTrackName ? (
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 7 }}>
@@ -651,17 +661,24 @@ export default function SessionDetailScreen() {
 
         {current === 'qa' ? (
           <View style={{ padding: Spacing.md }}>
-            <SessionQA sessionId={session.id} />
+            <SessionQA key={session.id} sessionId={session.id} reveal={kb.reveal} />
           </View>
         ) : null}
         {current === 'poll' ? (
           <View style={{ padding: Spacing.md }}>
-            <SessionPoll sessionId={session.id} />
+            <SessionPoll key={session.id} sessionId={session.id} />
           </View>
         ) : null}
         {current === 'chat' ? (
           <View style={{ padding: Spacing.md }}>
-            <SessionChat sessionId={session.id} chatOn={chatEnabledFor(session)} />
+            {/* Keyed by session: a link from one session to another reuses this
+                screen, and a half-typed message must not follow you there. */}
+            <SessionChat
+              key={session.id}
+              sessionId={session.id}
+              chatOn={chatEnabledFor(session)}
+              reveal={kb.reveal}
+            />
           </View>
         ) : null}
       </Screen>

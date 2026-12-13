@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { ScrollView, View, type ViewStyle } from 'react-native';
+import type { ReactNode, Ref } from 'react';
+import { ScrollView, View, type ScrollViewProps, type ViewStyle } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -30,6 +30,13 @@ interface ScreenProps {
    * (`DismissKeyboard`, T480 round 4). Kept for callers.
    */
   persistTaps?: boolean;
+  /**
+   * For a screen that runs `useKeyboardScroll()` (T539): its `ref` and
+   * `scrollProps`, so a field can be revealed with its button above the keys
+   * and a drag pulls the keyboard down.
+   */
+  scrollRef?: Ref<ScrollView>;
+  scrollProps?: Partial<ScrollViewProps>;
 }
 
 /**
@@ -44,6 +51,8 @@ export function Screen({
   padded = true,
   contentStyle,
   avoidKeyboard = false,
+  scrollRef,
+  scrollProps,
 }: ScreenProps) {
   const colors = useTheme();
   const background = colors.background;
@@ -61,12 +70,14 @@ export function Screen({
 
   return (
     <ScrollView
+      ref={scrollRef}
       style={{ backgroundColor: background }}
       contentInsetAdjustmentBehavior="automatic"
       automaticallyAdjustKeyboardInsets={avoidKeyboard}
       // A tap on a control works first time with the keyboard up; a tap on
       // empty space falls through to the app-wide `DismissKeyboard`.
       keyboardShouldPersistTaps="handled"
+      {...scrollProps}
       contentContainerStyle={inner}>
       {children}
     </ScrollView>

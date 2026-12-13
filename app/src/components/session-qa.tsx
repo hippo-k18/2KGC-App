@@ -1,11 +1,12 @@
-import { useMemo, useState } from 'react';
-import { Pressable, TextInput, View } from 'react-native';
+import { useMemo, useRef, useState } from 'react';
+import { Keyboard, Pressable, TextInput, View } from 'react-native';
 import { WORD_FILTER_MESSAGE, findBlockedWord } from '@kgc/shared';
 
 import { DataErrorBanner } from '@/components/data-error';
 import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import type { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useTheme } from '@/hooks/use-theme';
 import {
   ownPendingQuestions,
@@ -38,8 +39,16 @@ import {
  * so the board's ranking was inert. `rankQuestions` states what the ordering now
  * guarantees.
  */
-export function SessionQA({ sessionId }: { sessionId: string }) {
+export function SessionQA({
+  sessionId,
+  reveal,
+}: {
+  sessionId: string;
+  /** The session screen's `useKeyboardScroll().reveal`: keeps the box and Ask above the keys. */
+  reveal?: ReturnType<typeof useKeyboardScroll>['reveal'];
+}) {
   const colors = useTheme();
+  const composer = useRef<View>(null);
   const { questions, loading, error, retry } = useQuestions(sessionId);
   const ask = useAskQuestion(sessionId);
   const toggle = useToggleUpvote(sessionId);
@@ -100,10 +109,14 @@ export function SessionQA({ sessionId }: { sessionId: string }) {
         Questions
       </Text>
 
-      <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
+      <View ref={composer} collapsable={false} style={{ flexDirection: 'row', gap: Spacing.sm }}>
         <TextInput
           value={draft}
           onChangeText={setDraft}
+          onFocus={reveal?.(composer)}
+          onContentSizeChange={() => {
+            if (Keyboard.isVisible()) reveal?.(composer)();
+          }}
           placeholder="Ask a question"
           placeholderTextColor={colors.textTertiary}
           accessibilityLabel="Ask a question"
