@@ -56,6 +56,15 @@ function listJoin(items: string[]): string {
 }
 
 /**
+ * How the sample post names the conference the person is in (T564): "KGC
+ * 2027" for the real event, "the Demo Conference" for the demo, from the
+ * active conference rather than a fixed string.
+ */
+export function introEventLabel(conference: { id: string; name: string }): string {
+  return conference.id === 'demo' ? `the ${conference.name}` : conference.name;
+}
+
+/**
  * The sample post, from what the profile has. A missing title, company or
  * interest list drops its clause rather than leaving a gap.
  *
@@ -64,9 +73,12 @@ function listJoin(items: string[]): string {
  */
 export function introPostText(
   profile: { name?: string; title?: string; company?: string; interests?: readonly string[] } | null,
-  eventLabel = 'KGC 2027',
+  eventLabel: string,
 ): string {
-  const first = (profile?.name ?? '').trim().split(/\s+/)[0] ?? '';
+  // A profile still named after its email address (no name typed yet) has
+  // no first name to give: "I'm ada@example.com" reads as a bug.
+  const name = (profile?.name ?? '').trim();
+  const first = name.includes('@') ? '' : (name.split(/\s+/)[0] ?? '');
   const title = (profile?.title ?? '').trim();
   const company = (profile?.company ?? '').trim();
   const interests = (profile?.interests ?? []).map((s) => s.trim()).filter(Boolean).slice(0, 3);

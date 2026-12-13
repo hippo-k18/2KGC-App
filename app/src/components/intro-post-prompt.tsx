@@ -13,11 +13,12 @@ import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
-import { scopedKey } from '@/lib/conference/conference';
+import { activeConference, scopedKey } from '@/lib/conference/conference';
 import { createPost, topicWriteProblem, type PostTopic } from '@/lib/data/community';
 import {
   INTRO_TOPIC_TITLE,
   afterNotNow,
+  introEventLabel,
   introPostText,
   introPromptDue,
   parseIntroState,
@@ -59,7 +60,7 @@ export function IntroPostPrompt({
   // The draft follows the profile until the person types, so a profile that
   // loads after the prompt opens still fills in their name and job.
   const [edited, setEdited] = useState<string | null>(null);
-  const body = edited ?? introPostText(profile);
+  const body = edited ?? introPostText(profile, introEventLabel(activeConference()));
   const [photo, setPhoto] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
