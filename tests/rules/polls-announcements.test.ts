@@ -114,36 +114,36 @@ describe('single-answer polls', () => {
   });
 
   it('refuses two answers on a single-answer poll', async () => {
-    await assertFails(setDoc(ballot('single', A), { uid: A, optionIds: ['a', 'b'] }));
+    await assertFails(setDoc(ballot('single', A), { uid: A, optionIds: ['a', 'b'], createdAt: serverTimestamp() }));
   });
 
   it('reads a poll without multiSelect as single-answer', async () => {
-    await assertFails(setDoc(ballot('legacy', A), { uid: A, optionIds: ['a', 'c'] }));
-    await assertSucceeds(setDoc(ballot('legacy', A), { uid: A, optionIds: ['c'] }));
+    await assertFails(setDoc(ballot('legacy', A), { uid: A, optionIds: ['a', 'c'], createdAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(ballot('legacy', A), { uid: A, optionIds: ['c'], createdAt: serverTimestamp() }));
   });
 
   it('refuses changing an accepted vote into two answers', async () => {
-    await assertSucceeds(setDoc(ballot('single', A), { uid: A, optionIds: ['a'] }));
-    await assertFails(setDoc(ballot('single', A), { uid: A, optionIds: ['a', 'b'] }));
+    await assertSucceeds(setDoc(ballot('single', A), { uid: A, optionIds: ['a'], createdAt: serverTimestamp() }));
+    await assertFails(setDoc(ballot('single', A), { uid: A, optionIds: ['a', 'b'], createdAt: serverTimestamp() }));
   });
 });
 
 describe('multi-answer polls', () => {
   it('accepts several answers, and changing them', async () => {
-    await assertSucceeds(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'c'] }));
-    await assertSucceeds(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'b', 'c'] }));
-    await assertSucceeds(setDoc(ballot('multi', A), { uid: A, optionIds: ['b'] }));
+    await assertSucceeds(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'c'], createdAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'b', 'c'], createdAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(ballot('multi', A), { uid: A, optionIds: ['b'], createdAt: serverTimestamp() }));
   });
 
   it('refuses the same answer twice, an unknown answer, or none', async () => {
-    await assertFails(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'a'] }));
-    await assertFails(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'zzz'] }));
-    await assertFails(setDoc(ballot('multi', A), { uid: A, optionIds: [] }));
+    await assertFails(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'a'], createdAt: serverTimestamp() }));
+    await assertFails(setDoc(ballot('multi', A), { uid: A, optionIds: ['a', 'zzz'], createdAt: serverTimestamp() }));
+    await assertFails(setDoc(ballot('multi', A), { uid: A, optionIds: [], createdAt: serverTimestamp() }));
   });
 
   it('refuses a ballot in someone else’s name, on a closed poll, or from the demo login', async () => {
-    await assertFails(setDoc(ballot('multi', B), { uid: B, optionIds: ['a'] }));
-    await assertFails(setDoc(ballot('multiClosed', A), { uid: A, optionIds: ['a', 'b'] }));
+    await assertFails(setDoc(ballot('multi', B), { uid: B, optionIds: ['a'], createdAt: serverTimestamp() }));
+    await assertFails(setDoc(ballot('multiClosed', A), { uid: A, optionIds: ['a', 'b'], createdAt: serverTimestamp() }));
     await assertFails(
       setDoc(doc(asDemo(), 'sessions/s1/polls/multi/votes/demoU'), { uid: 'demoU', optionIds: ['a'] }),
     );
