@@ -11112,3 +11112,17 @@ body:has([data-home-venue]) .venue-home {
   margin: 12px 0 16px;
   font-size: 0.92rem;
 }
+
+/* Lifetime Achievement Award nominees (2027 vote): a centred, balanced list. */
+.lta-nominees {
+  list-style: none;
+  margin: 0 auto;
+  padding: 0;
+  max-width: 720px;
+  columns: 3 200px;
+  column-gap: 32px;
+  text-align: center;
+  font-size: 18px;
+  line-height: 2;
+}
+.lta-nominees li { break-inside: avoid; }

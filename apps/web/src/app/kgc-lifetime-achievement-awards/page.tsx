@@ -75,6 +75,30 @@ const CURRENT = {
   ] as Recipient[],
 };
 
+/**
+ * The 2027 voting form (the team, 2026-12-12). A Google Form, linked rather
+ * than embedded so the page stays light. Remove this block when voting closes.
+ */
+const VOTE = {
+  year: 2027,
+  formUrl: 'https://docs.google.com/forms/d/e/1FAIpQLSeE7JkOutvoHI8UgM3wr9AhUJH_lndYeuI7UiKLibtDdkpnuQ/viewform',
+  nominees: [
+    'Jans Aasman',
+    'Molham Aref',
+    'Sören Auer',
+    'David Bader',
+    'Oscar Corcho',
+    'Pat Hayes',
+    'Pascal Hitzler',
+    'Ian Horrocks',
+    'Atanas Kiryakov',
+    'Dave McComb',
+    'Andy Seaborne',
+    'Evren Sirin',
+    'Frank van Harmelen',
+  ],
+};
+
 const PAST: { year: number; recipients: Recipient[] }[] = [
   { year: 2025, recipients: [{ name: 'Mark Musen', ...wiki('Mark_Musen'), photo: award('mark-musen') }] },
   {
@@ -214,6 +238,25 @@ export default async function AwardsPage() {
             semantic technologies and AI. One of the ways we do that is by highlighting the leading
             contributors to the field.
           </p>
+        </div>
+      </section>
+
+      <section className="band band-centred" id="vote" style={{ padding: '0 0 76px' }}>
+        <div className="wrap-kgc" style={{ maxWidth: 900, margin: '0 auto' }}>
+          <h2 className="kgc-h2-sm" style={{ marginBottom: 18 }}>
+            Vote for the {VOTE.year} award
+          </h2>
+          <p style={{ textAlign: 'center', marginBottom: 26 }}>Voting is open. This year&rsquo;s nominees are:</p>
+          <ul className="lta-nominees">
+            {VOTE.nominees.map((n) => (
+              <li key={n}>{n}</li>
+            ))}
+          </ul>
+          <div style={{ marginTop: 34 }}>
+            <a className="btn btn-accent btn-kgc" href={VOTE.formUrl} target="_blank" rel="noopener noreferrer">
+              Vote now
+            </a>
+          </div>
         </div>
       </section>
 
