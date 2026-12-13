@@ -107,6 +107,23 @@ describe('eventsFromDocs', () => {
   });
 });
 
+describe('trusted dates (T564)', () => {
+  it('ignores a date written as a plain number: the rules only let the server clock through', () => {
+    const ev = eventsFromDocs([
+      doc('users/a/savedContacts/b', { contactUid: 'b', savedAt: T - 99 * 86_400_000 }),
+      doc('users/a/savedContacts/c', { contactUid: 'c', savedAt: at(1) }),
+      doc('communityPosts/p1', { authorId: 'a', createdAt: T }),
+    ]);
+    expect(ev).toEqual([{ uid: 'a', action: 'connection', atMs: T + 60_000 }]);
+  });
+
+  it('dates a profile completed before gamification was switched on at the switch-on', () => {
+    const user = { name: 'Ada', title: 'CTO', company: 'Acme', photoURL: 'https://x/a.jpg', interests: ['Graphs'], updatedAt: at(5) };
+    const ev = eventsFromDocs([doc('users/a', user)], { opensAtMs: T + 60 * 60_000 });
+    expect(ev).toEqual([{ uid: 'a', action: 'profileComplete', atMs: T + 60 * 60_000 }]);
+  });
+});
+
 describe('helpers', () => {
   it('regToUidFromUsers uses the pointer and the address-derived id', () => {
     const map = regToUidFromUsers([doc('users/a', { email: 'Ada@Example.com', registrationId: 'reg_custom' })]);

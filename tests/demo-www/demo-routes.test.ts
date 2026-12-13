@@ -130,6 +130,7 @@ describe('demo routes use the demo admin app', () => {
   it('request-code sends through the demo store', async () => {
     const res = await requestCode.POST(post('/api/demo/auth/request-code', { email: 'a@example.com' }));
     expect(res.status).toBe(200);
+    expect(res.headers.get('cache-control')).toBe('no-store, max-age=0');
     expect(m.requestSignInCode).toHaveBeenCalledWith(m.demoStore, 'a@example.com', undefined);
     expectDemoOnly();
   });
@@ -358,6 +359,9 @@ describe('exchange: a live ID token in, a demo custom token out', () => {
     const res = await send({ idToken: 'live-token', profile: { name: 'Ada Lovelace' } }, { 'x-forwarded-for': '203.0.113.9' });
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ token: 'token-for-u-code' });
+    // A custom token: never kept in a URL cache (T564, from T568).
+    expect(res.headers.get('cache-control')).toBe('no-store, max-age=0');
+    expect(res.headers.get('pragma')).toBe('no-cache');
     expect(live.verifyIdToken).toHaveBeenCalledWith('live-token', true);
     expect(live.getUser).not.toHaveBeenCalled();
     expect(m.ensureRegistration).toHaveBeenCalledWith(m.demoStore, {

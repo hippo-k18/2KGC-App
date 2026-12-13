@@ -70,6 +70,7 @@ import {
   isProfileComplete,
   parseGamification,
   rankScores,
+  scoringWindowStart,
   type EngagementBoardDoc,
   type EngagementBoardEntry,
   type EngagementEvent,
@@ -127,6 +128,15 @@ export function toMs(v: unknown): number | undefined {
   return undefined;
 }
 
+/**
+ * The time of an action, from a source document. A Timestamp or a Date only:
+ * the rules stamp every client-written source with `request.time` (T564), so
+ * a plain number can only be a client's own figure and is not trusted.
+ */
+export function stampMs(v: unknown): number | undefined {
+  return typeof v === 'number' ? undefined : toMs(v);
+}
+
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
 const shown = (status: unknown) => status === undefined || status === 'visible';
 
@@ -138,13 +148,18 @@ const shown = (status: unknown) => status === undefined || status === 'visible';
  * somewhere else in the project is skipped, not miscounted.
  *
  * `regToUid` resolves a check-in's or an exhibitor lead's registration id to
- * the person. `sinceMs` is the reset time: the first post counted for
- * `firstPost` is the first one at or after it.
+ * the person. `sinceMs` is where the scoring window opens: the first post
+ * counted for `firstPost` is the first one at or after it. `opensAtMs` is
+ * when gamification was first switched on: a profile completed before then
+ * counts as completed then (it is a state, not an act). A reset is not
+ * moved over, so a reset still clears it.
  */
 export function eventsFromDocs(
   docs: readonly SourceDoc[],
-  opts: { regToUid?: ReadonlyMap<string, string>; sinceMs?: number } = {},
+  opts: { regToUid?: ReadonlyMap<string, string>; sinceMs?: number; opensAtMs?: number } = {},
 ): EngagementEvent[] {
+  const toMs = stampMs;
+  const opens = opts.opensAtMs ?? 0;
   const regToUid = opts.regToUid ?? new Map<string, string>();
   const since = opts.sinceMs ?? 0;
   const postShown = new Map<string, boolean>();
@@ -168,7 +183,7 @@ export function eventsFromDocs(
     const top = s[0];
     if (top === COLLECTIONS.users && n === 2) {
       if (isProfileComplete(data as Parameters<typeof isProfileComplete>[0])) {
-        add(s[1], 'profileComplete', toMs(data.updatedAt) ?? toMs(data.createdAt) ?? 0);
+        add(s[1], 'profileComplete', Math.max(opens, toMs(data.updatedAt) ?? toMs(data.createdAt) ?? 0));
       }
     } else if (top === COLLECTIONS.users && n === 4 && s[2] === SUBCOLLECTIONS.savedContacts) {
       if (s[3] !== s[1]) add(s[1], 'connection', toMs(data.savedAt) ?? toMs(data.createdAt));
@@ -323,7 +338,11 @@ export async function recomputeEngagement(db: Firestore, opts: RecomputeOptions 
 
   const userById = new Map(userDocs.map((d) => [d.path.split('/')[1], d.data]));
   const extra = (opts.extraEvents ?? []).filter((e) => e.atMs <= nowMs);
-  const events = [...eventsFromDocs([...userDocs, ...sources], { regToUid, sinceMs: settings.resetAtMs }), ...extra].filter(
+  const events = [...eventsFromDocs([...userDocs, ...sources], {
+    regToUid,
+    sinceMs: scoringWindowStart(settings),
+    opensAtMs: settings.startsAtMs,
+  }), ...extra].filter(
     (e) => userById.has(e.uid),
   );
   const scores = [...computeScores(events, settings, timeZone, nowMs).values()].filter((s) => s.points > 0);

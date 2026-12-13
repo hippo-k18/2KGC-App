@@ -594,13 +594,31 @@ service cloud.firestore {
         allow update: if false;
       }
       match /savedContacts/{contactUid} {
-        allow read, delete: if isSelf(uid) && isRegistered();
-        allow create, update: if isSelf(uid) && isRegistered()
-          && request.resource.data.keys().hasOnly(['contactUid', 'note', 'savedAt'])
+        function noteOk() {
           // The only free text on the path, so the only thing worth bounding.
-          && (!('note' in request.resource.data)
-              || (request.resource.data.note is string
-                  && request.resource.data.note.size() <= 1000));
+          return !('note' in request.resource.data)
+            || (request.resource.data.note is string
+                && request.resource.data.note.size() <= 1000);
+        }
+        allow read, delete: if isSelf(uid) && isRegistered();
+        // A saved contact scores a connection (T555), so it has to be a real
+        // person and a real moment (T564, from T568): the id is the person,
+        // who must be in the directory or have an account, and `savedAt` is
+        // the server's clock. A made-up id, or a date spread over invented
+        // days to dodge the daily cap, is refused.
+        allow create: if isSelf(uid) && isRegistered()
+          && contactUid != uid
+          && request.resource.data.keys().hasOnly(['contactUid', 'note', 'savedAt'])
+          && request.resource.data.contactUid == contactUid
+          && request.resource.data.savedAt == request.time
+          && noteOk()
+          && (exists(/databases/$(database)/documents/directory/$(contactUid))
+              || exists(/databases/$(database)/documents/users/$(contactUid)));
+        // Only the note may change; the person and the date are fixed.
+        allow update: if isSelf(uid) && isRegistered()
+          && request.resource.data.keys().hasOnly(['contactUid', 'note', 'savedAt'])
+          && changed().hasOnly(['note'])
+          && noteOk();
       }
       match /notifications/{id} {
         // Written only by functions; the owner may mark them read. `hasOnly`
@@ -778,6 +796,8 @@ service cloud.firestore {
           && request.resource.data.upvoteCount == 0
           && request.resource.data.answered == false
           && request.resource.data.state == 'pending'
+          // Scored (T555): the server's clock, not the client's (T564).
+          && request.resource.data.createdAt == request.time
           && cleanText(request.resource.data.body, 2000);
 
         // Authors may correct their own wording; organizers may moderate.
@@ -855,10 +875,15 @@ service cloud.firestore {
           // A ballot is secret. Only its owner and the organizers running the
           // poll may read it — never the person sitting in the next seat.
           allow read: if isSelf(uid) || isOrganizer();
+          // Scored (T555), so `createdAt` is the server's clock (T564). A
+          // changed vote is stamped afresh, as the app sends it: one ballot
+          // is one point whenever it is dated, so moving it to now gains
+          // nothing, and it can never be moved anywhere but now.
           allow create, update: if isSelf(uid)
             && isRegistered()
             && appTakesWrites()
             && request.resource.data.uid == request.auth.uid
+            && request.resource.data.createdAt == request.time
             // One of the four access calls in this file. It is on a write path
             // rather than every read, and it does double duty: closing a poll has to
             // mean something, and a ballot has to name options the poll has.
@@ -1327,7 +1352,9 @@ service cloud.firestore {
       match /leads/{uid} {
         // `SponsorLeadDoc`'s keys only (T263), so a lead cannot carry a megabyte of junk.
         allow create: if isSelf(uid) && isRegistered() && !isDemo()
-          && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'message', 'createdAt']);
+          && request.resource.data.keys().hasOnly(['uid', 'name', 'email', 'message', 'createdAt'])
+          // A booth stamp (T555): the server's clock (T564).
+          && request.resource.data.createdAt == request.time;
         allow read: if isOrganizer();
         allow update, delete: if false;
       }
@@ -2176,6 +2203,16 @@ service cloud.firestore {
               && rid[request.auth.uid.size() + 2:rid.size()].matches('^[0-9a-f]{1,6}(-[0-9a-f]{1,6}){0,9}$')));
     }
 
+    // A reaction is scored (T555), so its date is the server's clock when it
+    // is made and never moves after (T564, from T568: a backdated reaction,
+    // or one re-dated by update, beat the daily cap).
+    function reactionStampOk() {
+      return request.resource.data.createdAt == request.time;
+    }
+    function reactionStampKept() {
+      return request.resource.data.get('createdAt', null) == resource.data.get('createdAt', null);
+    }
+
     // Your own reaction only: a new-shape id starting with your uid, or a
     // pre-T498 doc keyed by your bare uid. Not the shared demo login.
     // A delete of a doc already gone passes, so a double tap is not an error.
@@ -2404,6 +2441,10 @@ service cloud.firestore {
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.replyCount == 0
         && request.resource.data.reactionCount == 0
+        // Scored (T555): the server's clock, not the client's (T564). The
+        // update rules below never let `createdAt` change.
+        && request.resource.data.createdAt == request.time
+        && (!('updatedAt' in request.resource.data) || request.resource.data.updatedAt == request.time)
         && request.resource.data.category is string
         && request.resource.data.category.matches('[A-Za-z0-9_-]{0,160}')
         && cleanText(request.resource.data.title, 300)
@@ -2500,6 +2541,8 @@ service cloud.firestore {
           && request.resource.data.keys().hasOnly(['authorId', 'body', 'status', 'createdAt', 'parentId'])
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.status == 'visible'
+          // Scored (T555): the server's clock (T564); never changed after.
+          && request.resource.data.createdAt == request.time
           && cleanText(request.resource.data.body, 10000)
           && (!('parentId' in request.resource.data)
               || (request.resource.data.parentId is string
@@ -2529,7 +2572,9 @@ service cloud.firestore {
         // Reactions on a reply: the same shape and rules as on the post.
         match /reactions/{rid} {
           allow read: if isRegistered();
-          allow create, update: if reactionWriteOk(rid)
+          allow create: if reactionWriteOk(rid) && reactionStampOk()
+            && exists(/databases/$(database)/documents/communityPosts/$(postId)/replies/$(id));
+          allow update: if reactionWriteOk(rid) && reactionStampKept()
             && exists(/databases/$(database)/documents/communityPosts/$(postId)/replies/$(id));
           allow delete: if reactionDeleteOk(rid);
         }
@@ -2540,7 +2585,8 @@ service cloud.firestore {
       // Pre-T498 docs keyed by the bare uid still read and can be removed.
       match /reactions/{rid} {
         allow read: if isRegistered();
-        allow create, update: if reactionWriteOk(rid);
+        allow create: if reactionWriteOk(rid) && reactionStampOk();
+        allow update: if reactionWriteOk(rid) && reactionStampKept();
         allow delete: if reactionDeleteOk(rid);
       }
     }
@@ -2831,6 +2877,8 @@ service cloud.firestore {
         allow create: if inThread() && appTakesWrites() && messagingOn()
           && request.resource.data.keys().hasOnly(['senderId', 'body', 'sentAt'])
           && request.resource.data.senderId == request.auth.uid
+          // Scored (T555): the server's clock (T564).
+          && request.resource.data.sentAt == request.time
           && !blockedBetween(threadAfter().data.participantIds[0], threadAfter().data.participantIds[1])
           && cleanText(request.resource.data.body, 10000);
         // Immutable once sent. Moderation is a function's job.

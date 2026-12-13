@@ -41,6 +41,9 @@ export const DEMO_GAMIFICATION: GamificationSettings = {
   excludeStaff: true,
   excludeSpeakers: false,
   resetAtMs: 0,
+  // No lower bound: the sample activity is dated before the seed runs, and
+  // every client write on the demo is stamped by the rules (T564).
+  startsAtMs: 0,
 };
 
 /** At most one recompute per this, and only when a tester did something. */

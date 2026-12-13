@@ -22,6 +22,7 @@ import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTabBarInset } from '@/hooks/use-tab-bar-inset';
 import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
+import { useKeyboardAvoidingOffset } from '@/hooks/use-keyboard-avoiding-offset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
@@ -81,6 +82,8 @@ export default function PostScreen() {
   const colors = useTheme();
   // Android draws edge-to-edge and never resizes for the keyboard.
   const keyboard = useAndroidKeyboardInset();
+  // iOS: where the composer's parent starts, so the reply box sits on the keys.
+  const avoid = useKeyboardAvoidingOffset(keyboard.ref);
   const tabBarInset = useTabBarInset();
   const { user, isDemo } = useAuth();
   const { writesOpen } = useAppAccess();
@@ -287,11 +290,12 @@ export default function PostScreen() {
       {header}
       <View
         ref={keyboard.ref}
+        onLayout={avoid.onLayout}
         style={{ flex: 1, backgroundColor: colors.background, paddingBottom: keyboard.inset }}>
         <KeyboardAvoidingView
           style={{ flex: 1, backgroundColor: colors.background }}
           behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-          keyboardVerticalOffset={90}>
+          keyboardVerticalOffset={avoid.offset}>
           <ScrollView
             keyboardShouldPersistTaps="handled"
             contentInsetAdjustmentBehavior="automatic"
@@ -644,8 +648,9 @@ export default function PostScreen() {
               gap: Spacing.sm,
               paddingHorizontal: 12,
               paddingTop: 8,
-              // Clear of the iOS tab bar, which hid the reply box.
-              paddingBottom: 8 + tabBarInset,
+              // Clear of the iOS tab bar, which hid the reply box; the keyboard
+              // covers the tab bar, so not while it is up.
+              paddingBottom: 8 + (avoid.keyboardUp ? 0 : tabBarInset),
               borderTopWidth: HAIRLINE,
               borderTopColor: colors.hairline,
               backgroundColor: colors.background,

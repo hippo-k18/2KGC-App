@@ -105,6 +105,8 @@ const LEARN_BRANCH = 'content/learn-page';
 const HUBSPOT_BRANCH = 'tickets/hubspot-connection-guide';
 /** Moderating the live session chats (T555): the agenda team and the community moderator, beside owners. */
 const SESSION_CHATS = 'tools/moderator-tools/session-chats';
+/** Under Community, but it names every attendee, the hidden ones too (T564). */
+const MATCHMAKING = 'engagement/community/attendee-matchmaking';
 
 const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
   finance: {
@@ -145,6 +147,9 @@ const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
   },
   moderator: {
     allow: ['tools/moderator-tools/community-board', 'engagement/community', SESSION_CHATS],
+    // Matchmaking lists attendees by name, including people who hid themselves
+    // from the directory: not a moderator's business (T546, T568).
+    except: [MATCHMAKING],
     home: 'tools/moderator-tools/community-board',
   },
   trackOwner: {

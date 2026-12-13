@@ -94,6 +94,7 @@ export default async function GamificationPage() {
           {board?.updatedAt ? `The app's leaderboard last changed on ${stampOfInstant(board.updatedAt)}. ` : ''}
           It updates every ten minutes. The app shows the top {ENGAGEMENT_BOARD_SIZE}, leaving out people who opted
           out.
+          {v.startsAtMs ? ` Points count from ${stampOfMillis(v.startsAtMs)}, when gamification was first switched on.` : ''}
           {v.resetAtMs ? ` Scores were reset on ${stampOfMillis(v.resetAtMs)}.` : ''}
         </p>
         <Table

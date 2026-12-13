@@ -22,6 +22,7 @@ describe('the gamification form (T555)', () => {
         excludeSpeakers: 'on',
       }),
       { ...DEFAULT_GAMIFICATION, resetAtMs: 123 },
+      456,
     );
     expect(r).toEqual({
       ok: true,
@@ -33,10 +34,22 @@ describe('the gamification form (T555)', () => {
         excludeStaff: false,
         excludeSpeakers: true,
         resetAtMs: 123,
+        startsAtMs: 456,
       },
     });
     // What the app and the recompute read back is the same settings.
     if (r.ok) expect(parseGamification(r.values)).toEqual(r.values);
+  });
+
+  it('opens the scoring window the first time it is switched on, and keeps it (T564)', () => {
+    const first = parseGamificationForm(form({ enabled: 'on' }), DEFAULT_GAMIFICATION, 1000);
+    expect(first.ok && first.values.startsAtMs).toBe(1000);
+    const off = parseGamificationForm(form({}), DEFAULT_GAMIFICATION, 1000);
+    expect(off.ok && off.values.startsAtMs).toBe(0);
+    const again = parseGamificationForm(form({ enabled: 'on' }), { ...DEFAULT_GAMIFICATION, startsAtMs: 500 }, 9000);
+    expect(again.ok && again.values.startsAtMs).toBe(500);
+    const offLater = parseGamificationForm(form({}), { ...DEFAULT_GAMIFICATION, startsAtMs: 500 }, 9000);
+    expect(offLater.ok && offLater.values.startsAtMs).toBe(500);
   });
 
   it('refuses a negative, fractional or oversized value and saves nothing', () => {

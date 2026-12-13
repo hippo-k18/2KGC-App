@@ -44,6 +44,9 @@ describe('POST /api/auth/apple', () => {
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ token: 't', hasTicket: false });
     expect(m.signInWithApple).toHaveBeenCalledWith(m.liveStore, m.liveAuth, body, '1.2.3.4');
+    // A sign-in token: never stored by a URL cache (T564).
+    expect(res.headers.get('cache-control')).toBe('no-store, max-age=0');
+    expect(res.headers.get('pragma')).toBe('no-cache');
   });
 
   it.each([

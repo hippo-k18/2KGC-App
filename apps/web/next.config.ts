@@ -184,6 +184,23 @@ const nextConfig: NextConfig = {
         source: '/api/stripe/webhook',
         headers: [{ key: 'Cache-Control', value: 'no-store' }],
       },
+      // Sign-in tokens (T564, from T568): the routes set this themselves
+      // through `corsHeaders`; this catches any answer that misses it, such
+      // as an unhandled error.
+      {
+        source: '/api/auth/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, max-age=0' },
+          { key: 'Pragma', value: 'no-cache' },
+        ],
+      },
+      {
+        source: '/api/demo/auth/:path*',
+        headers: [
+          { key: 'Cache-Control', value: 'no-store, max-age=0' },
+          { key: 'Pragma', value: 'no-cache' },
+        ],
+      },
       {
         // The Learn page draft preview (T316): a bearer link, so never cached,
         // indexed or sent on as a referrer. Listed after the catch-all so its

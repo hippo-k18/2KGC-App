@@ -57,6 +57,11 @@ export function corsHeaders(origin: string | null): Record<string, string> {
     // The response varies by Origin, so a cache that ignored this would serve
     // one app's CORS header to another origin.
     Vary: 'Origin',
+    // Every route that uses this answers with a sign-in token or acts on one.
+    // T568 found iOS's URL cache keeping the demo exchange's custom token on
+    // disk after sign-out; nothing here may be stored (T564).
+    'Cache-Control': 'no-store, max-age=0',
+    Pragma: 'no-cache',
   };
   if (origin && ALLOWED_ORIGINS.includes(origin)) {
     return { ...base, 'Access-Control-Allow-Origin': origin };

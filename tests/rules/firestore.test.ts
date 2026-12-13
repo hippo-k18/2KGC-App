@@ -902,16 +902,16 @@ describe('private per-user storage', () => {
       }),
     );
     await assertSucceeds(deleteDoc(doc(asA(), `users/${A}/savedSessions/s1`)));
+    // The seed already saved B; un-save, then save again the way the app does.
+    await assertSucceeds(deleteDoc(doc(asA(), `users/${A}/savedContacts/${B}`)));
     await assertSucceeds(
       setDoc(doc(asA(), `users/${A}/savedContacts/${B}`), {
-        contactUid: B, note: 'met at the poster session', savedAt: new Date(),
+        contactUid: B, note: 'met at the poster session', savedAt: serverTimestamp(),
       }),
     );
     // …but not as a place to keep a megabyte of unrelated data.
     await assertFails(
-      setDoc(doc(asA(), `users/${A}/savedContacts/${B}`), {
-        contactUid: B, note: 'x'.repeat(2000), savedAt: new Date(),
-      }),
+      updateDoc(doc(asA(), `users/${A}/savedContacts/${B}`), { note: 'x'.repeat(2000) }),
     );
     await assertFails(
       setDoc(doc(asA(), `users/${A}/savedSessions/s1`), {
@@ -1338,7 +1338,7 @@ describe('the community board', () => {
     await assertFails(
       setDoc(doc(asB(), 'communityPosts/p2'), {
         authorId: A, title: 'Ride share', body: 'Meet me at 2am',
-        replyCount: 0, reactionCount: 0,
+        replyCount: 0, reactionCount: 0, createdAt: serverTimestamp(),
       }),
     );
   });
@@ -1348,7 +1348,7 @@ describe('the community board', () => {
     // left to refuse it is the name on it.
     await assertFails(
       setDoc(doc(asB(), 'communityPosts/p1/replies/r3'), {
-        authorId: A, body: 'forged', status: 'visible',
+        authorId: A, body: 'forged', status: 'visible', createdAt: serverTimestamp(),
       }),
     );
   });
@@ -1447,16 +1447,16 @@ describe('private messages', () => {
     // open it. Denied even for a participant, which is why the client must write
     // the thread document before the first message in it.
     await assertFails(
-      setDoc(doc(asA(), `threads/${unstarted}/messages/m1`), { senderId: A, body: 'hi' }),
+      setDoc(doc(asA(), `threads/${unstarted}/messages/m1`), { senderId: A, body: 'hi', sentAt: serverTimestamp() }),
     );
     await assertFails(
-      setDoc(doc(asOrg(), `threads/${unstarted}/messages/m1`), { senderId: ORG, body: 'hi' }),
+      setDoc(doc(asOrg(), `threads/${unstarted}/messages/m1`), { senderId: ORG, body: 'hi', sentAt: serverTimestamp() }),
     );
   });
 
   it('refuses a message written by an outsider', async () => {
     await assertFails(
-      setDoc(doc(asOrg(), `threads/${thread}/messages/m2`), { senderId: ORG, body: 'x' }),
+      setDoc(doc(asOrg(), `threads/${thread}/messages/m2`), { senderId: ORG, body: 'x', sentAt: serverTimestamp() }),
     );
   });
 
@@ -1492,7 +1492,7 @@ describe('private messages', () => {
     await assertSucceeds(getDoc(doc(one, `threads/${t}`)));
     await assertSucceeds(getDocs(collection(one, `threads/${t}/messages`)));
     await assertSucceeds(
-      setDoc(doc(one, `threads/${t}/messages/m2`), { senderId: U1, body: 'hi back' }),
+      setDoc(doc(one, `threads/${t}/messages/m2`), { senderId: U1, body: 'hi back', sentAt: serverTimestamp() }),
     );
     // And an outsider still cannot get in, separator or no separator.
     const outsider = env.authenticatedContext('demo_009', claims('demo_009')).firestore();
@@ -1524,7 +1524,7 @@ describe('private messages', () => {
   it('lets a participant read and send', async () => {
     await assertSucceeds(getDoc(doc(asA(), `threads/${thread}`)));
     await assertSucceeds(
-      setDoc(doc(asB(), `threads/${thread}/messages/m3`), { senderId: B, body: 'hello' }),
+      setDoc(doc(asB(), `threads/${thread}/messages/m3`), { senderId: B, body: 'hello', sentAt: serverTimestamp() }),
     );
   });
 
@@ -1552,7 +1552,7 @@ describe('private messages', () => {
 
   it('refuses a message forged in someone else’s name', async () => {
     await assertFails(
-      setDoc(doc(asB(), `threads/${thread}/messages/m4`), { senderId: A, body: 'forged' }),
+      setDoc(doc(asB(), `threads/${thread}/messages/m4`), { senderId: A, body: 'forged', sentAt: serverTimestamp() }),
     );
   });
 
@@ -1743,7 +1743,7 @@ describe('polls and Q&A', () => {
   it('accepts your own vote while the poll is open', async () => {
     await assertSucceeds(
       setDoc(doc(asA(), `sessions/s1/polls/openPoll/votes/${A}`), {
-        uid: A, optionIds: ['b'],
+        uid: A, optionIds: ['b'], createdAt: serverTimestamp(),
       }),
     );
   });
@@ -1868,7 +1868,7 @@ describe('polls and Q&A', () => {
     await assertSucceeds(
       setDoc(doc(asA(), 'sessions/s1/questions/q4'), {
         authorId: A, body: 'How does this scale?', upvoteCount: 0, answered: false,
-        state: 'pending',
+        state: 'pending', createdAt: serverTimestamp(),
       }),
     );
   });
@@ -1962,7 +1962,7 @@ describe('sponsor leads', () => {
 
   it('lets an attendee submit their own', async () => {
     await assertSucceeds(
-      setDoc(doc(asA(), `sponsors/sp/leads/${A}`), { uid: A, email: `${A}@kgc.test` }),
+      setDoc(doc(asA(), `sponsors/sp/leads/${A}`), { uid: A, email: `${A}@kgc.test`, createdAt: serverTimestamp() }),
     );
   });
 
@@ -3191,6 +3191,7 @@ describe('the app access window', () => {
     await assertSucceeds(
       setDoc(doc(asA(), 'communityPosts/pOpen'), {
         authorId: A, category: 'questions', title: 'T', body: 'B', status: 'visible', replyCount: 0, reactionCount: 0,
+        createdAt: serverTimestamp(),
       }),
     );
   });
@@ -3298,6 +3299,7 @@ describe('the app access window', () => {
     await assertFails(
       setDoc(doc(asA(), 'communityPosts/pLate'), {
         authorId: A, title: 'T', body: 'B', status: 'visible', replyCount: 0, reactionCount: 0,
+        createdAt: serverTimestamp(),
       }),
     );
     await assertFails(
@@ -3308,7 +3310,7 @@ describe('the app access window', () => {
     );
     await assertFails(setDoc(doc(asA(), `communityPosts/p1/reactions/${A}__thumbsup`), { uid: A, emoji: '👍' }));
     await assertFails(
-      setDoc(doc(asA(), `threads/${A}_${B}/messages/mLate`), { senderId: A, body: 'late' }),
+      setDoc(doc(asA(), `threads/${A}_${B}/messages/mLate`), { senderId: A, body: 'late', sentAt: serverTimestamp() }),
     );
     await assertFails(
       setDoc(doc(asA(), 'sessions/s1/questions/qLate'), {
@@ -3347,14 +3349,14 @@ describe('the attendee messaging switch', () => {
   it('is on when the organizer has never touched it', async () => {
     await project({ closesAtMs: 0 });
     await assertSucceeds(
-      setDoc(doc(asA(), `threads/${A}_${B}/messages/m2`), { senderId: A, body: 'hello' }),
+      setDoc(doc(asA(), `threads/${A}_${B}/messages/m2`), { senderId: A, body: 'hello', sentAt: serverTimestamp() }),
     );
   });
 
   it('refuses a new message and a new conversation when it is off', async () => {
     await project({ closesAtMs: 0, messagingEnabled: false });
     await assertFails(
-      setDoc(doc(asA(), `threads/${A}_${B}/messages/m3`), { senderId: A, body: 'hello' }),
+      setDoc(doc(asA(), `threads/${A}_${B}/messages/m3`), { senderId: A, body: 'hello', sentAt: serverTimestamp() }),
     );
     await assertFails(
       setDoc(doc(asA(), `threads/${A}_newPerson`), { participantIds: [A, 'newPerson'] }),
@@ -3424,7 +3426,7 @@ describe('a hidden community reply', () => {
   it('is created normally when it carries the field', async () => {
     await assertSucceeds(
       setDoc(doc(asA(), 'communityPosts/p1/replies/rNew'), {
-        authorId: A, body: 'hello', status: 'visible',
+        authorId: A, body: 'hello', status: 'visible', createdAt: serverTimestamp(),
       }),
     );
   });
@@ -3624,7 +3626,7 @@ describe('the shared demo login', () => {
 
   it('cannot send a message, even in a thread it is in', async () => {
     await assertFails(
-      setDoc(doc(asDemo(), `threads/${A}_${D}/messages/m1`), { senderId: D, body: 'hello' }),
+      setDoc(doc(asDemo(), `threads/${A}_${D}/messages/m1`), { senderId: D, body: 'hello', sentAt: serverTimestamp() }),
     );
   });
 
@@ -3632,6 +3634,7 @@ describe('the shared demo login', () => {
     await assertFails(
       setDoc(doc(asDemo(), 'communityPosts/pDemo'), {
         authorId: D, title: 'T', body: 'B', status: 'visible', replyCount: 0, reactionCount: 0,
+        createdAt: serverTimestamp(),
       }),
     );
     await assertFails(
@@ -3731,7 +3734,7 @@ describe('the shared demo login', () => {
   it('refuses only because of the claim: the same writes pass without it', async () => {
     const plain = env.authenticatedContext(D, attendee(D)).firestore();
     await assertSucceeds(
-      setDoc(doc(plain, `threads/${A}_${D}/messages/m1`), { senderId: D, body: 'hello' }),
+      setDoc(doc(plain, `threads/${A}_${D}/messages/m1`), { senderId: D, body: 'hello', sentAt: serverTimestamp() }),
     );
     await assertSucceeds(
       setDoc(doc(plain, `directory/${D}`), { eventId: 'kgc-2027', uid: D, name: 'KGC Demo', interests: [] }),

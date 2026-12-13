@@ -259,13 +259,13 @@ describe('a block stops messages both ways', () => {
 describe('the word filter', () => {
   const post = (body: string, title = 'A question') => ({
     eventId: 'kgc-2027', authorId: A, category: 'questions', title, body,
-    status: 'visible', replyCount: 0, reactionCount: 0,
+    status: 'visible', replyCount: 0, reactionCount: 0, createdAt: serverTimestamp(),
   });
 
   it('a clean post, reply and message go through', async () => {
     await assertSucceeds(addDoc(collection(as(A), 'communityPosts'), post('See you at the Scunthorpe spice stand')));
-    await assertSucceeds(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: 'Thanks', status: 'visible' }));
-    await assertSucceeds(addDoc(collection(as(A), `threads/${THREAD_AB}/messages`), { senderId: A, body: 'Lunch?' }));
+    await assertSucceeds(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: 'Thanks', status: 'visible', createdAt: serverTimestamp() }));
+    await assertSucceeds(addDoc(collection(as(A), `threads/${THREAD_AB}/messages`), { senderId: A, body: 'Lunch?', sentAt: serverTimestamp() }));
   });
 
   it('a blocked word is refused in a post title or body, in any case, across lines', async () => {
@@ -281,11 +281,12 @@ describe('the word filter', () => {
   });
 
   it('a blocked word is refused in a reply, a message and a session question', async () => {
-    await assertFails(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: 'faggot', status: 'visible' }));
-    await assertFails(addDoc(collection(as(A), `threads/${THREAD_AB}/messages`), { senderId: A, body: 'fuck off' }));
+    await assertFails(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: 'faggot', status: 'visible', createdAt: serverTimestamp() }));
+    await assertFails(addDoc(collection(as(A), `threads/${THREAD_AB}/messages`), { senderId: A, body: 'fuck off', sentAt: serverTimestamp() }));
     await assertFails(
       addDoc(collection(as(A), 'sessions/s1/questions'), {
         eventId: 'kgc-2027', authorId: A, body: 'Why so fucking slow?', upvoteCount: 0, answered: false, state: 'pending',
+        createdAt: serverTimestamp(),
       }),
     );
   });
@@ -293,7 +294,7 @@ describe('the word filter', () => {
   it('everyday words the owner took off the list go through (T231)', async () => {
     for (const ok of ['spic and span', 'a chink in the armour', 'going out for a fag', 'they retard the flame', 'the tranny on my car']) {
       await assertSucceeds(addDoc(collection(as(A), 'communityPosts'), post(ok, ok)));
-      await assertSucceeds(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: ok, status: 'visible' }));
+      await assertSucceeds(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: ok, status: 'visible', createdAt: serverTimestamp() }));
       await assertSucceeds(addDoc(collection(as(A), `threads/${THREAD_AB}/messages`), { senderId: A, body: ok, sentAt: serverTimestamp() }));
     }
   });
@@ -490,7 +491,7 @@ describe('filtered text is a string, of a sane size, with no extra fields', () =
     for (const bad of [words, { a: 'fucking' }, 7]) {
       await assertFails(addDoc(collection(as(A), 'communityPosts'), post({ body: bad })));
       await assertFails(addDoc(collection(as(A), 'communityPosts'), post({ title: bad })));
-      await assertFails(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: bad, status: 'visible' }));
+      await assertFails(addDoc(collection(as(A), 'communityPosts/p1/replies'), { authorId: A, body: bad, status: 'visible', createdAt: serverTimestamp() }));
       await assertFails(addDoc(collection(as(A), `threads/${THREAD_AB}/messages`), { senderId: A, body: bad, sentAt: serverTimestamp() }));
       await assertFails(addDoc(collection(as(A), 'sessions/s1/questions'), question(bad)));
     }

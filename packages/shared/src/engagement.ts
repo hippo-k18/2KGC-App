@@ -101,6 +101,12 @@ export interface GamificationSettings {
   excludeSpeakers: boolean;
   /** Epoch ms. Actions before this do not count ("Reset scores"). 0 means never reset. */
   resetAtMs: number;
+  /**
+   * Epoch ms. When gamification was first switched on: the scoring window
+   * opens here and earlier actions do not count. Set once by the dashboard
+   * (T564). 0 means no lower bound but `resetAtMs`.
+   */
+  startsAtMs: number;
 }
 
 export const DEFAULT_GAMIFICATION: GamificationSettings = {
@@ -111,6 +117,7 @@ export const DEFAULT_GAMIFICATION: GamificationSettings = {
   excludeStaff: true,
   excludeSpeakers: false,
   resetAtMs: 0,
+  startsAtMs: 0,
 };
 
 function clampInt(v: unknown, max: number): number | undefined {
@@ -140,6 +147,7 @@ export function parseGamification(raw: unknown): GamificationSettings {
     excludeStaff: v.excludeStaff === undefined ? DEFAULT_GAMIFICATION.excludeStaff : v.excludeStaff === true,
     excludeSpeakers: v.excludeSpeakers === true,
     resetAtMs: clampInt(v.resetAtMs, Number.MAX_SAFE_INTEGER) ?? 0,
+    startsAtMs: clampInt(v.startsAtMs, Number.MAX_SAFE_INTEGER) ?? 0,
   };
 }
 
@@ -189,10 +197,20 @@ export function dayIn(atMs: number, timeZone: string): string {
  * Scores from events. Pure: the same events and settings always give the same
  * scores, which is what makes the server recompute idempotent.
  *
- * Events before `resetAtMs` are ignored. `once` actions count the first only;
+ * Events before the scoring window (`scoringWindowStart`) are ignored, and so
+ * are events dated later than `nowMs` (beyond a little clock skew): a date
+ * from the future is never a real action (T568). `once` actions count the first only;
  * `daily` actions count up to the cap per day in `timeZone`. `today` is the
  * day of `nowMs`.
  */
+/** Server clocks differ a little; a server-stamped action this far ahead of `nowMs` still counts. */
+export const ENGAGEMENT_CLOCK_SKEW_MS = 2 * 60_000;
+
+/** The first instant that counts: the later of the reset and the first switch-on. */
+export function scoringWindowStart(settings: Pick<GamificationSettings, "resetAtMs" | "startsAtMs">): number {
+  return Math.max(settings.resetAtMs || 0, settings.startsAtMs || 0);
+}
+
 export function computeScores(
   events: readonly EngagementEvent[],
   settings: GamificationSettings,
@@ -204,9 +222,11 @@ export function computeScores(
   // uid -> action -> day -> count (counted so far)
   const seen = new Map<string, Map<string, number>>();
   const out = new Map<string, ComputedScore>();
+  const windowStart = scoringWindowStart(settings);
+  const latest = nowMs + ENGAGEMENT_CLOCK_SKEW_MS;
   const sorted = [...events].sort((a, b) => a.atMs - b.atMs);
   for (const e of sorted) {
-    if (settings.resetAtMs && e.atMs < settings.resetAtMs) continue;
+    if (!Number.isFinite(e.atMs) || e.atMs < windowStart || e.atMs > latest) continue;
     const def = defs.get(e.action);
     if (!def) continue;
     const day = def.capKind === "once" ? "once" : dayIn(e.atMs, timeZone);

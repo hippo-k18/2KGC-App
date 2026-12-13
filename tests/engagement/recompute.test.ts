@@ -227,6 +227,27 @@ describe('recomputeEngagement', () => {
     expect((await score('b'))!.points).toBe(pts('firstPost') + pts('post'));
   });
 
+  it('counts nothing dated in the future or before the window opened (the T568 attack, T564)', async () => {
+    await on({ startsAtMs: ago(24).getTime() });
+    await person('a', { photoURL: 'https://x/a.jpg', title: 'CTO', company: 'Acme', bio: 'Hello' });
+    await person('b');
+    // Contacts spread over 30 invented past days, a plain-number date and a far-future one.
+    for (let d = 2; d <= 31; d++) await db.doc(`users/a/savedContacts/c${d}`).set({ contactUid: 'b', savedAt: ago(24 * d) });
+    await db.doc('users/a/savedContacts/n1').set({ contactUid: 'b', savedAt: ago(1).getTime() });
+    await db.doc('users/a/savedContacts/f1').set({ contactUid: 'b', savedAt: ago(-24 * 30) });
+    await db.doc('users/a/savedContacts/ok').set({ contactUid: 'b', savedAt: ago(1) });
+    await post('future', 'a', -24 * 10);
+    await post('old', 'a', 24 * 20);
+    await run();
+    const s = (await score('a'))!;
+    expect(s.breakdown.connection).toEqual({ counted: 1, points: pts('connection') });
+    expect(s.breakdown.post).toBeUndefined();
+    expect(s.breakdown.firstPost).toBeUndefined();
+    // The profile was complete before the window opened: it counts, once, from then.
+    expect(s.breakdown.profileComplete).toEqual({ counted: 1, points: pts('profileComplete') });
+    expect(s.points).toBe(pts('connection') + pts('profileComplete'));
+  });
+
   it('a second run with nothing new writes nothing', async () => {
     await on();
     for (const uid of ['a', 'b', 'c']) {

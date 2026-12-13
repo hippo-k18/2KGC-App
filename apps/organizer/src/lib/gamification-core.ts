@@ -31,9 +31,15 @@ export type ParsedGamification =
  * The form to settings. A point value or cap left empty, or equal to the
  * default, is not stored, so "missing means the default" holds and a later
  * change of default reaches events that never chose their own. `resetAtMs` is
- * not on the form and is carried over from `prev`.
+ * not on the form and is carried over from `prev`. So is `startsAtMs`, which
+ * is set to `nowMs` the first time the form switches gamification on: the
+ * scoring window opens then (T564).
  */
-export function parseGamificationForm(form: FormLike, prev: GamificationSettings): ParsedGamification {
+export function parseGamificationForm(
+  form: FormLike,
+  prev: GamificationSettings,
+  nowMs: number = Date.now(),
+): ParsedGamification {
   const fieldErrors: Record<string, string> = {};
   const points: Partial<Record<EngagementAction, number>> = {};
   const caps: Partial<Record<EngagementAction, number>> = {};
@@ -79,6 +85,7 @@ export function parseGamificationForm(form: FormLike, prev: GamificationSettings
       excludeStaff: on('excludeStaff'),
       excludeSpeakers: on('excludeSpeakers'),
       resetAtMs: prev.resetAtMs,
+      startsAtMs: prev.startsAtMs || (on('enabled') ? nowMs : 0),
     },
   };
 }

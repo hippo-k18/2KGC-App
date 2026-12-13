@@ -20,6 +20,14 @@ describe('the community moderator role (T541)', () => {
     expect(ROLE_LABELS.moderator.covers).toMatch(/Session chats/);
   });
 
+  it('cannot open Attendee Matchmaking, which names hidden attendees (T564)', () => {
+    expect(canOpen(['moderator'], 'engagement/community/attendee-matchmaking')).toBe(false);
+    expect(canOpen(['moderator'], '/engagement/community/attendee-matchmaking/?q=a')).toBe(false);
+    expect(canOpen(['moderator'], 'engagement/community/discussion-topics')).toBe(true);
+    expect(canOpen(['owner'], 'engagement/community/attendee-matchmaking')).toBe(true);
+    expect(canRunAction(['moderator'], ['app/(dash)/engagement/community/attendee-matchmaking/page'])).toBe(false);
+  });
+
   it('lands on the community board', () => {
     expect(homeFor(['moderator'])).toBe('/tools/moderator-tools/community-board');
   });

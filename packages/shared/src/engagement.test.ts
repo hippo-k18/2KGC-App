@@ -12,6 +12,7 @@ import {
   ENGAGEMENT_MAX_CAP,
   ENGAGEMENT_MAX_POINTS,
   ENGAGEMENT_PRIZES_MAX,
+  ENGAGEMENT_CLOCK_SKEW_MS,
   computeScores,
   dayIn,
   effectiveActions,
@@ -62,6 +63,12 @@ describe('parseGamification', () => {
     expect(s.excludeStaff).toBe(true);
     expect(parseGamification({ excludeStaff: false }).excludeStaff).toBe(false);
     expect(parseGamification({ excludeSpeakers: true }).excludeSpeakers).toBe(true);
+  });
+
+  it('reads startsAtMs as a non-negative whole number, 0 when absent', () => {
+    expect(parseGamification({ startsAtMs: NOW }).startsAtMs).toBe(NOW);
+    expect(parseGamification({ startsAtMs: -5 }).startsAtMs).toBe(0);
+    expect(parseGamification({}).startsAtMs).toBe(0);
   });
 
   it('reads resetAtMs as a non-negative whole number', () => {
@@ -119,6 +126,35 @@ describe('computeScores', () => {
     const s = computeScores([ev('a', 'post', NOW - 3 * H), ev('a', 'post', NOW - H), ev('b', 'reply', NOW - 5 * H)], reset, TZ, NOW);
     expect(s.get('a')!.points).toBe(def('post').points);
     expect(s.has('b')).toBe(false);
+  });
+
+  it('ignores actions before the scoring window opened (T564)', () => {
+    const opened = { ...ON, startsAtMs: NOW - 2 * H };
+    const s = computeScores([ev('a', 'post', NOW - 3 * H), ev('a', 'post', NOW - H), ev('b', 'reply', NOW - 30 * 24 * H)], opened, TZ, NOW);
+    expect(s.get('a')!.points).toBe(def('post').points);
+    expect(s.has('b')).toBe(false);
+  });
+
+  it('ignores actions dated in the future, beyond clock skew (T568)', () => {
+    const s = computeScores(
+      [
+        ev('a', 'post', NOW + 30 * 24 * H),
+        ev('a', 'post', NOW + ENGAGEMENT_CLOCK_SKEW_MS + 1),
+        ev('a', 'post', NOW + ENGAGEMENT_CLOCK_SKEW_MS),
+        ev('b', 'connection', NOW + 99 * 24 * H),
+        ev('b', 'connection', Number.NaN),
+      ],
+      ON, TZ, NOW,
+    );
+    expect(s.get('a')!.breakdown.post!.counted).toBe(1);
+    expect(s.has('b')).toBe(false);
+  });
+
+  it('a past spread over invented days counts nothing before the window (the T568 attack)', () => {
+    const opened = { ...ON, startsAtMs: NOW - 4 * H };
+    const fake = Array.from({ length: 600 }, (_, i) => ev('a', 'connection', NOW - (1 + (i % 60)) * 24 * H));
+    const s = computeScores([...fake, ev('a', 'connection', NOW - H)], opened, TZ, NOW).get('a')!;
+    expect(s.breakdown.connection!.counted).toBe(1);
   });
 
   it('follows organizer-changed values and caps', () => {
