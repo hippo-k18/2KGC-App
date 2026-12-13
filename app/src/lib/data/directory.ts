@@ -25,6 +25,7 @@ import { useAuth } from '@/lib/auth/auth-provider';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
+import { notePoints } from '@/lib/engagement/points-events';
 
 export type DirectoryEntry = WithId<DirectoryDoc>;
 export type Speaker = WithId<SpeakerDoc>;
@@ -247,7 +248,10 @@ export function useSavedContacts() {
         ? runWrite('remove bookmark', () => deleteDoc(ref))
         : runWrite('bookmark attendee', () =>
             setDoc(ref, { contactUid, savedAt: serverTimestamp() }),
-          );
+          ).then((r) => {
+            if (r.ok) notePoints('connection');
+            return r;
+          });
     },
     [user, saved],
   );

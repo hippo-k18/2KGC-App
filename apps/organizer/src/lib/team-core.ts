@@ -42,7 +42,7 @@ export const TEAM_ROLES: readonly TeamRole[] = [
 export const ROLE_LABELS: Record<TeamRole, { label: string; covers: string }> = {
   owner: { label: 'Owner', covers: 'Everything, including this screen' },
   finance: { label: 'Finance', covers: 'Tickets and Pay, except HubSpot' },
-  agenda: { label: 'Agenda', covers: 'Content, except sponsors, exhibitors, the call for speakers and the Learn page' },
+  agenda: { label: 'Agenda', covers: 'Content, except sponsors, exhibitors, the call for speakers and the Learn page, plus Session Chats' },
   sponsors: { label: 'Sponsors', covers: 'Sponsor and exhibitor screens' },
   // T523: the sponsor backend for whoever runs sponsorships (Poyao). Narrower
   // than `sponsors`: the Sponsor Center and nothing else, so no ticket setup,
@@ -71,7 +71,8 @@ export const ROLE_LABELS: Record<TeamRole, { label: string; covers: string }> = 
   // replies, topics and reports, and nothing else.
   moderator: {
     label: 'Community moderator',
-    covers: 'The community board: hide and delete posts and replies, rename, pin, hide and delete topics, and reports',
+    covers:
+      'The community board: hide and delete posts and replies, rename, pin, hide and delete topics, and reports. Session chats: hide, delete and mute',
   },
 };
 
@@ -102,6 +103,8 @@ export const TRACK_OWNER_SCREENS = [
 const LEARN_BRANCH = 'content/learn-page';
 /** Tickets › HubSpot holds a key to the whole CRM: owners only, though it sits under Tickets (T333). */
 const HUBSPOT_BRANCH = 'tickets/hubspot-connection-guide';
+/** Moderating the live session chats (T555): the agenda team and the community moderator, beside owners. */
+const SESSION_CHATS = 'tools/moderator-tools/session-chats';
 
 const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
   finance: {
@@ -110,7 +113,7 @@ const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
     home: 'tickets/orders-and-transactions/attendee-orders',
   },
   agenda: {
-    allow: ['content'],
+    allow: ['content', SESSION_CHATS],
     except: [...SPONSOR_BRANCHES, REVIEW_BRANCH, LEARN_BRANCH],
     home: 'content/agenda-center/session-manager',
   },
@@ -141,7 +144,7 @@ const RULES: Record<Exclude<TeamRole, 'owner'>, RoleRule> = {
     home: LEARN_BRANCH,
   },
   moderator: {
-    allow: ['tools/moderator-tools/community-board', 'engagement/community'],
+    allow: ['tools/moderator-tools/community-board', 'engagement/community', SESSION_CHATS],
     home: 'tools/moderator-tools/community-board',
   },
   trackOwner: {

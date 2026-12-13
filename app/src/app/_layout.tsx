@@ -21,6 +21,7 @@ import { EventClosedScreen, JoinCodeScreen } from '@/components/access-gate';
 import { DismissKeyboard } from '@/components/dismiss-keyboard';
 import { FeedbackLayer } from '@/components/feedback-layer';
 import { InAppBanner } from '@/components/in-app-banner';
+import { PointsToast } from '@/components/points-toast';
 import { Colors } from '@/constants/theme';
 import { useScheme, useTheme } from '@/hooks/use-theme';
 import { AvatarLookupProvider } from '@/lib/avatar/avatar-lookup';
@@ -307,6 +308,8 @@ function RootNavigator() {
         once the attendee is past the password and welcome gates.
       */}
       {user && !redirectTo && gate.kind !== 'welcome' ? <InAppBanner uid={user.uid} /> : null}
+      {/* "+10 points" after an action that earns them (T555). */}
+      {user && !redirectTo && gate.kind !== 'welcome' ? <PointsToast /> : null}
       {redirectTo ? <GateCover /> : null}
       {gate.kind === 'welcome' ? <WelcomeOverlay onDone={welcome.finish} /> : null}
     </>

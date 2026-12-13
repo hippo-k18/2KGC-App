@@ -61,6 +61,19 @@ service firebase.storage {
       allow delete: if isRegistered() && request.auth.uid == uid;
     }
 
+    // A photo on a community post (T555): the same terms as a profile photo,
+    // in the poster's own folder. Readable by ticket holders, like the post.
+    match /communityPhotos/{uid}/{fileName} {
+      allow read: if isRegistered();
+      allow create, update: if isRegistered()
+        && request.auth.uid == uid
+        && request.auth.token.get('demo', false) != true
+        && request.resource.size > 0
+        && request.resource.size <= 2 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp|heic|heif)');
+      allow delete: if isRegistered() && request.auth.uid == uid;
+    }
+
     // Speaker slides and sponsor collateral — uploaded by organizers only.
     match /sessions/{sessionId}/{fileName} {
       allow read: if signedIn();

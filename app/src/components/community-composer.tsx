@@ -25,6 +25,7 @@ import { useKeyboardScroll } from '@/hooks/use-keyboard-scroll';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { createPost, createTopic, topicWriteProblem, type PostTopic } from '@/lib/data/community';
+import { notePoints } from '@/lib/engagement/points-events';
 
 /** The composer's Cancel and Post, drawn at 22pt. */
 const SHEET_ACTION_SLOP = { top: 12, bottom: 12, left: 12, right: 12 };
@@ -88,7 +89,10 @@ export function usePostComposer({
     setVisible(false);
     const { done } = createPost({ authorId: user.uid, title, body }, topic, sampleMode);
     void done.then((result) => {
-      if (result.ok) return;
+      if (result.ok) {
+        if (!sampleMode) notePoints('post');
+        return;
+      }
       // Put back what was typed, unless a second draft was started meanwhile.
       setDraft((d) => (d === EMPTY ? sent : d));
       setProblem(topicWriteProblem(result));
@@ -112,7 +116,7 @@ export function usePostComposer({
   };
 }
 
-function useField() {
+export function useField() {
   const colors = useTheme();
   return {
     backgroundColor: colors.surface,
@@ -136,9 +140,10 @@ function useField() {
  * the sheet closes it, as on any iOS sheet, except while something is on its
  * way (`busy`); closing is Cancel, which keeps the draft.
  */
-function Sheet({
+export function Sheet({
   visible,
   onClose,
+  cancelLabel = 'Cancel',
   heading,
   action,
   actionLabel,
@@ -150,6 +155,8 @@ function Sheet({
 }: {
   visible: boolean;
   onClose: () => void;
+  /** The left-hand button; closing always keeps the draft. */
+  cancelLabel?: string;
   heading: string;
   action: string;
   actionLabel: string;
@@ -198,10 +205,11 @@ function Sheet({
             <Pressable
               onPress={onClose}
               accessibilityRole="button"
-              accessibilityLabel="Cancel"
+              accessibilityLabel={cancelLabel}
               hitSlop={12}
+              testID="composer-cancel"
               style={{ justifyContent: 'center', ...webSlop({}, SHEET_ACTION_SLOP) }}>
-              <Text tone="tint">Cancel</Text>
+              <Text tone="tint">{cancelLabel}</Text>
             </Pressable>
             <Text variant="heading">{heading}</Text>
             <Pressable

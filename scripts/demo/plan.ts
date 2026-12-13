@@ -17,6 +17,7 @@ import {
   type AppContentSection,
 } from '@kgc/shared';
 
+import { GAMIFICATION_SETTINGS_KEY } from '../src/lib/engagement.js';
 import { FIXTURE_DAYS, FIXTURE_ROOMS, FIXTURE_SESSIONS, FIXTURE_SPEAKERS, FIXTURE_TRACKS } from '../../app/src/data/demo/agenda.js';
 import { FIXTURE_ATTENDEES } from '../../app/src/data/demo/attendees.js';
 import {
@@ -32,6 +33,7 @@ import { sponsoredSessions, sponsorWrites } from './sponsors.js';
 import { TEAM, authorUid, teamByKey, teamUid, type TeamMember } from './team.js';
 import { TEAM_ON_FIXTURE_POSTS, TEAM_POSTS, type TeamReplySpec } from './team-posts.js';
 import { buildDemoWatch } from './watch.js';
+import { DEMO_GAMIFICATION } from './engagement.js';
 
 /**
  * Everything the Demo Conference seed writes, as a pure list of writes (T522).
@@ -588,6 +590,9 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
   // Open, writable, messaging on, no join code: every signed-in account with
   // the `registered` claim (which the demo sign-in gives everyone) gets in.
   settings(APP_ACCESS_KEY, { closesAtMs: 0, readOnlyFromMs: 0, messagingEnabled: true, joinCodeRequired: false });
+  // Points and leaderboard on (T555). The scores themselves are not planned
+  // here: the seed runs the real recompute (see engagement.ts).
+  settings(GAMIFICATION_SETTINGS_KEY, { ...DEMO_GAMIFICATION });
 
   writes.push(...sponsorWrites(photoOrigin, now, organizer));
 

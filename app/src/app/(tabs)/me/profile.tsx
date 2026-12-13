@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ScrollView, TextInput, View, type LayoutChangeEvent } from 'react-native';
 import { useRouter } from 'expo-router';
 
-import { MAX_INTERESTS, migrateInterests, parseLinkedIn, parseX } from '@kgc/shared';
+import { MAX_INTERESTS, isProfileComplete, migrateInterests, parseLinkedIn, parseX } from '@kgc/shared';
 
 import { Avatar } from '@/components/avatar';
 import { Button } from '@/components/button';
@@ -16,6 +16,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { rememberMyProfile } from '@/lib/conference/my-profile';
 import { saveProfile } from '@/lib/profile/save-profile';
+import { notePoints } from '@/lib/engagement/points-events';
 
 /**
  * Editing your own profile.
@@ -120,6 +121,10 @@ export default function EditProfileScreen() {
         linkedin,
         x,
       });
+      // A complete profile earns points once (T555); the toast decides.
+      if (isProfileComplete({ name: trimmed, title, company, bio, interests, photoURL: profile?.photoURL })) {
+        notePoints('profileComplete');
+      }
       // My profile on this device (T522): the other conference gets it too.
       void rememberMyProfile({ name: trimmed, title, company, bio, interests, linkedin, x }, profile);
 

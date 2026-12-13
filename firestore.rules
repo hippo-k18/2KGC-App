@@ -521,7 +521,12 @@ service cloud.firestore {
           'social', 'onboarded', 'visibleInDirectory', 'messagingEnabled',
           'notificationPrefs', 'mustChangePassword', 'joinedAt',
           'registrationId', 'avatarVariant', 'welcomedAt', 'updatedAt',
+          'leaderboardOptOut',
         ])
+        // `leaderboardOptOut` (T555): a real boolean, read by the server
+        // recompute to leave this person off the public board.
+        && (!('leaderboardOptOut' in request.resource.data)
+            || request.resource.data.leaderboardOptOut is bool)
         && (!('mustChangePassword' in changed())
             || request.resource.data.mustChangePassword == false)
         && (!('joinedAt' in changed()) || !('joinedAt' in resource.data))
@@ -974,6 +979,116 @@ service cloud.firestore {
         allow write: if false;
       }
 
+      // ---------------------------------------------------------------------
+      // Session chat (T555): the live text chat beside a session or its
+      // stream, next to Q&A and polls, as Whova has it.
+      //
+      // Who: the people who may watch the live stream, which is the session's
+      // `streamTicketTypes` (empty means every ticket), and organizers always.
+      // The ticket lookup is the watch rules' own, restated here because rules
+      // functions are scoped to their match block.
+      //
+      // Access calls on the heaviest path, a post by an attendee on a
+      // restricted session: the access window (1, shared with every rule),
+      // the session (1), the mute (1), the send limit (1) and the ticket
+      // pointer (4) make eight of the ten. An unrestricted session skips the
+      // four. Nothing on this path may grow by three.
+      //
+      // Moderation is `hidden`, moved by organizers here or by the dashboard
+      // with the Admin SDK. A hidden message drops out of every listener at
+      // once, because a list must carry `where('hidden', '==', false)`.
+      // ---------------------------------------------------------------------
+      match /chat/{messageId} {
+        function chatSession() {
+          return get(/databases/$(database)/documents/sessions/$(sessionId));
+        }
+
+        function chatTickets() {
+          let profile = /databases/$(database)/documents/users/$(request.auth.uid);
+          let rid = exists(profile) ? get(profile).data.get('registrationId', '-') : '-';
+          let regPath = /databases/$(database)/documents/registrations/$(rid);
+          let reg = exists(regPath)
+            ? get(regPath).data
+            : {'email': '', 'altEmails': [], 'status': 'none', 'ticketType': ''};
+          return (registrationIsMine(reg) && reg.get('status', '') == 'active')
+            ? [reg.get('ticketType', '')].concat(reg.get('extraNames', []))
+            : [];
+        }
+
+        /** Entitled to this session's chat: published, and on the stream's ticket list. */
+        function mayChat() {
+          let s = chatSession();
+          let allowed = s == null ? [] : s.data.get('streamTicketTypes', []);
+          return s != null
+            && s.data.get('status', '') == 'published'
+            && (allowed.size() == 0 || chatTickets().hasAny(allowed));
+        }
+
+        function chatOn() {
+          let s = chatSession();
+          return s != null && s.data.get('chatEnabled', true) != false;
+        }
+
+        /** Not muted here or event-wide (`sessionChatMutes/{uid}`, dashboard-written). */
+        function notMuted() {
+          let m = get(/databases/$(database)/documents/sessionChatMutes/$(request.auth.uid));
+          return m == null
+            || (m.data.get('all', false) != true
+                && !(sessionId in m.data.get('sessions', [])));
+        }
+
+        /** The same batch moved the sender's limit document for this message and no other. */
+        function limitAdmits() {
+          let limit = getAfter(/databases/$(database)/documents/sessionChatLimits/$(request.auth.uid));
+          return limit != null
+            && limit.data.lastId == messageId
+            && limit.data.lastSessionId == sessionId
+            && limit.data.lastAt == request.time;
+        }
+
+        function validMessage(d) {
+          return d.keys().hasOnly(['eventId', 'sessionId', 'authorId', 'body', 'badge', 'hidden', 'createdAt'])
+            && d.keys().hasAll(['eventId', 'sessionId', 'authorId', 'body', 'hidden', 'createdAt'])
+            && d.eventId is string && d.eventId.size() <= 64
+            && d.sessionId == sessionId
+            && d.authorId == request.auth.uid
+            && d.hidden == false
+            && d.createdAt == request.time
+            && d.body is string && d.body.size() >= 1
+            && cleanText(d.body, 500)
+            // A badge says what the token says, never what the client says.
+            && (!('badge' in d)
+                || (d.badge == 'organizer' && hasRole('organizer'))
+                || (d.badge == 'speaker' && hasRole('speaker')));
+        }
+
+        allow get: if isRegistered()
+          && (isOrganizer()
+              || (mayChat()
+                  && (resource == null
+                      || resource.data.hidden == false
+                      || resource.data.authorId == request.auth.uid)));
+
+        allow list: if isRegistered()
+          && (isOrganizer() || (mayChat() && resource.data.hidden == false));
+
+        allow create: if isRegistered()
+          && messageId.matches('[A-Za-z0-9]{20}')
+          && validMessage(request.resource.data)
+          && limitAdmits()
+          && (isOrganizer()
+              || (appTakesWrites() && chatOn() && notMuted() && mayChat()));
+
+        // Nobody edits a message, the author included: a chat line is said,
+        // not drafted. Organizers hide and restore.
+        allow update: if isOrganizer()
+          && changed().hasOnly(['hidden', 'hiddenAt', 'hiddenBy'])
+          && request.resource.data.hidden is bool;
+
+        allow delete: if isOrganizer()
+          || (isRegistered() && resource.data.authorId == request.auth.uid);
+      }
+
       // A Zoom session's meeting number and passcode are NOT under `watch`:
       // they live in the top-level `sessionZoom/{sessionId}`, which has no
       // match block in this file and so is closed to every client, organizers
@@ -1286,7 +1401,9 @@ service cloud.firestore {
      * rules filter documents, not fields.
      */
     match /settings/{key} {
-      allow read: if (isRegistered() && key in ['logistics', 'appJoinCode'])
+      // `gamification` (T555): the point values, caps and prizes text the
+      // app shows under the leaderboard. Nothing in it is private.
+      allow read: if (isRegistered() && key in ['logistics', 'appJoinCode', 'gamification'])
         || (signedIn() && key == 'appAccess')
         || key in ['branding', 'event', 'sponsorTiers', 'appContent'];
       // Admin SDK only, like every other settings write. The dashboard's
@@ -1843,6 +1960,74 @@ service cloud.firestore {
      * Access calls on create: 2 (`appAccess` inside `isRegistered()`, and the
      * `getAfter` on the limit document).
      */
+    /**
+     * The session chat send limit (T555): at least 3 s between two messages
+     * and at most 20 in a minute, `CHAT_*` in packages/shared session-chat.ts.
+     * Written in the same batch as each chat message, which refuses a message
+     * this write did not name. Same shape as `feedbackLimits` below.
+     */
+    match /sessionChatLimits/{uid} {
+      function chatLimitShape(d) {
+        return d.keys().hasOnly(['lastAt', 'windowStart', 'count', 'lastId', 'lastSessionId'])
+          && d.keys().hasAll(['lastAt', 'windowStart', 'count', 'lastId', 'lastSessionId'])
+          && d.lastAt == request.time
+          && d.count is int
+          && d.lastId is string && d.lastId.matches('[A-Za-z0-9]{20}')
+          && d.lastSessionId is string && d.lastSessionId.size() <= 160;
+      }
+
+      function newChatWindow(d) {
+        return d.windowStart == request.time && d.count == 1;
+      }
+
+      allow get: if isRegistered() && request.auth.uid == uid;
+      allow create: if isRegistered()
+        && request.auth.uid == uid
+        && chatLimitShape(request.resource.data)
+        && newChatWindow(request.resource.data);
+      allow update: if isRegistered()
+        && request.auth.uid == uid
+        && chatLimitShape(request.resource.data)
+        && request.time > resource.data.lastAt + duration.value(3, 's')
+        && ((request.time >= resource.data.windowStart + duration.value(60, 's')
+              && newChatWindow(request.resource.data))
+            || (request.resource.data.windowStart == resource.data.windowStart
+              && request.resource.data.count == resource.data.count + 1
+              && request.resource.data.count <= 20));
+      allow list, delete: if false;
+    }
+
+    /**
+     * Session chat mutes (T555), written by the dashboard with the Admin SDK.
+     * The muted person may read their own, so the app can say why the box is
+     * closed; nobody else may, and no client writes one.
+     */
+    match /sessionChatMutes/{uid} {
+      allow get: if isRegistered() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    /**
+     * Gamification (T555). Scores are computed on the server from the
+     * documents the actions leave behind (`recomputeEngagement` in
+     * @kgc/scripts) and written with the Admin SDK, so no client writes
+     * either collection, organizers included: a score a phone could write is
+     * a leaderboard anyone wins with a debugger.
+     *
+     * Your own score is yours alone, which is what lets "leave me off the
+     * leaderboard" keep it private. The public board is one document with
+     * the top 50 already named, people who opted out left off.
+     */
+    match /engagementScores/{uid} {
+      allow get: if isRegistered() && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+
+    match /engagementBoard/{boardId} {
+      allow get: if isRegistered();
+      allow list, write: if false;
+    }
+
     match /feedback/{feedbackId} {
       /**
        * The same batch moved the sender's `feedbackLimits` document past the
@@ -2159,6 +2344,15 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    /** A photo on a community post: the caller's own upload (T555). */
+    function isOwnPostPhotoUrl(url) {
+      return url is string
+        && url.size() <= 400
+        && url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/'
+             + '(kgc-conference-app-and-website|demo-[a-z0-9-]+)[.](firebasestorage[.]app|appspot[.]com)'
+             + '/o/communityPhotos%2F' + request.auth.uid + '%2F[0-9]{13}[.]jpg[?]alt=media&token=[A-Za-z0-9-]{1,64}');
+    }
+
     match /communityPosts/{postId} {
       /**
        * A hidden post is not readable, on a `get` OR on a query (T459).
@@ -2195,7 +2389,11 @@ service cloud.firestore {
       allow create: if isRegistered() && appTakesWrites()
         && request.resource.data.keys().hasOnly(['eventId', 'authorId', 'category', 'title', 'body',
                                                  'status', 'replyCount', 'reactionCount',
-                                                 'createdAt', 'updatedAt'])
+                                                 'createdAt', 'updatedAt', 'imageUrl'])
+        // `imageUrl` (T555): one photo, the poster's own upload under
+        // `communityPhotos/<uid>/`, in the exact form the app stores.
+        && (!('imageUrl' in request.resource.data)
+            || isOwnPostPhotoUrl(request.resource.data.imageUrl))
         && request.resource.data.authorId == request.auth.uid
         && request.resource.data.replyCount == 0
         && request.resource.data.reactionCount == 0

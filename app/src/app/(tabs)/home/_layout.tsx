@@ -19,6 +19,7 @@ export default function HomeLayout() {
       <Stack.Screen name="logistics" options={{ title: 'Logistics' }} />
       <Stack.Screen name="documents" options={{ title: 'Documents' }} />
       <Stack.Screen name="watch" options={{ title: 'Watch' }} />
+      <Stack.Screen name="leaderboard" options={{ title: 'Leaderboard' }} />
       <Stack.Screen name="survey/[id]" options={{ title: 'Survey' }} />
       {/* The organizer's own pages. The title comes from the page, so the
           header says "Wi-Fi" rather than the route's name. */}

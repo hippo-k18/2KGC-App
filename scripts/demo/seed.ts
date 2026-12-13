@@ -15,7 +15,9 @@ import { COLLECTIONS, DEMO_PROJECT_ID, EVENT_ID, SETTINGS_KEYS, SUBCOLLECTIONS, 
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 
+import { recomputeEngagement } from '../src/lib/engagement.js';
 import { ALIVE_STATE_PATH } from './alive-core.js';
+import { demoEngagementEvents } from './engagement.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
 import { DEFAULT_PHOTO_ORIGIN, buildDemoPlan, countByCollection, type DemoPlan } from './plan.js';
 import type { DemoWrite } from './rekey.js';
@@ -144,12 +146,23 @@ export async function runSeed(admin: DemoAdmin, opts: SeedOptions = {}): Promise
   // Dates may have moved: make the alive runner re-read today's sessions.
   await admin.db.doc(ALIVE_STATE_PATH).set({ liveSessions: null }, { merge: true });
 
+  // The leaderboard (T555), full straight away rather than at the alive
+  // runner's next recompute: the real recompute over what was just written,
+  // plus the sample people's made-up day (engagement.ts).
+  const now = opts.now ?? new Date();
+  const engagement = await recomputeEngagement(admin.db, {
+    now,
+    extraEvents: demoEngagementEvents(plan.people.map((p) => p.uid), plan.days, now),
+  });
+  await admin.db.doc(ALIVE_STATE_PATH).set({ engagementAt: now.getTime() }, { merge: true });
+
   if (!opts.quiet) {
     console.log(`Seeded ${plan.writes.length} documents. Days ${plan.days.join(', ')} (today ${plan.days[2]}).`);
     if (plan.shiftHours) console.log(`--anchor-now: today's sessions shifted by ${plan.shiftHours} h.`);
     const ids = (l: string[]) => l.join(', ') || 'none';
     console.log(`Watch: ${plan.watch.sessions.length} talks with links. Live ${ids(plan.watch.live)}; ended (recording up) ${ids(plan.watch.ended)}; scheduled ${ids(plan.watch.scheduled)}.`);
     console.table(countByCollection(plan.writes));
+    console.log(`Leaderboard: ${engagement.ranked} people ranked, ${engagement.writes} score documents written.`);
   }
   return plan;
 }

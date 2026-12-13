@@ -66,6 +66,7 @@ import {
   sampleTargetKey,
   toggleSampleReaction,
 } from '@/lib/data/sample-local-core';
+import { notePoints } from '@/lib/engagement/points-events';
 
 /**
  * A post as the board draws it. `pending` is true while a post written on
@@ -382,6 +383,8 @@ export function createPost(
     authorId: string;
     title: string;
     body: string;
+    /** Only set when there is a photo: an `undefined` value is refused by Firestore. */
+    imageUrl?: string;
   },
   topic: PostTopic,
   sampleMode = false,
@@ -652,7 +655,7 @@ export async function addReply(
     });
     return added ? { ok: true, error: null } : SAMPLE_REFUSED;
   }
-  return runWrite('add reply', () =>
+  const result = await runWrite('add reply', () =>
     addDoc(collection(getDb(), COLLECTIONS.communityPosts, postId, SUBCOLLECTIONS.replies), {
       authorId,
       body,
@@ -661,6 +664,8 @@ export async function addReply(
       createdAt: serverTimestamp(),
     }),
   );
+  if (result.ok) notePoints('reply');
+  return result;
 }
 
 /** A post, or one reply in it: what a reaction hangs off. */
@@ -723,7 +728,7 @@ export async function toggleReaction(
   }
   const step = reactionToggle(current, uid, emoji);
   const path = reactionsPath(target);
-  return runWrite('toggle reaction', async () => {
+  const result = await runWrite('toggle reaction', async () => {
     if (step.action === 'add') {
       await setDoc(doc(getDb(), ...path, step.docId), {
         uid,
@@ -734,4 +739,6 @@ export async function toggleReaction(
       await Promise.all(step.docIds.map((id) => deleteDoc(doc(getDb(), ...path, id))));
     }
   });
+  if (result.ok && step.action === 'add') notePoints('reaction');
+  return result;
 }

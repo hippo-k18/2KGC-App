@@ -30,6 +30,7 @@ import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
 import { updateSampleLocal, useSampleLocal } from '@/lib/data/sample-local';
 import { addSampleMessage, sampleMessageDocs } from '@/lib/data/sample-local-core';
+import { notePoints } from '@/lib/engagement/points-events';
 
 export type Thread = WithId<ThreadDoc>;
 export type Message = WithId<MessageDoc>;
@@ -210,7 +211,9 @@ export async function sendMessage(
   });
 
   const queued = batch.commit();
-  return { ...(await runWrite('send message', () => queued)), threadId };
+  const result = await runWrite('send message', () => queued);
+  if (result.ok) notePoints('message');
+  return { ...result, threadId };
 }
 
 /**

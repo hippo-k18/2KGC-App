@@ -12,6 +12,7 @@ import {
 
 import {
   COLLECTIONS,
+  chatEnabledFor,
   googleCalendarUrl,
   outlookCalendarUrl,
   sessionCalendarPath,
@@ -30,6 +31,7 @@ import { Button, SquareIconButton } from '@/components/button';
 import { Chevron, Icon, type IconName } from '@/components/icon';
 import { ListRow, SectionHeader } from '@/components/list-row';
 import { PushedHeader } from '@/components/pushed-header';
+import { SessionChat } from '@/components/session-chat';
 import { SessionPoll } from '@/components/session-poll';
 import { SessionQA } from '@/components/session-qa';
 import { SessionWatch } from '@/components/session-watch';
@@ -505,6 +507,11 @@ export default function SessionDetailScreen() {
       ? [{ key: 'qa' as const, label: 'Q&A', count: tabQuestions?.length || undefined }]
       : []),
     ...(session.pollsEnabled ? [{ key: 'poll' as const, label: 'Poll' }] : []),
+    // Session chat (T555), Whova's third tab beside Q&A and polls. Shown while
+    // the organizers leave it on; an attendee the stream's ticket list leaves
+    // out is told so by the chat itself. A bundled sample session has no
+    // Firestore document to chat under.
+    ...(chatEnabledFor(session) && !fixtureSession(session.id) ? [{ key: 'chat' as const, label: 'Chat' }] : []),
   ];
   const current = tabs.some((t) => t.key === tab) ? tab : 'about';
   const sponsor = sessionSponsor(session, sponsorsById);
@@ -652,6 +659,11 @@ export default function SessionDetailScreen() {
             <SessionPoll sessionId={session.id} />
           </View>
         ) : null}
+        {current === 'chat' ? (
+          <View style={{ padding: Spacing.md }}>
+            <SessionChat sessionId={session.id} chatOn={chatEnabledFor(session)} />
+          </View>
+        ) : null}
       </Screen>
       {calendar ? (
         <CalendarSheet
@@ -665,14 +677,14 @@ export default function SessionDetailScreen() {
   );
 }
 
-type SessionTab = 'about' | 'qa' | 'poll';
+type SessionTab = 'about' | 'qa' | 'poll' | 'chat';
 
 /** The invisible part of a session tab's target; see `UnderlineTabs`. */
 const TAB_SLOP = { top: 4, bottom: 4, left: 12, right: 12 };
 
 /** `?section=qa` from a link (Home's "Ask a question", the preview tour) or About. */
 function asTab(value: string | undefined): SessionTab {
-  return value === 'qa' || value === 'poll' ? value : 'about';
+  return value === 'qa' || value === 'poll' || value === 'chat' ? value : 'about';
 }
 
 /** A clock or pin glyph beside one line of session facts. */

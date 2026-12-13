@@ -28,6 +28,7 @@ import { compareQuestions, type Question, type Poll, type Vote } from '@/lib/dat
 export type { Question, Poll, Vote, TallyState } from '@/lib/data/qa-core';
 export { ownPendingQuestions, rankQuestions, tallyState, upvoteScore } from '@/lib/data/qa-core';
 export type { OwnPendingQuestion } from '@/lib/data/qa-core';
+import { notePoints } from '@/lib/engagement/points-events';
 
 /**
  * Live Q&A for a session.
@@ -119,6 +120,7 @@ export function useAskQuestion(sessionId: string | undefined) {
           },
         ),
       );
+      if (result.ok) notePoints('question');
       return result.ok ? { ...result, id: ref.id } : result;
     },
     [user, sessionId],
@@ -267,7 +269,7 @@ export function useCastVote(sessionId: string | undefined, pollId: string | unde
       if (!user || !sessionId || !pollId) {
         return { ok: false, error: new Error('Not signed in') };
       }
-      return runWrite('cast vote', () =>
+      const result = await runWrite('cast vote', () =>
         setDoc(
           doc(
             getDb(),
@@ -281,6 +283,8 @@ export function useCastVote(sessionId: string | undefined, pollId: string | unde
           { uid: user.uid, optionIds, createdAt: serverTimestamp() },
         ),
       );
+      if (result.ok) notePoints('pollVote');
+      return result;
     },
     [user, sessionId, pollId],
   );

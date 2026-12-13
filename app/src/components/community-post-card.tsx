@@ -2,6 +2,7 @@ import { Pressable, View } from 'react-native';
 
 import { CommunityByline } from '@/components/community-byline';
 import { Icon } from '@/components/icon';
+import { PostPhoto } from '@/components/post-photo';
 import { Text } from '@/components/text';
 import { HAIRLINE, Layout, Radius } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
@@ -24,6 +25,7 @@ export function CommunityPostCard({
   replies,
   likes,
   sample,
+  imageUrl,
   onPress,
   testID,
 }: {
@@ -39,6 +41,8 @@ export function CommunityPostCard({
   replies?: number;
   likes?: number;
   sample?: boolean;
+  /** One photo (T555). */
+  imageUrl?: string;
   onPress: () => void;
   testID?: string;
 }) {
@@ -93,6 +97,7 @@ export function CommunityPostCard({
           {preview}
         </Text>
       ) : null}
+      {imageUrl ? <PostPhoto url={imageUrl} size={120} /> : null}
       <CommunityByline author={author} time={time} pending={pending} testID={testID ? `${testID}-byline` : undefined} />
       {replyText || likes ? (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16, flexWrap: 'wrap' }}>

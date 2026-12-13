@@ -25,6 +25,7 @@ import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
+import { PostPhoto } from '@/components/post-photo';
 import { CommunityByline } from '@/components/community-byline';
 import { useCommunityAuthors } from '@/lib/data/community-authors';
 import {
@@ -398,6 +399,7 @@ export default function PostScreen() {
                   <Text variant="paragraph" tone="body">
                     {post.body}
                   </Text>
+                  {post.imageUrl ? <PostPhoto url={post.imageUrl} /> : null}
                   {post.editedAt ? (
                     <Text variant="caption" tone="tertiary">
                       Edited
