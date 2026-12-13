@@ -26,6 +26,9 @@
  *     times a day. This is what keeps something live at any hour;
  *   - a tester's new account: one first message from a sample attendee
  *     (T550), so Messages has a conversation to answer;
+ *   - session chat (T564): each of today's talks has a scripted chat timed
+ *     against its start (chat.ts); a line is written in the first run after
+ *     its time, so the chat of a live talk fills up while it runs;
  *   - the leaderboard (T555): `recomputeEngagement()` with the sample
  *     people's made-up day (engagement.ts), at most every ten minutes after a
  *     tester posted, asked, voted or messaged, and at least hourly
@@ -61,6 +64,7 @@ import {
 import { recomputeEngagement } from '../src/lib/engagement.js';
 import { localToday } from './dates.js';
 import { demoEngagementEvents, shouldRecompute } from './engagement.js';
+import { chatDue } from './chat.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
 import { DEFAULT_PHOTO_ORIGIN, buildDemoPlan, type FakePerson } from './plan.js';
 import { runReanchor } from './seed.js';
@@ -112,6 +116,8 @@ export interface AliveSummary {
   pollsTallied: number;
   watchChanges: number;
   welcomes: number;
+  /** Sample chat lines that fell due this run (T564). */
+  chatLines: number;
   /** The programme was moved so a talk is live now (T550). */
   reanchored: boolean;
   /** People ranked, when this run recomputed the leaderboard. */
@@ -148,7 +154,7 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
   const log = opts.log ?? console.log;
   const dry = Boolean(opts.dryRun);
   const since = new Date(nowMs - (opts.lookbackMinutes ?? 15) * 60_000);
-  const sum: AliveSummary = { dmReplies: 0, postReactions: 0, postReplies: 0, approved: 0, upvotes: 0, pollsTallied: 0, watchChanges: 0, welcomes: 0, reanchored: false };
+  const sum: AliveSummary = { dmReplies: 0, postReactions: 0, postReplies: 0, approved: 0, upvotes: 0, pollsTallied: 0, watchChanges: 0, welcomes: 0, chatLines: 0, reanchored: false };
 
   const state = await claimLease(db, nowMs, dry);
   if (!state) return { ...sum, skipped: 'another run holds the lease' };
@@ -340,6 +346,27 @@ export async function runAlive(admin: DemoAdmin, opts: AliveOptions = {}): Promi
     }
   }
   live = { ...live, watch: watchClock };
+
+  // --- session chat (T564) --------------------------------------------------
+  // Each of today's talks has a fixed script timed against its start
+  // (chat.ts); a line is written in the first run after its time, so a live
+  // chat fills up as the talk goes. Fixed ids: a retry or overlap rewrites
+  // the same document. A re-anchor has already written the due lines.
+  const chatFrom = sum.reanchored ? nowMs : (state.lastRunAt ?? since.getTime());
+  const chatLines = chatDue(
+    Object.entries(live.watch ?? {}).map(([id, w]) => ({ id, startsAtMs: w.startsAtMs, endsAtMs: w.endsAtMs })),
+    chatFrom,
+    nowMs,
+  );
+  sum.chatLines = chatLines.length;
+  if (chatLines.length) log(`chat: ${chatLines.length} lines`);
+  if (!dry) {
+    for (let i = 0; i < chatLines.length; i += 400) {
+      const batch = db.batch();
+      for (const w of chatLines.slice(i, i + 400)) batch.set(db.doc(w.path), w.data);
+      await batch.commit();
+    }
+  }
   for (const sid of [...new Set([...live.qa, ...live.polls])]) {
     const s = { id: sid, ref: db.collection(COLLECTIONS.sessions).doc(sid) };
     if (live.qa.includes(sid)) {

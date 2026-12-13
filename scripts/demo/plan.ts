@@ -33,6 +33,7 @@ import { sponsoredSessions, sponsorWrites } from './sponsors.js';
 import { TEAM, authorUid, teamByKey, teamUid, type TeamMember } from './team.js';
 import { TEAM_ON_FIXTURE_POSTS, TEAM_POSTS, type TeamReplySpec } from './team-posts.js';
 import { buildDemoWatch } from './watch.js';
+import { buildDemoChat } from './chat.js';
 import { DEMO_GAMIFICATION } from './engagement.js';
 
 /**
@@ -91,6 +92,12 @@ export interface DemoPlan {
   people: FakePerson[];
   /** Today's talks given watch links (T539), and their state at `now`. */
   watch: { sessions: string[]; recordings: string[]; live: string[]; scheduled: string[]; ended: string[] };
+  /**
+   * The session chat (T564): the fixed-id lines still in the future, which a
+   * seed or re-anchor deletes in case an earlier clock wrote them. The lines
+   * already due are in `writes`.
+   */
+  chat: { notYet: string[] };
 }
 
 const HOUR = 3_600_000;
@@ -205,6 +212,16 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
     });
   }
   writes.push(...watch.writes);
+
+  // Session chat (T564): every talk with a stream today or a recording from
+  // an earlier day, the lines already due at `now` (chat.ts).
+  const todayIds = new Set(watch.sessions);
+  const chatSessions = rolled
+    .filter(({ id }) => todayIds.has(id) || watch.recordings.includes(id))
+    .map(({ id, times }) => ({ id, startsAtMs: times.startsAt.getTime(), endsAtMs: times.endsAt.getTime() }));
+  const chatPlan = buildDemoChat(chatSessions, now.getTime());
+  writes.push(...chatPlan.writes);
+  const chat = { notYet: chatPlan.notYet };
 
   // --- fake people: speakers and attendees, users + directory --------------
   const people: FakePerson[] = [];
@@ -604,7 +621,7 @@ export function buildDemoPlan(opts: PlanOptions): DemoPlan {
     if (paths.has(w.path)) throw new Error(`Written twice: ${w.path}`);
     paths.add(w.path);
   }
-  return { writes, days, shiftHours, team, people, watch: { sessions: watch.sessions, recordings: watch.recordings, live: watch.live, scheduled: watch.scheduled, ended: watch.ended } };
+  return { writes, days, shiftHours, team, people, watch: { sessions: watch.sessions, recordings: watch.recordings, live: watch.live, scheduled: watch.scheduled, ended: watch.ended }, chat };
 }
 
 /** Count per top-level collection, and per subcollection name, for logs. */

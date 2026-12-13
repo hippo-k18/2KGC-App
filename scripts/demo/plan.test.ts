@@ -231,16 +231,23 @@ describe('the demo content added in T550', () => {
     }
   });
 
-  it('re-anchors only the clock: sessions, watch links, the Zoom join and the event dates', () => {
+  it('re-anchors only the clock: sessions, watch links, sample chat, the Zoom join and the event dates', () => {
     const clock = sessionClockWrites(plan.writes);
     const tops = new Set(clock.map((w) => w.path.split('/')[0]));
     expect(tops).toEqual(new Set([COLLECTIONS.sessions, COLLECTIONS.sessionZoom, COLLECTIONS.settings]));
     expect(clock.filter((w) => w.path.startsWith(`${COLLECTIONS.settings}/`)).map((w) => w.path)).toEqual([`${COLLECTIONS.settings}/${SETTINGS_KEYS.event}`]);
     for (const w of clock) {
       const segs = w.path.split('/');
-      if (segs[0] === COLLECTIONS.sessions && segs.length > 2) expect(segs[2]).toBe('watch');
+      if (segs[0] === COLLECTIONS.sessions && segs.length > 2) {
+        expect(['watch', 'chat']).toContain(segs[2]);
+        // Only the sample chat (T564), never a tester's message.
+        if (segs[2] === 'chat') expect(segs[3]).toMatch(/^dx-chat-/);
+      }
     }
     expect(clock.filter((w) => w.path.split('/').length === 2 && w.path.startsWith(`${COLLECTIONS.sessions}/`))).toHaveLength(docs(COLLECTIONS.sessions).length);
-    expect(clock.length).toBeLessThan(130);
+    // About 120 for the clock, plus the chat lines already due (at most 20 a talk).
+    const chat = clock.filter((w) => w.path.split('/')[2] === 'chat').length;
+    expect(clock.length - chat).toBeLessThan(130);
+    expect(chat).toBeLessThanOrEqual(20 * (plan.watch.sessions.length + plan.watch.recordings.length));
   });
 });

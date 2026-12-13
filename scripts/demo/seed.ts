@@ -16,6 +16,7 @@ import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
 
 import { recomputeEngagement } from '../src/lib/engagement.js';
+import { DEMO_CHAT_ID_PREFIX } from './chat.js';
 import { ALIVE_STATE_PATH } from './alive-core.js';
 import { demoEngagementEvents } from './engagement.js';
 import { demoAdminFromProcess, type DemoAdmin } from './guard.js';
@@ -86,6 +87,15 @@ async function commitWrites(db: Firestore, writes: readonly DemoWrite[]) {
  * ones a run did not write, so a talk whose flags were just cleared keeps no
  * orphan link.
  */
+/** Deletes by path; a path with no document is a no-op. */
+async function deletePaths(db: Firestore, paths: readonly string[]) {
+  for (let i = 0; i < paths.length; i += 400) {
+    const batch = db.batch();
+    for (const path of paths.slice(i, i + 400)) batch.delete(db.doc(path));
+    await batch.commit();
+  }
+}
+
 async function deleteStaleWatch(db: Firestore, writes: readonly DemoWrite[]) {
   const sessionIds = writes
     .map((w) => w.path.split('/'))
@@ -107,7 +117,10 @@ async function deleteStaleWatch(db: Firestore, writes: readonly DemoWrite[]) {
 export function sessionClockWrites(writes: readonly DemoWrite[]): DemoWrite[] {
   return writes.filter((w) => {
     const segs = w.path.split('/');
-    if (segs[0] === COLLECTIONS.sessions) return segs.length === 2 || segs[2] === SUBCOLLECTIONS.watch;
+    if (segs[0] === COLLECTIONS.sessions) {
+      // The sample chat (T564) is timed against its session, so it moves too.
+      return segs.length === 2 || segs[2] === SUBCOLLECTIONS.watch || (segs[2] === SUBCOLLECTIONS.chat && segs[3]?.startsWith(DEMO_CHAT_ID_PREFIX));
+    }
     if (segs[0] === COLLECTIONS.sessionZoom) return true;
     return w.path === `${COLLECTIONS.settings}/${SETTINGS_KEYS.event}`;
   });
@@ -117,14 +130,19 @@ export function sessionClockWrites(writes: readonly DemoWrite[]): DemoWrite[] {
  * Re-anchors the programme to now without reseeding anything else (T550):
  * today's 10:00 block starts at the top of the current hour, so a talk is live
  * and more are coming up. `alive.ts` calls it when nothing is on or due soon,
- * which is what keeps the demo live at any hour. About 120 writes.
+ * which is what keeps the demo live at any hour. About 120 writes, plus the
+ * sample chat lines already due (T564): about 260 more, a few times a day.
  */
 export async function runReanchor(admin: DemoAdmin, now: Date): Promise<DemoPlan> {
   assertDemoProjectId(admin.app.options.projectId, 're-anchor');
   const plan = buildDemoPlan({ now, photoOrigin: DEFAULT_PHOTO_ORIGIN, anchorNow: true });
+  // The sample chat moves with its talks (T564): the lines now due are
+  // rewritten at their new times (in `sessionClockWrites`), and the ones the
+  // move put back in the future are deleted until `alive.ts` writes them.
   const writes = sessionClockWrites(plan.writes);
   await commitWrites(admin.db, writes);
   await deleteStaleWatch(admin.db, writes);
+  await deletePaths(admin.db, plan.chat.notYet);
   return plan;
 }
 
@@ -143,6 +161,7 @@ export async function runSeed(admin: DemoAdmin, opts: SeedOptions = {}): Promise
 
   await commitWrites(admin.db, plan.writes);
   await deleteStaleWatch(admin.db, plan.writes);
+  await deletePaths(admin.db, plan.chat.notYet);
   // Dates may have moved: make the alive runner re-read today's sessions.
   await admin.db.doc(ALIVE_STATE_PATH).set({ liveSessions: null }, { merge: true });
 
