@@ -89,7 +89,10 @@ export function RefreshedNote({ stamp }: { stamp: number }) {
       entering={reduce ? undefined : FadeIn.duration(200)}
       exiting={reduce ? undefined : FadeOut.duration(300)}
       accessibilityLiveRegion="polite"
-      style={{ alignItems: 'center', marginBottom: 10 }}>
+      pointerEvents="none"
+      // Floats over the top of the page instead of taking a row in it: mounted
+      // inline, it pushed everything down 35 pt and back up again (T574).
+      style={{ position: 'absolute', top: 0, left: 0, right: 0, zIndex: 10, alignItems: 'center' }}>
       <View
         style={{
           flexDirection: 'row',

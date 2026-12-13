@@ -1,8 +1,9 @@
 import type { ReactNode, Ref } from 'react';
-import { ScrollView, View, type ScrollViewProps, type ViewStyle } from 'react-native';
+import { Platform, ScrollView, View, type ScrollViewProps, type ViewStyle } from 'react-native';
 
 import { Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { keyboardScrollProps } from '@/lib/keyboard/keyboard-scroll-core';
 
 interface ScreenProps {
   children: ReactNode;
@@ -77,6 +78,8 @@ export function Screen({
       // A tap on a control works first time with the keyboard up; a tap on
       // empty space falls through to the app-wide `DismissKeyboard`.
       keyboardShouldPersistTaps="handled"
+      // A screen with a field can be dragged to pull the keyboard down (T574).
+      keyboardDismissMode={avoidKeyboard ? keyboardScrollProps(Platform.OS).keyboardDismissMode : undefined}
       {...scrollProps}
       contentContainerStyle={inner}>
       {children}

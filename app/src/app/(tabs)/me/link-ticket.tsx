@@ -95,6 +95,7 @@ export default function LinkTicketScreen() {
         <ScrollView
           ref={scroller}
           automaticallyAdjustKeyboardInsets
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{ padding: Spacing.md, gap: Spacing.md, paddingBottom: Spacing.xxl + tabBarInset }}>
           <View style={{ gap: Spacing.xs, ...gutter }}>

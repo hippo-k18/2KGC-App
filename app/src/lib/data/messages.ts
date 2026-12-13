@@ -89,7 +89,7 @@ export function useThreads(uid: string | undefined) {
  * history.
  */
 export function useMessages(threadId: string | undefined) {
-  const { data, error, retry } = useCollection<Message>(
+  const { data, error, retry, status } = useCollection<Message>(
     () =>
       !threadId
         ? null
@@ -105,7 +105,14 @@ export function useMessages(threadId: string | undefined) {
   // server refused to send is the same lie an empty agenda was telling.
   // A message an organizer hid after a report is left out. The query cannot
   // filter it, because older messages have no `hidden` field at all.
-  return { messages: (data ?? []).filter((m) => m.hidden !== true), error, retry };
+  // `loading` keeps the "Say hello" invitation off screen until the first
+  // snapshot says the conversation really is empty (T574).
+  return {
+    messages: (data ?? []).filter((m) => m.hidden !== true),
+    loading: data === null && status === 'loading',
+    error,
+    retry,
+  };
 }
 
 /**

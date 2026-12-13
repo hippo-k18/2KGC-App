@@ -64,6 +64,7 @@ export default function DeleteAccountScreen() {
         <ScrollView
           ref={scroller}
           automaticallyAdjustKeyboardInsets
+          keyboardDismissMode="interactive"
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={{
             padding: Spacing.md,

@@ -224,10 +224,13 @@ export function MyProfileScreen({ my, onClose }: { my: MyProfile | null | undefi
         })}
         {field('LinkedIn', linkedin, setLinkedin, {
           autoCapitalize: 'none',
+          autoCorrect: false,
+          keyboardType: 'url',
           placeholder: 'linkedin.com/in/yourname',
         })}
         {field('X', x, setX, {
           autoCapitalize: 'none',
+          autoCorrect: false,
           placeholder: '@yourname',
         })}
         {field('About you', bio, setBio, {

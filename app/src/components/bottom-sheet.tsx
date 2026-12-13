@@ -101,7 +101,9 @@ export function BottomSheet({
   }));
   const sheetStyle = useAnimatedStyle(() => {
     const f = sheetFrame(progress.value, height.value, drag.value, reduce);
-    return { opacity: f.opacity, transform: [{ translateY: f.translateY }] };
+    // Hidden until measured: the first frame assumes 480 pt, so a taller sheet
+    // showed its top edge, then jumped (T574).
+    return { opacity: height.value > 0 ? f.opacity : 0, transform: [{ translateY: f.translateY }] };
   });
 
   if (!mounted) return null;

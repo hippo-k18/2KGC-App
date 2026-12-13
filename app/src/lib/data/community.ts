@@ -282,7 +282,7 @@ export function useReactionCounts(posts: Post[] | null): CountsResult {
 export function useReplies(postId: string | undefined) {
   const sample = isFixtureId(postId);
   const local = useSampleLocal();
-  const { data, error, retry } = useCollection<Reply>(
+  const { data, error, retry, status } = useCollection<Reply>(
     () =>
       sample || !postId
         ? null
@@ -322,7 +322,7 @@ export function useReplies(postId: string | undefined) {
       ...(FIXTURE_COMMUNITY_REPLIES[postId!] ?? []),
       ...sampleReplyDocs(local.state, postId!, local.uid),
     ];
-    return { replies, error: null, retry };
+    return { replies, loading: false, error: null, retry };
   }
   /**
    * Kept, although the query now does the same job on the server.
@@ -341,7 +341,8 @@ export function useReplies(postId: string | undefined) {
    * which is what the script is for.
    */
   const replies = (data ?? []).filter(replyIsVisible);
-  return { replies, error, retry };
+  // Not loaded yet is not "0 replies" (T574).
+  return { replies, loading: data === null && status === 'loading', error, retry };
 }
 
 /**

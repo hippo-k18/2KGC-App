@@ -21,6 +21,7 @@ import { FEEDBACK_COMMENT_MAX, FEEDBACK_IMAGE_MAX_BYTES, FEEDBACK_NAME_MAX } fro
 import { Text } from '@/components/text';
 import { HAIRLINE, HIT_TARGET, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { DismissKeyboard } from '@/components/dismiss-keyboard';
 
 /**
  * The feedback editor (T481): the screenshot, a red pen to circle things on
@@ -97,6 +98,7 @@ export function FeedbackEditor({
   const [area, setArea] = useState<{ w: number; h: number } | null>(null);
   const [capturing, setCapturing] = useState(false);
   const canvas = useRef<View>(null);
+  const commentInput = useRef<TextInput>(null);
   const liveRef = useRef<Point[] | null>(null);
   const sizeRef = useRef<{ w: number; h: number }>({ w: 1, h: 1 });
   const at = (e: GestureResponderEvent): Point => ({
@@ -196,6 +198,8 @@ export function FeedbackEditor({
       <KeyboardAvoidingView
         style={{ flex: 1, backgroundColor: colors.background }}
         behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        {/* A Modal is its own window, so it carries its own tap-to-dismiss (T574). */}
+        <DismissKeyboard>
         <View
           style={[
             bar,
@@ -275,6 +279,8 @@ export function FeedbackEditor({
               autoComplete="name"
               textContentType="name"
               returnKeyType="next"
+              submitBehavior="submit"
+              onSubmitEditing={() => commentInput.current?.focus()}
               editable={!working}
               testID="feedback-name"
               style={{
@@ -291,6 +297,7 @@ export function FeedbackEditor({
             />
           ) : null}
           <TextInput
+            ref={commentInput}
             value={comment}
             onChangeText={setComment}
             placeholder="What should we know?"
@@ -316,6 +323,7 @@ export function FeedbackEditor({
             }}
           />
         </View>
+        </DismissKeyboard>
       </KeyboardAvoidingView>
     </Modal>
   );

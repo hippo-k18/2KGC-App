@@ -102,7 +102,7 @@ export function useCollection<T>(
   const snapshotName = options?.snapshot;
 
   const retry = useCallback(() => {
-    setState((prev) => ({ ...prev, status: 'loading', error: null }));
+    setState((prev) => ({ ...prev, status: prev.data ? prev.status : 'loading', error: null }));
     // The token refresh is the part that can actually change the answer on a
     // `permission-denied` — see `refreshCredentials`. Resubscribing either way,
     // because the other failure kinds need only the second attempt.
