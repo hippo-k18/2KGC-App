@@ -138,7 +138,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (confirmedRef.current.uid !== uid) confirmedRef.current = { uid, value: undefined };
   confirmedRef.current.value = confirmedMustChange(
     confirmedRef.current.value,
-    profile ? { value: profile.mustChangePassword, pending: profilePending } : null,
+    // An account a code sign-in made (`mustSetPassword`) has no password to
+    // replace, and since T571 the app has no password sign-in, so it is never
+    // asked to make one. Only a purchase's temporary password is gated.
+    profile
+      ? {
+          value: profile.mustSetPassword === true ? false : profile.mustChangePassword,
+          pending: profilePending,
+        }
+      : null,
   );
   const mustChangePassword = confirmedRef.current.value;
 

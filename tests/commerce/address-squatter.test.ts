@@ -281,11 +281,11 @@ describe('an account that put the victim’s address on itself (T565)', () => {
     const victim = await codeSignIn(VICTIM);
     await expectVictimSafe(victim.uid, attackerUid, attacker);
 
-    // The victim gets a fresh account that asks for a password next, like
-    // any first code sign-in, and holds the ticket.
+    // The victim gets a fresh account that holds the ticket and, like any
+    // code sign-in since T571, asks for no password.
     const profile = await db.collection(COLLECTIONS.users).doc(victim.uid).get();
     expect(profile.get('email')).toBe(VICTIM);
-    expect(profile.get('mustSetPassword')).toBe(true);
+    expect(profile.get('mustSetPassword')).toBeUndefined();
     expect(profile.get('appOnly')).toBeUndefined();
     const victimSession = await session(victim.token);
     expect(await exchangeAccepts(victimSession.idToken, VICTIM)).toBe(true);

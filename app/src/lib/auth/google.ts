@@ -141,6 +141,12 @@ export async function signInWithGoogle(): Promise<GoogleResult> {
       if (e.code === statusCodes.PLAY_SERVICES_NOT_AVAILABLE) {
         return { ok: false, message: 'Google Play services is needed for this. Use an emailed code instead.' };
       }
+      // TestFlight keeps no console, so the SDK's code is the only trace of
+      // what went wrong on a tester's phone (T571).
+      return {
+        ok: false,
+        message: `Google sign-in did not work (${String(e.code)}). Try again, or use an emailed code.`,
+      };
     }
     return { ok: false, message: 'Google sign-in did not work. Try again, or use an emailed code.' };
   } finally {
