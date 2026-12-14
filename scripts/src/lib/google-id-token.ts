@@ -30,6 +30,14 @@ export interface GoogleIdentity {
   email: string;
   name?: string;
   picture?: string;
+  /**
+   * The Google Workspace domain, when the account belongs to one. Google is
+   * the mail host for such an address, so its word on the address is current
+   * (the dashboard's Google sign-in relies on this, T578).
+   */
+  hd?: string;
+  /** The `nonce` the web page passed to Google Identity Services, echoed back. */
+  nonce?: string;
 }
 
 export type GoogleVerifyResult =
@@ -171,6 +179,8 @@ function identityFrom(claims: Record<string, unknown>): GoogleVerifyResult {
       email: email.trim().toLowerCase(),
       name: typeof claims.name === 'string' ? claims.name.slice(0, 120) : undefined,
       picture: typeof claims.picture === 'string' ? claims.picture : undefined,
+      ...(typeof claims.hd === 'string' ? { hd: claims.hd.trim().toLowerCase() } : {}),
+      ...(typeof claims.nonce === 'string' ? { nonce: claims.nonce } : {}),
     },
   };
 }

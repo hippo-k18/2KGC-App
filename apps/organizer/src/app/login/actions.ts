@@ -1,7 +1,7 @@
 'use server';
 
 import { redirect } from 'next/navigation';
-import { requestSignInCode, signInWithCode, signOut, signOutEverywhere } from '@/lib/auth';
+import { requestSignInCode, signInWithCode, signInWithGoogle, signOut, signOutEverywhere } from '@/lib/auth';
 
 export interface LoginState {
   step: 'email' | 'code';
@@ -26,6 +26,16 @@ export async function loginAction(prev: LoginState, formData: FormData): Promise
   const result = await signInWithCode(prev.email ?? '', String(formData.get('code') ?? ''), keep);
   if (!result.ok) return { ...prev, notice: undefined, error: result.error };
   // Where their roles start: an owner on Basics, a check-in account on Check-in.
+  redirect(result.home);
+}
+
+/**
+ * "Continue with Google" (T578): the ID token Google Identity Services handed
+ * the page. Lands where a code sign-in lands, or returns the reason it did not.
+ */
+export async function googleLoginAction(credential: string, keep: boolean): Promise<{ error: string }> {
+  const result = await signInWithGoogle(credential, keep === true);
+  if (!result.ok) return { error: result.error };
   redirect(result.home);
 }
 

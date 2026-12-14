@@ -2,8 +2,16 @@
 
 import { useActionState } from 'react';
 import { loginAction, type LoginState } from './actions';
+import { GoogleButton } from './google-button';
 
-export function LoginForm({ initialEmail = '' }: { initialEmail?: string }) {
+export function LoginForm({
+  initialEmail = '',
+  googleClientId = null,
+}: {
+  initialEmail?: string;
+  /** Set when "Continue with Google" is configured (T578); the button sits above the email form. */
+  googleClientId?: string | null;
+}) {
   const [state, action, pending] = useActionState<LoginState, FormData>(loginAction, {
     step: 'email',
     email: initialEmail,
@@ -57,27 +65,30 @@ export function LoginForm({ initialEmail = '' }: { initialEmail?: string }) {
   }
 
   return (
-    <form action={action}>
-      <div className="whova-form-group">
-        <div className="whova-form-label">
-          <label htmlFor="email">Email</label>
-          <span className="whova-form-label-suffix">*</span>
+    <>
+      {googleClientId ? <GoogleButton clientId={googleClientId} /> : null}
+      <form action={action}>
+        <div className="whova-form-group">
+          <div className="whova-form-label">
+            <label htmlFor="email">Email</label>
+            <span className="whova-form-label-suffix">*</span>
+          </div>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            defaultValue={state.email}
+            className={`whova-text-input${state.error ? ' error' : ''}`}
+            autoComplete="email"
+            required
+            autoFocus
+          />
+          {state.error ? <p className="whova-form-error-message">{state.error}</p> : null}
         </div>
-        <input
-          id="email"
-          name="email"
-          type="email"
-          defaultValue={state.email}
-          className={`whova-text-input${state.error ? ' error' : ''}`}
-          autoComplete="email"
-          required
-          autoFocus
-        />
-        {state.error ? <p className="whova-form-error-message">{state.error}</p> : null}
-      </div>
-      <button type="submit" className="whova-btn-main primary" disabled={pending}>
-        {pending ? 'Sending…' : 'Email me a code'}
-      </button>
-    </form>
+        <button type="submit" className="whova-btn-main primary" disabled={pending}>
+          {pending ? 'Sending…' : 'Email me a code'}
+        </button>
+      </form>
+    </>
   );
 }

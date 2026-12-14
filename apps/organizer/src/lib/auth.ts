@@ -1,7 +1,15 @@
 import 'server-only';
 
 import { createHash, randomBytes } from 'node:crypto';
-import { checkCode, issueCode, lookupAllowed } from './access-code';
+import { checkCode, googleAttemptAllowed, issueCode, lookupAllowed } from './access-code';
+import {
+  GOOGLE_NONCE_COOKIE,
+  GOOGLE_NONCE_TTL_MS,
+  dashboardGoogleClientIds,
+  decideGoogleSignIn,
+  mintGoogleNonce,
+  readGoogleNonce,
+} from './google-signin-core';
 import { appendAudit } from './audit';
 import { cache } from 'react';
 import { cookies, headers } from 'next/headers';
@@ -202,17 +210,81 @@ export async function signInWithCode(
   if (checked !== 'ok' || !(await mayEnter(email))) {
     return { ok: false, error: 'That code is not right, or it has expired.' };
   }
+  return { ok: true, home: await openSessionFor(email, keep) };
+}
+
+/**
+ * Sign the browser in as an address that has just proved itself and passed
+ * `mayEnter`. Shared by the emailed code and Google (T578), so the two open
+ * exactly the same session: the same cookie, epoch, roles and "Keep me signed
+ * in". Returns the screen the person's roles start on.
+ */
+async function openSessionFor(email: string, keep: boolean): Promise<string> {
   if (isAllowed(email)) {
     const epoch = await ownerEpoch(email, true);
     await startSession(newSession({ email, epoch, roles: ['owner'], keep, now: Date.now() }));
-    return { ok: true, home: homeFor(['owner']) };
+    return homeFor(['owner']);
   }
   const member = (await findMember(email))!;
   await startSession(
     newSession({ email: member.email, epoch: member.sessionEpoch, roles: member.roles, keep, now: Date.now() }),
   );
   await stampSignIn(member.id);
-  return { ok: true, home: homeFor(member.roles) };
+  return homeFor(member.roles);
+}
+
+// ---------------------------------------------------------------------------
+// Continue with Google (T578)
+// ---------------------------------------------------------------------------
+
+/**
+ * The web client id for Google Identity Services, or null when it is not set
+ * and the button should not be on the page. Read at request time, not baked
+ * into the build, so setting it is an env change and a restart.
+ */
+export function googleWebClientId(): string | null {
+  return dashboardGoogleClientIds()[0] ?? null;
+}
+
+/**
+ * A fresh nonce for the Google button, with the signed cookie that binds it to
+ * this browser. Called by `GET /login/google`; every rule is in
+ * `google-signin-core.ts`.
+ */
+export async function issueGoogleNonce(): Promise<string> {
+  const { nonce, cookie } = mintGoogleNonce(secret(), Date.now());
+  const jar = await cookies();
+  jar.set(GOOGLE_NONCE_COOKIE, cookie, {
+    httpOnly: true,
+    sameSite: 'strict',
+    secure: process.env.NODE_ENV === 'production',
+    path: '/login',
+    maxAge: Math.round(GOOGLE_NONCE_TTL_MS / 1000),
+  });
+  return nonce;
+}
+
+/**
+ * Sign in with the ID token Google Identity Services gave the browser. The
+ * token is checked in `decideGoogleSignIn()`, then the session is opened by
+ * the same `openSessionFor()` as a correct code. The nonce cookie is used
+ * once, whatever the outcome.
+ */
+export async function signInWithGoogle(
+  credential: unknown,
+  keep = false,
+): Promise<{ ok: true; home: string } | { ok: false; error: string }> {
+  const jar = await cookies();
+  const nonce = readGoogleNonce(secret(), jar.get(GOOGLE_NONCE_COOKIE)?.value, Date.now());
+  jar.delete({ name: GOOGLE_NONCE_COOKIE, path: '/login' });
+  const decided = await decideGoogleSignIn(credential, {
+    clientIds: dashboardGoogleClientIds(),
+    nonce,
+    allowance: googleAttemptAllowed,
+    mayEnter,
+  });
+  if (!decided.ok) return decided;
+  return { ok: true, home: await openSessionFor(decided.email, keep) };
 }
 
 /**

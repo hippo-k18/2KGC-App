@@ -1,6 +1,6 @@
 import { redirect } from 'next/navigation';
 import { EVENT } from '@kgc/shared';
-import { currentAccess } from '@/lib/auth';
+import { currentAccess, googleWebClientId } from '@/lib/auth';
 import { acceptInvitation } from '@/lib/team';
 import { homeFor } from '@/lib/team-core';
 import { LoginForm } from './login-form';
@@ -41,7 +41,7 @@ export default async function LoginPage({
               You are signed out here, but your other devices could not be signed out. Try again after signing in.
             </p>
           ) : null}
-          <LoginForm initialEmail={initialEmail} />
+          <LoginForm initialEmail={initialEmail} googleClientId={googleWebClientId()} />
 
 
         </div>

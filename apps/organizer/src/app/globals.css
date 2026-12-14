@@ -1522,6 +1522,30 @@ select[multiple].whova-text-input {
   padding: 24px;
 }
 
+/* "Continue with Google" above the email form (T578). Google draws the
+ * button; the slot keeps its height while the script loads. */
+.login-google-slot {
+  display: flex;
+  justify-content: center;
+  min-height: 44px;
+}
+
+.login-or {
+  align-items: center;
+  color: var(--muted);
+  display: flex;
+  font-size: 13px;
+  gap: 12px;
+  margin: 20px 0 16px;
+}
+
+.login-or::before,
+.login-or::after {
+  border-top: 1px solid var(--hairline);
+  content: '';
+  flex: 1;
+}
+
 /* ─────────────────── public change request form (T428) ─────────────────────
  * `/request`, the one page on this host a visitor sees without signing in.
  * The sign-in card, wider, so a description has room. 16px fields so iOS

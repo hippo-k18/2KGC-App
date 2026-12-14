@@ -82,6 +82,18 @@ export async function lookupAllowed(): Promise<boolean> {
   ]);
 }
 
+/**
+ * Count one "Continue with Google" attempt from this IP (T578). The same
+ * budget as the address lookup above, in a counter of its own, so a busy
+ * Google morning does not lock the code form and the other way round.
+ */
+export async function googleAttemptAllowed(): Promise<boolean> {
+  const ip = await callerIp();
+  return takeAllowance(store(), [
+    { id: ip ? limitId('dash-google', 'ip', ip) : undefined, kind: 'dash-google-ip', caps: perHourAndDay(30, 100) },
+  ]);
+}
+
 const docId = (email: string, purpose: CodePurpose) => (purpose === 'signin' ? email : `${email}__confirm`);
 const hash = (email: string, purpose: CodePurpose, code: string) =>
   createHash('sha256').update(`${secret()}\u0000${purpose}\u0000${email}\u0000${code}`).digest('hex');
