@@ -188,7 +188,10 @@ export const TICKET_TYPE_SEED: readonly TicketTypeSeed[] = [
     name: "Workshops",
     priceCents: 19_900,
     currency: "usd",
-    tagline: "Both workshop days, Monday and Tuesday. Buy it on its own or with a conference ticket.",
+    tagline:
+      "Both workshop days, Monday and Tuesday, and the HCLS Symposium on Tuesday. Buy it on its own or with a conference ticket.",
+    // The HCLS Symposium comes with Workshops (T583, Thomas, Dec 9).
+    badge: "Includes HCLS",
     kind: "extra",
     addOnFor: "main-conference",
     inPerson: true,
@@ -200,6 +203,7 @@ export const TICKET_TYPE_SEED: readonly TicketTypeSeed[] = [
     taxCode: TICKET_TAX_CODE,
     includes: [
       "Every in-person workshop, Monday and Tuesday",
+      "The Healthcare and Life Sciences (HCLS) Symposium, Tuesday, May 4",
       "Instructor-led labs at beginner, intermediate and advanced level",
       "Workshop materials and datasets to take home",
       "Goes on the same badge as your conference ticket, if you have one",

@@ -36,6 +36,7 @@ import {
 } from './confirmation-wording.js';
 import { storedBody, type CaptureInput } from './email-capture.js';
 import { contactId } from './ids.js';
+import { HCLS_INCLUDED_LINE, ticketIncludesHcls } from './hcls-ticket.js';
 import { ensureReferralCode, firstNameOf, inviteMailto, personalInviteUrl } from './referrals.js';
 import { mintUnsubscribeToken } from './unsubscribe-token.js';
 
@@ -745,6 +746,19 @@ function row(label: string, value: string): string {
   return `<tr><td style="padding:7px 0;color:#6b7280;font-size:14px;width:150px;">${label}</td><td style="padding:7px 0;font-size:14px;font-weight:600;">${value}</td></tr>`;
 }
 
+/**
+ * The "Includes" row under the ticket, for a ticket with Workshops on it: the
+ * HCLS Symposium comes with Workshops (T583). Empty for every other ticket, so
+ * those emails are byte for byte what they were.
+ */
+function hclsRow(ticketType: string): string {
+  return ticketIncludesHcls(ticketType) ? row('Includes', esc(HCLS_INCLUDED_LINE)) : '';
+}
+
+function hclsText(ticketType: string): string {
+  return ticketIncludesHcls(ticketType) ? `Includes:      ${HCLS_INCLUDED_LINE}\n` : '';
+}
+
 /** Escapes into HTML text. Names and company names are user input. */
 function esc(s: string): string {
   return s
@@ -1044,7 +1058,7 @@ export function purchaseConfirmationMessage(
      ${lockedBlock(
        `<table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #e3e5e8;border-bottom:1px solid #e3e5e8;margin:6px 0;">
        ${row('Attendee', esc(input.name || input.to))}
-       ${row('Ticket', esc(input.ticketType))}
+       ${row('Ticket', esc(input.ticketType))}${hclsRow(input.ticketType)}
        ${merch.rows}
        ${row('Paid', price)}
      </table>${merch.note}
@@ -1077,7 +1091,7 @@ export function purchaseConfirmationMessage(
 ${ctaText ? `\n${ctaText}\n` : ''}
 Attendee:      ${input.name || input.to}
 Ticket:        ${input.ticketType}
-${merchText(input.merch)}Paid:          ${price}
+${hclsText(input.ticketType)}${merchText(input.merch)}Paid:          ${price}
 
 View your ticket: ${input.orderUrl}
 
@@ -1146,7 +1160,7 @@ export function extraAddedMessage(
     `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} ${extra} is now on your ticket. You keep the same badge and QR code.</p>
      <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-top:1px solid #e3e5e8;border-bottom:1px solid #e3e5e8;margin:6px 0;">
        ${row('Attendee', esc(input.name || input.to))}
-       ${row('Ticket', esc(input.ticketType))}
+       ${row('Ticket', esc(input.ticketType))}${hclsRow(input.ticketType)}
        ${merch.rows}
        ${row('Paid', price)}
      </table>${merch.note}
@@ -1158,7 +1172,7 @@ export function extraAddedMessage(
 
 Attendee:      ${input.name || input.to}
 Ticket:        ${input.ticketType}
-${merchText(input.merch)}Paid:          ${price}
+${hclsText(input.ticketType)}${merchText(input.merch)}Paid:          ${price}
 
 View your ticket: ${input.orderUrl}
 
