@@ -5,7 +5,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID, type OrderDoc } from '@kgc/shared';
 import { db } from './firestore';
 import { orderIdFor } from './registrations';
-import { holdStep, merchPromoHoldId, sessionVerdict, type MerchPromoHoldDoc } from './merch-promo-hold-core';
+import { heldPastLimit, holdStep, merchPromoHoldId, sessionVerdict, type MerchPromoHoldDoc } from './merch-promo-hold-core';
 
 /**
  * The hold on a free-item code per ticket on the merch page (T594). The rules
@@ -77,12 +77,25 @@ export async function reserveMerchPromo(input: {
       const hold = (await tx.get(ref)).data() as MerchPromoHoldDoc | undefined;
       const s = holdStep(hold, now());
       if (s.kind === 'take') tx.set(ref, taken());
-      return { ...s, seenNonce: hold?.nonce };
+      return { ...s, seenNonce: hold?.nonce, seenStartedAtMs: hold?.startedAtMs ?? 0 };
     });
     if (step.kind === 'take') return { ok: true, nonce };
     if (step.kind === 'busy') return { ok: false, reason: 'busy' };
 
-    const verdict = await settleHeldSession(step.sessionId, input.sessions);
+    let verdict: 'free' | 'used';
+    try {
+      verdict = await settleHeldSession(step.sessionId, input.sessions);
+    } catch (err) {
+      /*
+       * Stripe cannot tell us about the held session: down, or it no longer
+       * knows the id (another key, mode or account). Past the hold's time
+       * limit that session has expired whatever Stripe says, so the hold is
+       * free; before it, refuse for now (T601). A paid session is still
+       * caught by the paid-orders check the caller makes first.
+       */
+      if (!heldPastLimit(step.seenStartedAtMs, now())) throw err;
+      verdict = 'free';
+    }
     if (verdict === 'used') return { ok: false, reason: 'used' };
     // Free: take it over, but only if nobody else has since.
     const won = await db().runTransaction(async (tx) => {

@@ -110,6 +110,20 @@ export function remakePlan(promo: FreeItemPromoView, item: FreeItemTarget | unde
   };
 }
 
+/** A remake refused before anything changed in Stripe: expired, used up, already matching. */
+export class RemakeRefused extends Error {}
+
+/** A remake that failed in Stripe. `oldCodeOff`: the old code was left switched off. */
+export class RemakeFailed extends Error {
+  constructor(
+    message: string,
+    readonly oldCodeOff: boolean,
+    readonly code: string,
+  ) {
+    super(message);
+  }
+}
+
 /** The Stripe calls a remake makes, passed in so the order of them is tested. */
 export interface RemakeStripe {
   createCoupon(params: ReturnType<typeof freeItemCouponParams>): Promise<{ id: string }>;
@@ -125,12 +139,15 @@ export interface RemakeStripe {
   }): Promise<{ id: string; code: string }>;
 }
 
+const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
+
 /**
  * Remake a free-item code at the item's price now: a new coupon, the old code
  * switched off, and a new code with the same text on the new coupon. Stripe
- * allows one active code per text, so the old one goes off first; if the new
- * one cannot be made, the old one is switched back on and the new coupon
- * deleted, so a failure leaves the code as it was.
+ * allows one active code per text, so the old one goes off first. Any failure
+ * is undone as far as Stripe allows: the new coupon deleted, the old code
+ * switched back on. If switching it back on fails too, the `RemakeFailed`
+ * says the old code is off, so the organizer is told (T601).
  */
 export async function remakeWith(
   s: RemakeStripe,
@@ -140,8 +157,20 @@ export async function remakeWith(
   productId: string,
   eventId: string,
 ): Promise<{ id: string; code: string }> {
-  const coupon = await s.createCoupon(freeItemCouponParams(item, productId, promo.code, eventId));
-  if (promo.active) await s.setPromoActive(promo.id, false);
+  let coupon: { id: string };
+  try {
+    coupon = await s.createCoupon(freeItemCouponParams(item, productId, promo.code, eventId));
+  } catch (err) {
+    throw new RemakeFailed(messageOf(err), false, promo.code);
+  }
+  if (promo.active) {
+    try {
+      await s.setPromoActive(promo.id, false);
+    } catch (err) {
+      await s.deleteCoupon(coupon.id).catch(() => undefined);
+      throw new RemakeFailed(messageOf(err), false, promo.code);
+    }
+  }
   try {
     return await s.createPromo({
       promotion: { type: 'coupon', coupon: coupon.id },
@@ -152,8 +181,20 @@ export async function remakeWith(
       metadata: { ...freeItemPromoMetadata(item.id, eventId), kgcRemadeFrom: promo.id },
     });
   } catch (err) {
-    if (promo.active) await s.setPromoActive(promo.id, true).catch(() => undefined);
+    const restored = promo.active ? await s.setPromoActive(promo.id, true).then(() => true, () => false) : true;
     await s.deleteCoupon(coupon.id).catch(() => undefined);
-    throw err;
+    throw new RemakeFailed(messageOf(err), !restored, promo.code);
   }
+}
+
+/** What the organizer is told when a remake does not happen (T601). */
+export function remakeErrorMessage(err: unknown): string {
+  if (err instanceof RemakeRefused) return err.message;
+  if (err instanceof RemakeFailed && err.oldCodeOff) {
+    return (
+      `Stripe refused the new code (${err.message}), and switching the old one back on failed too. ` +
+      `${err.code} is now OFF and buyers cannot use it. Turn it on from this list, or try the remake again.`
+    );
+  }
+  return `The code was not remade (${messageOf(err)}). The old code is unchanged.`;
 }

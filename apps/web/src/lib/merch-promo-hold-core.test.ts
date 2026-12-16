@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { STARTING_HOLD_MS, holdStep, merchPromoHoldId, sessionVerdict, type MerchPromoHoldDoc } from './merch-promo-hold-core';
+import { STARTING_HOLD_MS, heldPastLimit, holdStep, merchPromoHoldId, sessionVerdict, type MerchPromoHoldDoc } from './merch-promo-hold-core';
 
 const NOW = 1_800_000_000_000;
 const hold = (over: Partial<MerchPromoHoldDoc>): MerchPromoHoldDoc => ({
@@ -27,6 +27,11 @@ describe('the free-item hold, pure (T594)', () => {
     expect(holdStep(hold({}), NOW + STARTING_HOLD_MS - 1)).toEqual({ kind: 'busy' });
     expect(holdStep(hold({}), NOW + STARTING_HOLD_MS)).toEqual({ kind: 'take' });
     expect(STARTING_HOLD_MS).toBeGreaterThan(60 * 60_000);
+  });
+
+  it('puts a time limit on every hold, so none locks a ticket out for good (T601)', () => {
+    expect(heldPastLimit(NOW, NOW + STARTING_HOLD_MS - 1)).toBe(false);
+    expect(heldPastLimit(NOW, NOW + STARTING_HOLD_MS)).toBe(true);
   });
 
   it('reads the held session: expired frees, open must be expired, paid is used unless refunded', () => {

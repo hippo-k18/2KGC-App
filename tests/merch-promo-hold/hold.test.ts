@@ -185,10 +185,80 @@ describe('paid, refunded, expired', () => {
     expect((await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: stripe, nowMs: () => t0 + STARTING_HOLD_MS })).ok).toBe(true);
   });
 
+  it('a held session Stripe no longer knows locks the ticket out only until the time limit (T601)', async () => {
+    const stripe = fakeStripe();
+    const t0 = Date.now();
+    const held = await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: stripe, nowMs: () => t0 });
+    expect(held.ok).toBe(true);
+    await attachMerchPromoSession({ registrationId: RID, code: CODE, nonce: (held as { nonce: string }).nonce, sessionId: 'cs_gone' });
+    const missing: HoldSessions = {
+      retrieve: async () => {
+        throw Object.assign(new Error('No such checkout.session'), { code: 'resource_missing' });
+      },
+      expire: async () => {
+        throw new Error('No such checkout.session');
+      },
+    };
+    // Before the limit: refused (the caller says "try again"), nothing changed.
+    await expect(reserveMerchPromo({ registrationId: RID, code: CODE, sessions: missing, nowMs: () => t0 + 60_000 })).rejects.toThrow();
+    await expect(
+      reserveMerchPromo({ registrationId: RID, code: CODE, sessions: missing, nowMs: () => t0 + STARTING_HOLD_MS - 1 }),
+    ).rejects.toThrow();
+    expect(await holdDoc()).toMatchObject({ state: 'open', sessionId: 'cs_gone' });
+    // At the limit that session has expired whatever Stripe says: the hold is free.
+    const later = await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: missing, nowMs: () => t0 + STARTING_HOLD_MS });
+    expect(later.ok).toBe(true);
+    expect(await holdDoc()).toMatchObject({ state: 'starting', nonce: (later as { nonce: string }).nonce });
+  });
+
+  it('the same when Stripe finds the session but will not expire it and then cannot be read', async () => {
+    const stripe = fakeStripe();
+    const t0 = Date.now();
+    const held = await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: stripe, nowMs: () => t0 });
+    const id = stripe.create();
+    await attachMerchPromoSession({ registrationId: RID, code: CODE, nonce: (held as { nonce: string }).nonce, sessionId: id });
+    let reads = 0;
+    const flaky: HoldSessions = {
+      retrieve: async () => {
+        if (reads++ === 0) return { status: 'open' };
+        throw new Error('api down');
+      },
+      expire: async () => {
+        throw new Error('api down');
+      },
+    };
+    await expect(reserveMerchPromo({ registrationId: RID, code: CODE, sessions: flaky, nowMs: () => t0 + 1000 })).rejects.toThrow();
+    reads = 0;
+    expect((await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: flaky, nowMs: () => t0 + STARTING_HOLD_MS })).ok).toBe(true);
+  });
+
   it('holds are per ticket and per code', async () => {
     const stripe = fakeStripe();
     expect((await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: stripe })).ok).toBe(true);
     expect((await reserveMerchPromo({ registrationId: 'reg_other', code: CODE, sessions: stripe })).ok).toBe(true);
     expect((await reserveMerchPromo({ registrationId: RID, code: 'STAFF', sessions: stripe })).ok).toBe(true);
+  });
+});
+
+describe('Remake on the dashboard: a double click runs one remake (T601)', () => {
+  it('lets one of many simultaneous clicks through, then answers done; a failed one can be retried', async () => {
+    const { claimRemake, finishRemake } = await import('../../apps/organizer/src/lib/discount-code-remake-lock');
+    const store = db() as never;
+    for (const d of (await db().collection(COLLECTIONS.discountCodeRemakes).get()).docs) await d.ref.delete();
+    const now = Date.now();
+    const claims = await Promise.all(Array.from({ length: 8 }, (_, i) => claimRemake(store, 'promo_old', `n${i}`, now)));
+    expect(claims.filter((c) => c === 'claimed')).toHaveLength(1);
+    expect(claims.filter((c) => c === 'running')).toHaveLength(7);
+    const winner = `n${claims.indexOf('claimed')}`;
+    // Another click's late finish changes nothing.
+    await finishRemake(store, 'promo_old', 'n-other', null);
+    expect(await claimRemake(store, 'promo_old', 'x', now)).toBe('running');
+    await finishRemake(store, 'promo_old', winner, 'ALUMNI');
+    expect(await claimRemake(store, 'promo_old', 'y', now)).toBe('done');
+
+    // A remake that failed lets go, so the organizer can try again.
+    expect(await claimRemake(store, 'promo_b', 'a', now)).toBe('claimed');
+    await finishRemake(store, 'promo_b', 'a', null);
+    expect(await claimRemake(store, 'promo_b', 'b', now)).toBe('claimed');
   });
 });

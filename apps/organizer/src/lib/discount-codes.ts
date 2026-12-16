@@ -6,6 +6,7 @@ import {
   describeFreeItemCode,
   freeItemCouponParams,
   freeItemPromoMetadata,
+  RemakeRefused,
   remakePlan,
   remakeWith,
   type FreeItemTarget,
@@ -364,7 +365,7 @@ export async function setDiscountCodeActive(id: string, active: boolean): Promis
 export async function remakeFreeItemCode(id: string): Promise<string> {
   const s = stripe();
   const p = await s.promotionCodes.retrieve(id, { expand: ['promotion.coupon'] });
-  if (!isKgcCode(p)) throw new Error('That code was not made for this event, so it was left alone.');
+  if (!isKgcCode(p)) throw new RemakeRefused('That code was not made for this event, so it was left alone.');
   const raw = p.promotion?.coupon;
   const coupon = typeof raw === 'string' || !raw || ('deleted' in raw && raw.deleted) ? null : raw;
   const view = {
@@ -380,7 +381,7 @@ export async function remakeFreeItemCode(id: string): Promise<string> {
   const itemId = p.metadata?.[MERCH_PROMO_METADATA_KEY];
   const item = itemId ? (await merchTargets()).find((m) => m.id === itemId) : undefined;
   const plan = remakePlan(view, item, EVENT_ID, Date.now());
-  if (!plan.ok) throw new Error(plan.error);
+  if (!plan.ok) throw new RemakeRefused(plan.error);
   const { productId, item: current } = await ensureMerchProduct(plan.itemId);
   const made = await remakeWith(
     {

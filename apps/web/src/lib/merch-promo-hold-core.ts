@@ -39,6 +39,16 @@ export interface MerchPromoHoldDoc {
  */
 export const STARTING_HOLD_MS = CHECKOUT_LIFE_MS + 5 * 60_000;
 
+/**
+ * Whether a hold taken at `startedAtMs` is past its time limit. Any session
+ * made under it has expired by then (its life is shorter than the limit), so
+ * the hold can never lock a ticket out for longer than this, even when Stripe
+ * cannot find the session any more (T601).
+ */
+export function heldPastLimit(startedAtMs: number, nowMs: number): boolean {
+  return nowMs - startedAtMs >= STARTING_HOLD_MS;
+}
+
 export function merchPromoHoldId(registrationId: string, code: string): string {
   return `${registrationId}__${code.toUpperCase()}`;
 }
@@ -49,7 +59,7 @@ export type HoldStep = { kind: 'take' } | { kind: 'busy' } | { kind: 'check'; se
 export function holdStep(hold: MerchPromoHoldDoc | undefined, nowMs: number): HoldStep {
   if (!hold) return { kind: 'take' };
   if (hold.state === 'open' && hold.sessionId) return { kind: 'check', sessionId: hold.sessionId };
-  if (nowMs - (hold.startedAtMs ?? 0) < STARTING_HOLD_MS) return { kind: 'busy' };
+  if (!heldPastLimit(hold.startedAtMs ?? 0, nowMs)) return { kind: 'busy' };
   return { kind: 'take' };
 }
 

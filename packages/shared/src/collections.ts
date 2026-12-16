@@ -48,6 +48,12 @@ export const COLLECTIONS = {
    */
   merchPromoHolds: "merchPromoHolds",
   /**
+   * One remake at a time per discount code (T601): a double click on the
+   * dashboard's Remake must not run two. Keyed by the old promotion code id.
+   * Server-only.
+   */
+  discountCodeRemakes: "discountCodeRemakes",
+  /**
    * Server-only. Written by the website when it sends a transactional email,
    * read by the dashboard to answer "did the confirmation actually go out?".
    */
