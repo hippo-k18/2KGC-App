@@ -55,6 +55,12 @@ export interface MerchItemDoc {
   active: boolean;
   /** Display order, smallest first. */
   sort?: number;
+  /**
+   * The Stripe product this item sells as, once a promo code has been made
+   * for it on the dashboard (T582). A code limited to the item names this
+   * product, so the item must sell as it for the code to match.
+   */
+  stripeProductId?: string;
 }
 
 /** An item as the website shows it. */
@@ -66,6 +72,8 @@ export interface MerchItem {
   imageUrl?: string;
   options: MerchOption[];
   sizes: MerchSize[];
+  /** See `MerchItemDoc.stripeProductId`. */
+  stripeProductId?: string;
 }
 
 /** A line sold: what the pickup desk hands over. */
@@ -78,6 +86,12 @@ export interface MerchLine {
   size?: MerchSize;
   quantity: number;
   unitPriceCents: number;
+  /**
+   * The promo code that took money off this line (T582). Set only on a line
+   * split off by `applyMerchDiscount`, whose `unitPriceCents` is then what was
+   * actually charged: 0 for a free T-shirt.
+   */
+  promotionCode?: string;
 }
 
 export function toMerchItem(id: string, doc: MerchItemDoc): MerchItem {
@@ -89,6 +103,7 @@ export function toMerchItem(id: string, doc: MerchItemDoc): MerchItem {
     ...(doc.imageUrl ? { imageUrl: doc.imageUrl } : {}),
     options: (doc.options ?? []).filter((o) => o.id && o.label),
     sizes: (doc.sizes ?? []).filter((s): s is MerchSize => (MERCH_SIZES as readonly string[]).includes(s)),
+    ...(doc.stripeProductId ? { stripeProductId: doc.stripeProductId } : {}),
   };
 }
 
@@ -167,6 +182,83 @@ export function priceMerchCart(posted: readonly string[], items: readonly MerchI
   }
   if (lines.length > MAX_MERCH_LINES) return { ok: false, error: `Up to ${MAX_MERCH_LINES} different items.` };
   return { ok: true, lines };
+}
+
+/**
+ * Promo codes for merch (T582): "one free T-shirt" for KGC alumni.
+ *
+ * The code lives in Stripe, as every discount code does. Its promotion code
+ * carries `kgcFreeItem: <merch item id>` in metadata, and its coupon is an
+ * amount off (the item's price when the code was made) limited to the item's
+ * own Stripe product. An amount off rather than 100% off, because Stripe takes
+ * a percentage off every unit on a line and the offer is one shirt per order;
+ * an amount off is taken once across the matching lines. The ticket and the
+ * socks are other products, so they keep their price.
+ */
+export const MERCH_PROMO_METADATA_KEY = "kgcFreeItem";
+
+/**
+ * The merch item a promotion code gives away, or null when it is not a merch
+ * code (or not this event's). Reads the metadata a Stripe promotion code
+ * carries.
+ */
+export function merchPromoItem(
+  metadata: Record<string, string> | null | undefined,
+  eventId: string,
+): string | null {
+  if (!metadata || metadata.kgcEvent !== eventId) return null;
+  const item = metadata[MERCH_PROMO_METADATA_KEY];
+  return typeof item === "string" && item ? item : null;
+}
+
+/**
+ * The cart as charged, once Stripe has taken `discountCents` off the item
+ * `itemId` with promo code `code` (T582).
+ *
+ * One unit at a time is split off a matching line onto a line of its own,
+ * carrying the code and the price actually paid for it (0 for a free shirt),
+ * until the discount is used. So the order's merch total, its receipt and the
+ * share of the payment left for the ticket all add up to what Stripe charged,
+ * and the pickup list still counts the shirt under its design and size.
+ *
+ * Pure and deterministic: a replayed webhook gets the same lines. Nothing to
+ * take off, or no line of that item, returns the cart unchanged.
+ */
+export function applyMerchDiscount(
+  lines: readonly MerchLine[],
+  itemId: string,
+  discountCents: number,
+  code: string,
+): MerchLine[] {
+  let left = Number.isFinite(discountCents) ? Math.max(0, Math.floor(discountCents)) : 0;
+  const out: MerchLine[] = lines.map((l) => ({ ...l }));
+  if (left === 0) return out;
+  const discounted: MerchLine[] = [];
+  for (const line of out) {
+    if (line.itemId !== itemId || line.promotionCode) continue;
+    while (left > 0 && line.quantity > 0 && line.unitPriceCents > 0) {
+      const off = Math.min(left, line.unitPriceCents);
+      left -= off;
+      line.quantity -= 1;
+      const paid = line.unitPriceCents - off;
+      const same = discounted.find(
+        (d) => d.optionId === line.optionId && d.size === line.size && d.unitPriceCents === paid,
+      );
+      if (same) same.quantity += 1;
+      else {
+        discounted.push({
+          itemId: line.itemId,
+          name: line.name,
+          ...(line.optionId ? { optionId: line.optionId, optionLabel: line.optionLabel ?? line.optionId } : {}),
+          ...(line.size ? { size: line.size } : {}),
+          quantity: 1,
+          unitPriceCents: paid,
+          promotionCode: code,
+        });
+      }
+    }
+  }
+  return [...out.filter((l) => l.quantity > 0), ...discounted];
 }
 
 /** `merchCarts/{ref}`: the priced cart a Checkout session points at (T387). */

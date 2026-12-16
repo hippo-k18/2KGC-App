@@ -9,6 +9,7 @@ import {
   merchLineLabel,
   merchTotalCents,
   priceMerchCart,
+  type MerchItem,
   type MerchLine,
 } from '@kgc/shared';
 import { db } from './firestore';
@@ -38,21 +39,52 @@ export async function merchFromForm(form: FormData, currency: string): Promise<M
 /**
  * A merch line as Stripe sees it. Never the ticket's product, so a discount
  * code limited to a ticket cannot come off it.
+ *
+ * An item with a Stripe product of its own (T582: made when a promo code is
+ * created for it) sells as that product, so a code limited to it, the alumni
+ * T-shirt, matches this line and no other. Stripe then shows the product's
+ * name, without the design and size, so `merchSummary` puts those in the
+ * note under the pay button.
  */
-export function merchLineItem(line: MerchLine, currency: string) {
+export function merchLineItem(line: MerchLine, currency: string, productId?: string) {
   return {
     quantity: line.quantity,
     price_data: {
       currency,
       unit_amount: line.unitPriceCents,
-      product_data: {
-        name: `KGC 2027 merch: ${merchLineLabel(line)}`,
-        description: MERCH_PICKUP_NOTE,
-        // Stripe's "General - Tangible Goods".
-        tax_code: 'txcd_99999999',
-      },
+      ...(productId
+        ? { product: productId }
+        : {
+            product_data: {
+              name: `KGC 2027 merch: ${merchLineLabel(line)}`,
+              description: MERCH_PICKUP_NOTE,
+              // Stripe's "General - Tangible Goods".
+              tax_code: 'txcd_99999999',
+            },
+          }),
     },
   };
+}
+
+/** Merch item id → its Stripe product, for the items that have one. */
+export function merchProductIds(items: readonly MerchItem[]): Map<string, string> {
+  return new Map(items.filter((i) => i.stripeProductId).map((i) => [i.id, i.stripeProductId!]));
+}
+
+/** Stripe caps `custom_text.submit.message` at 1,200 characters. */
+const SUBMIT_MESSAGE_MAX = 1200;
+
+/**
+ * "Merch: T-shirt (Et al., L) × 1, KGC socks × 2. Picked up at the conference,
+ * no shipping." For the note under Stripe's pay button, where the design and
+ * size are otherwise lost on a line that sells as the item's product.
+ */
+export function merchSummary(merch: readonly MerchLine[], room = SUBMIT_MESSAGE_MAX): string {
+  const tail = ` ${MERCH_PICKUP_NOTE}`;
+  let list = merch.map((l) => `${merchLineLabel(l)} × ${l.quantity}`).join(', ');
+  const max = room - 'Merch: .'.length - tail.length;
+  if (list.length > max) list = `${list.slice(0, Math.max(0, max - 1)).trimEnd()}…`;
+  return `Merch: ${list}.${tail}`;
 }
 
 /**

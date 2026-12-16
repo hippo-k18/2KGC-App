@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { money, salesSummary } from '@/lib/commerce';
 import { ROUTES } from '@/lib/nav';
-import { stripeEnabled, stripeIsLive } from '@/lib/stripe';
+import { stripeDashboardUrl, stripeEnabled, stripeIsLive } from '@/lib/stripe';
 import { Banner, GapPanel, PageHeader, Panel, StatTiles, Tag } from '../../ui';
 
 export const dynamic = 'force-dynamic';
@@ -57,7 +57,7 @@ export default async function PublishTaxPage() {
   await requireOrganizer();
   const s = await salesSummary();
   const live = stripeIsLive();
-  const dash = (path: string) => `https://dashboard.stripe.com/${live ? '' : 'test/'}${path}`;
+  const dash = (path: string) => stripeDashboardUrl(path);
 
   return (
     <>

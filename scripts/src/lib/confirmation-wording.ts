@@ -17,7 +17,7 @@
  * write to `settings/*` and reads of any key not listed) needs no change.
  */
 
-import { cleanLine, cleanMessage, noteButtonHref } from './confirmation-note.js';
+import { cleanLine, cleanMessage, noteButtonHref, personalMerchHref } from './confirmation-note.js';
 
 /** `settings/{CONFIRMATION_WORDING_DOC}`. */
 export const CONFIRMATION_WORDING_DOC = 'confirmationWording';
@@ -312,13 +312,17 @@ export function wordingParagraphs(template: string, vars: WordingVars, opts: { l
 }
 
 /** The button's text and absolute link, or null when there is no usable button. */
-function usableButton(w: Pick<ConfirmationWording, ButtonField> | null | undefined): { text: string; href: string } | null {
+function usableButton(
+  w: Pick<ConfirmationWording, ButtonField> | null | undefined,
+  orderUrl?: string,
+): { text: string; href: string } | null {
   if (!w) return null;
   const text = cleanLine(w.buttonText ?? '');
   const url = (w.buttonUrl ?? '').trim();
   if (!text || !url || Object.keys(buttonProblems({ buttonText: text, buttonUrl: url })).length) return null;
   const href = wordingButtonHref(url);
-  return href ? { text, href } : null;
+  // A button to the merch page opens this buyer's own (T582).
+  return href ? { text, href: personalMerchHref(href, orderUrl) } : null;
 }
 
 /** Escaped for text or a double- or single-quoted attribute. */
@@ -332,15 +336,15 @@ function escAll(s: string): string {
  * which ignores padding and background on links, still draws a navy block
  * with the text in it. The text and link are escaped. Empty for none.
  */
-export function wordingButtonHtml(w: Pick<ConfirmationWording, ButtonField> | null | undefined): string {
-  const b = usableButton(w);
+export function wordingButtonHtml(w: Pick<ConfirmationWording, ButtonField> | null | undefined, orderUrl?: string): string {
+  const b = usableButton(w, orderUrl);
   if (!b) return '';
   const navy = '#1c2b4a';
   return `<table role="presentation" border="0" cellpadding="0" cellspacing="0" style="margin:4px 0 18px;border-collapse:separate;"><tr><td align="center" valign="middle" bgcolor="${navy}" style="background:${navy};border-radius:4px;mso-padding-alt:12px 24px;"><a href="${escAll(b.href)}" target="_blank" rel="noopener" style="display:inline-block;padding:12px 24px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:15px;font-weight:600;line-height:1.2;color:#ffffff;text-decoration:none;border-radius:4px;">${escAll(b.text)}</a></td></tr></table>`;
 }
 
 /** The button as one plain-text line, "Shop KGC merch: https://…". Empty for none. */
-export function wordingButtonText(w: Pick<ConfirmationWording, ButtonField> | null | undefined): string {
-  const b = usableButton(w);
+export function wordingButtonText(w: Pick<ConfirmationWording, ButtonField> | null | undefined, orderUrl?: string): string {
+  const b = usableButton(w, orderUrl);
   return b ? `${b.text}: ${b.href}` : '';
 }

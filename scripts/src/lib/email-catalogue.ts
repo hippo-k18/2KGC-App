@@ -33,6 +33,7 @@ import {
   invoiceRaisedMessage,
   leadsExportMessage,
   merchConfirmationMessage,
+  merchLinkMessage,
   postalAddress,
   purchaseConfirmationMessage,
   refundConfirmationMessage,
@@ -70,6 +71,7 @@ import { CODE_TTL_MINUTES } from './otp-core.js';
 export type SenderName =
   | 'sendPurchaseConfirmation'
   | 'sendMerchConfirmation'
+  | 'sendMerchLink'
   | 'sendInvoiceRaised'
   | 'sendRefundConfirmation'
   | 'sendTicketWithdrawn'
@@ -414,6 +416,19 @@ export const EMAIL_FORMATS: EmailFormat[] = [
             { itemId: 'tshirt', name: 'T-shirt', optionId: 'et-al', optionLabel: 'Et al.', size: 'L', quantity: 1, unitPriceCents: 3500 },
           ],
         }),
+      ),
+    ],
+  },
+  {
+    id: 'merch-link',
+    name: 'Merch link',
+    template: 'merch-link',
+    sender: 'sendMerchLink',
+    when: 'When a ticket holder opens the merch page without their link and asks for it with Find my ticket. Sent only if that address holds a ticket.',
+    to: 'The ticket holder',
+    variants: [
+      v('default', 'Default', () =>
+        merchLinkMessage({ ...purchase(), merchUrl: 'https://www.knowledgegraph.tech/tickets/merch?t=SAMPLE' }),
       ),
     ],
   },

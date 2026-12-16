@@ -146,9 +146,9 @@ describe('what the email may use', () => {
 describe('the ticket confirmation with a button', () => {
   it('draws a bulletproof navy button under the intro, before the order details', () => {
     const m = purchaseConfirmationMessage(base, null, null, wording({ intro: 'Hi {firstName}, merch is open.', ...merch }));
-    const button = wordingButtonHtml(merch);
+    const button = wordingButtonHtml(merch, ORDER_URL);
     expect(button).toMatch(/^<table role="presentation"[^>]*><tr><td [^>]*bgcolor="#1c2b4a"[^>]*style="background:#1c2b4a;/);
-    expect(button).toContain('<a href="https://www.knowledgegraph.tech/tickets/merch" target="_blank" rel="noopener" style="display:inline-block;padding:12px 24px;');
+    expect(button).toContain('<a href="https://www.knowledgegraph.tech/tickets/merch?t=tok" target="_blank" rel="noopener" style="display:inline-block;padding:12px 24px;');
     expect(button).toContain('color:#ffffff;text-decoration:none;');
     expect(button).toContain('>Shop KGC merch</a></td></tr></table>');
     const at = m.html.indexOf(button);
@@ -159,20 +159,20 @@ describe('the ticket confirmation with a button', () => {
 
   it('resolves a path against www even when the ticket link is on another site', () => {
     const m = purchaseConfirmationMessage(base, null, null, wording(merch));
-    expect(m.html).toContain('href="https://www.knowledgegraph.tech/tickets/merch"');
-    expect(m.html).not.toContain('href="https://staging.knowledgegraph.tech/tickets/merch"');
+    expect(m.html).toContain('href="https://www.knowledgegraph.tech/tickets/merch?t=tok"');
+    expect(m.html).not.toContain('href="https://staging.knowledgegraph.tech/tickets/merch');
   });
 
   it('adds a plain-text line under the intro', () => {
     const m = purchaseConfirmationMessage(base, null, null, wording({ intro: 'Merch is open.', ...merch }));
-    expect(m.text.startsWith('Merch is open.\n\nShop KGC merch: https://www.knowledgegraph.tech/tickets/merch\n\nAttendee:')).toBe(true);
+    expect(m.text.startsWith('Merch is open.\n\nShop KGC merch: https://www.knowledgegraph.tech/tickets/merch?t=tok\n\nAttendee:')).toBe(true);
     expect(wordingButtonText(merch)).toBe('Shop KGC merch: https://www.knowledgegraph.tech/tickets/merch');
   });
 
   it('goes under the built-in intro when the intro is blank', () => {
     const m = purchaseConfirmationMessage(base, null, null, wording(merch));
     expect(m.html.indexOf('Shop KGC merch')).toBeGreaterThan(m.html.indexOf("you're registered. Here are the details."));
-    expect(m.text).toContain("you're registered for the Knowledge Graph Conference.\n\nShop KGC merch: https://www.knowledgegraph.tech/tickets/merch\n\nAttendee:");
+    expect(m.text).toContain("you're registered for the Knowledge Graph Conference.\n\nShop KGC merch: https://www.knowledgegraph.tech/tickets/merch?t=tok\n\nAttendee:");
   });
 
   it('is absent, byte for byte, when blank, half filled or refused', () => {
@@ -208,7 +208,7 @@ describe('the ticket confirmation with a button', () => {
 
   it('shows in the dashboard preview, outside the greyed parts', () => {
     const preview = purchaseConfirmationMessage(base, null, null, wording(merch), { markLocked: true });
-    const at = preview.html.indexOf(wordingButtonHtml(merch));
+    const at = preview.html.indexOf(wordingButtonHtml(merch, ORDER_URL));
     expect(at).toBeGreaterThan(-1);
     expect(at).toBeLessThan(preview.html.indexOf('Always included'));
   });

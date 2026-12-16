@@ -12,6 +12,7 @@ import {
   cleanMessage,
   isAllowedButtonUrl,
   noteButtonHref,
+  personalMerchHref,
   readConfirmationNoteDoc,
   usableNote,
 } from './confirmation-note.js';
@@ -191,11 +192,12 @@ describe('the ticket confirmation with a note', () => {
     expect(block).toBeLessThan(m.html.indexOf('Bring your team'));
     expect(m.html).toContain('Merch is open.<br>Socks and shirts.</p>');
     expect(m.html).toContain('>Pick up at the desk.</p>');
-    expect(m.html).toContain('href="https://www.knowledgegraph.tech/tickets/merch"');
+    // The buyer's own merch page, carrying their ticket token (T582).
+    expect(m.html).toContain('href="https://www.knowledgegraph.tech/tickets/merch?t=tok"');
     expect(m.html).toContain('>Shop merch</a>');
 
     const t = m.text;
-    expect(t).toContain('your ticket.\n\nMerch is open.\nSocks and shirts.\n\nPick up at the desk.\n\nShop merch: https://www.knowledgegraph.tech/tickets/merch\n\nBring your team');
+    expect(t).toContain('your ticket.\n\nMerch is open.\nSocks and shirts.\n\nPick up at the desk.\n\nShop merch: https://www.knowledgegraph.tech/tickets/merch?t=tok\n\nBring your team');
     // Fixed parts are untouched.
     const plain = purchaseConfirmationMessage(base, invite());
     expect(m.subject).toBe(plain.subject);
@@ -226,7 +228,7 @@ describe('the ticket confirmation with a note', () => {
     expect(m.html).toContain('&lt;b&gt;Go&lt;/b&gt;&quot;</a>');
     // The query is URL-encoded by the URL parser and then HTML-escaped: no quote can close the attribute.
     const href = m.html.match(/<a href="([^"]*)" style="display:inline-block;background:#1c2b4a;color:#ffffff;text-decoration:none;padding:11px 22px;border-radius:4px;font-size:15px;font-weight:600;">&lt;b&gt;/)?.[1];
-    expect(href).toBe('https://www.knowledgegraph.tech/tickets/merch?a=1&amp;b=%22%3E%3Cscript%3E');
+    expect(href).toBe('https://www.knowledgegraph.tech/tickets/merch?a=1&amp;b=%22%3E%3Cscript%3E&amp;t=tok');
   });
 
   it('never renders a refused link, even if one was stored by hand', () => {
@@ -287,7 +289,7 @@ describe('sending the ticket confirmation', () => {
     const [withNote] = await capture(() => sendPurchaseConfirmation(on.store, input));
     expect(on.reads).toContain('settings/confirmationNote');
     expect(withNote.html).toContain('Merch is open.');
-    expect(withNote.text).toContain('Shop merch: https://www.knowledgegraph.tech/tickets/merch');
+    expect(withNote.text).toContain('Shop merch: https://www.knowledgegraph.tech/tickets/merch?t=tok');
 
     const off = storeWith({ enabled: false, message: 'Merch is open.', buttonLabel: 'Shop merch', buttonUrl: '/tickets/merch' });
     const [plain] = await capture(() => sendPurchaseConfirmation(off.store, input));
@@ -308,5 +310,52 @@ describe('sending the ticket confirmation', () => {
     expect(test.html).toContain('Draft words');
     expect(test.html).not.toContain('Saved words');
     expect(saved.logged[0]).toMatchObject({ template: 'purchase-confirmation', actor: 'ada@example.com', status: 'sent' });
+  });
+});
+
+describe('personalMerchHref (T582)', () => {
+  const order = 'https://www.knowledgegraph.tech/order/abc.def_1';
+  it("turns our plain merch page into the buyer's own", () => {
+    expect(personalMerchHref('https://www.knowledgegraph.tech/tickets/merch', order)).toBe(
+      'https://www.knowledgegraph.tech/tickets/merch?t=abc.def_1',
+    );
+    expect(personalMerchHref('https://www.knowledgegraph.tech/tickets/merch/', order)).toBe(
+      'https://www.knowledgegraph.tech/tickets/merch/?t=abc.def_1',
+    );
+    // Typed with the bare domain, or on another of our hosts.
+    expect(personalMerchHref('https://knowledgegraph.tech/tickets/merch?utm_source=email', order)).toBe(
+      'https://knowledgegraph.tech/tickets/merch?utm_source=email&t=abc.def_1',
+    );
+    expect(personalMerchHref('http://localhost:3200/tickets/merch', 'http://localhost:3200/order/x%2Fy')).toBe(
+      'http://localhost:3200/tickets/merch?t=x%2Fy',
+    );
+  });
+
+  it('leaves every other link alone', () => {
+    for (const href of [
+      'https://www.knowledgegraph.tech/tickets',
+      'https://www.knowledgegraph.tech/tickets/merchandise',
+      'https://shop.example.com/tickets/merch',
+      'https://evilknowledgegraph.tech/tickets/merch',
+      'https://www.knowledgegraph.tech/tickets/merch?t=someone-else',
+    ]) {
+      expect(personalMerchHref(href, order)).toBe(href);
+    }
+    expect(personalMerchHref('https://www.knowledgegraph.tech/tickets/merch', undefined)).toBe(
+      'https://www.knowledgegraph.tech/tickets/merch',
+    );
+    expect(personalMerchHref('https://www.knowledgegraph.tech/tickets/merch', 'https://www.knowledgegraph.tech/tickets')).toBe(
+      'https://www.knowledgegraph.tech/tickets/merch',
+    );
+    expect(personalMerchHref('not a url', order)).toBe('not a url');
+  });
+
+  it('gives two buyers two different links from the same button', () => {
+    const note = { message: 'Merch is open.', buttonLabel: 'Shop merch', buttonUrl: '/tickets/merch' };
+    const a = purchaseConfirmationMessage({ ...base, orderUrl: 'https://www.knowledgegraph.tech/order/tokA' }, null, note);
+    const b = purchaseConfirmationMessage({ ...base, orderUrl: 'https://www.knowledgegraph.tech/order/tokB' }, null, note);
+    expect(a.html).toContain('/tickets/merch?t=tokA"');
+    expect(b.html).toContain('/tickets/merch?t=tokB"');
+    expect(a.text).toContain('Shop merch: https://www.knowledgegraph.tech/tickets/merch?t=tokA');
   });
 });

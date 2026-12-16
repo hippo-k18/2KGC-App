@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { money, salesSummary } from '@/lib/commerce';
 import { payoutSummary } from '@/lib/payouts';
-import { stripeEnabled, stripeIsLive } from '@/lib/stripe';
+import { stripeDashboardUrl, stripeEnabled, stripeIsLive } from '@/lib/stripe';
 import { Banner, GapPanel, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../ui';
 import { wrapCol } from '../wrap-col';
 
@@ -37,7 +37,7 @@ export default async function PayoutPage() {
 
   const [payouts, sales] = await Promise.all([payoutSummary(12), salesSummary()]);
 
-  const dashboardUrl = `https://dashboard.stripe.com/${stripeIsLive() ? '' : 'test/'}payouts`;
+  const dashboardUrl = stripeDashboardUrl('payouts');
   const failed = payouts.payouts.filter((p) => p.status === 'failed');
 
   return (

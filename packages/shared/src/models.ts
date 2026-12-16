@@ -2396,6 +2396,8 @@ export interface EmailLogDoc {
     | "extra-added"
     /** Merch bought on its own from `/tickets/merch` (T380). */
     | "merch-confirmation"
+    /** "Find my ticket" on the merch page: the holder's own merch link (T582). */
+    | "merch-link"
     | "invoice-raised"
     | "refund-confirmation"
     /**

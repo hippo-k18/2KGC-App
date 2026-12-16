@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { ROUTES } from '@/lib/nav';
-import { stripeEnabled, stripeIsLive } from '@/lib/stripe';
+import { stripeDashboardUrl, stripeEnabled, stripeIsLive } from '@/lib/stripe';
 import { Banner, PageHeader, Panel, Tag } from '../../ui';
 
 export const dynamic = 'force-dynamic';
@@ -50,7 +50,7 @@ const SETTINGS = [
 
 export default async function BillingInformationPage() {
   await requireOrganizer();
-  const base = `https://dashboard.stripe.com/${stripeIsLive() ? '' : 'test/'}`;
+  const base = stripeDashboardUrl('');
 
   return (
     <>

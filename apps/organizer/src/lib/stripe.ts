@@ -1,6 +1,9 @@
 import 'server-only';
 
 import Stripe from 'stripe';
+import { isLiveStripeKey, stripeDashboardLink } from './stripe-core';
+
+export { isLiveStripeKey } from './stripe-core';
 
 /**
  * Stripe, from the organizer side.
@@ -90,19 +93,24 @@ export function discountsStripe(): Stripe {
 }
 
 export function discountsAreLive(): boolean {
-  return /^(sk|rk)_live_/.test(process.env.STRIPE_DISCOUNTS_KEY ?? '');
+  return isLiveStripeKey(process.env.STRIPE_DISCOUNTS_KEY);
 }
 
 export function stripeIsLive(): boolean {
-  return (process.env.STRIPE_SECRET_KEY ?? '').startsWith('sk_live_');
+  return isLiveStripeKey(process.env.STRIPE_SECRET_KEY);
+}
+
+/** A page of the Stripe dashboard, in live or test mode to match the key. */
+export function stripeDashboardUrl(path: string): string {
+  return stripeDashboardLink(path, stripeIsLive());
 }
 
 /** Deep link to a payment in the Stripe dashboard, test or live as appropriate. */
 export function stripePaymentUrl(paymentIntentId: string): string {
-  return `https://dashboard.stripe.com/${stripeIsLive() ? '' : 'test/'}payments/${paymentIntentId}`;
+  return stripeDashboardUrl(`payments/${paymentIntentId}`);
 }
 
 /** Deep link to an invoice in the Stripe dashboard. */
 export function stripeInvoiceUrl(invoiceId: string): string {
-  return `https://dashboard.stripe.com/${stripeIsLive() ? '' : 'test/'}invoices/${invoiceId}`;
+  return stripeDashboardUrl(`invoices/${invoiceId}`);
 }

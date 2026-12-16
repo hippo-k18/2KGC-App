@@ -10759,6 +10759,52 @@ body:has([data-home-venue]) .venue-home {
   margin: 0 0 12px;
 }
 
+/* /tickets/merch without a ticket link (T582): what is on sale, then Find my ticket. */
+.merch-item-static {
+  padding-bottom: 12px;
+}
+
+.merch-item-static .merch-name {
+  margin-bottom: 4px;
+}
+
+.merch-detail {
+  margin: 0;
+}
+
+.merch-find {
+  margin: 28px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+
+.merch-find .hint {
+  margin: 0 0 12px;
+}
+
+.merch-find-row {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+}
+
+.merch-find-row .field {
+  flex: 1;
+  margin: 0;
+}
+
+@media (max-width: 520px) {
+  .merch-find-row {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+/* The promo code on the merch form (T582). */
+.merch-promo {
+  margin: 4px 0 16px;
+}
+
 
 .merch-item {
   display: flex;

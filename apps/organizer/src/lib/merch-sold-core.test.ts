@@ -79,3 +79,12 @@ describe('merchSoldCsv', () => {
     expect(body).toContain('\t+1 pack,\t@cmd,,1');
   });
 });
+
+describe('a free T-shirt from a promo code (T582)', () => {
+  it('is on the pickup list and its CSV under its design and size, like any other shirt', () => {
+    const free = { ...shirt('Graph', 'M'), unitPriceCents: 0, promotionCode: 'ALUMNI' };
+    const sold = merchSold([{ status: 'paid', merch: [shirt('Graph', 'M'), free] }]);
+    expect(sold.rows).toEqual([{ itemId: 'tshirt', name: 'T-shirt', optionLabel: 'Graph', size: 'M', quantity: 2 }]);
+    expect(lines(merchSoldCsv(sold))).toContain('T-shirt,Graph,M,2');
+  });
+});

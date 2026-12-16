@@ -5,8 +5,17 @@ import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { demoCheckoutAllowed } from '@/lib/demo-checkout';
 import { brandingSettings, ticketSalesOpen } from '@/lib/data';
-import { MERCH_PICKUP_NOTE, buyerFeeCents, merchTotalCents, type MerchLine } from '@kgc/shared';
-import { MERCH_SAVE_FAILED, merchFromForm, merchLineItem, merchMetadata, recordMerchCart } from '@/lib/merch-checkout';
+import { buyerFeeCents, merchTotalCents, type MerchLine } from '@kgc/shared';
+import {
+  MERCH_SAVE_FAILED,
+  merchFromForm,
+  merchLineItem,
+  merchMetadata,
+  merchProductIds,
+  merchSummary,
+  recordMerchCart,
+} from '@/lib/merch-checkout';
+import { activeMerch } from '@/lib/merch';
 import { fulfilOrder } from '@/lib/fulfil-order';
 import { mintOrderToken } from '@/lib/order-token';
 import { siteOrigin, stripe, stripeEnabled } from '@/lib/stripe';
@@ -531,6 +540,12 @@ export async function startCheckout(
    */
   let useProducts = true;
   /**
+   * Merch items with a Stripe product of their own sell as it, so a promo code
+   * limited to the T-shirt (the alumni code, T582) comes off the shirt and
+   * nothing else. Read only when the cart has merch.
+   */
+  const merchProducts = merch.length > 0 ? merchProductIds(await activeMerch()) : new Map<string, string>();
+  /**
    * Card, and Link (Stripe's saved-card wallet), and nothing slower (T257 #3).
    *
    * With no list the methods came from the shared account's dashboard settings,
@@ -581,7 +596,9 @@ export async function startCheckout(
           };
         }),
         ...(feeCents > 0 ? [feeLine(feeCents, primary)] : []),
-        ...merch.map((line) => merchLineItem(line, primary.currency)),
+        ...merch.map((line) =>
+          merchLineItem(line, primary.currency, useProducts ? merchProducts.get(line.itemId) : undefined),
+        ),
       ],
 
       /**
@@ -622,7 +639,7 @@ export async function startCheckout(
                     ? `Group rate: ${GROUP_RATE_PERCENT}% off each in-person ticket is already in these prices ` +
                       `(${GROUP_RATE_MIN_SEATS} or more in-person tickets).`
                     : '',
-                  merch.length > 0 ? `Merch: ${MERCH_PICKUP_NOTE}` : '',
+                  merch.length > 0 ? merchSummary(merch, 1200 - 300) : '',
                 ]
                   .filter(Boolean)
                   .join(' '),
@@ -696,7 +713,9 @@ export async function startCheckout(
        * only loss is that a code limited to that product will not apply, which
        * errs toward full price rather than a discount nobody meant to give.
        */
-      if (!lines.some((line) => tiers.get(line.tierId)?.stripeProductId)) throw err;
+      if (!lines.some((line) => tiers.get(line.tierId)?.stripeProductId) && !merch.some((l) => merchProducts.has(l.itemId))) {
+        throw err;
+      }
       console.error('[checkout] Stripe refused a ticket product; retrying without products', err);
       useProducts = false;
       session = await create();

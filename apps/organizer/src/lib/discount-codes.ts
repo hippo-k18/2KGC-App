@@ -1,7 +1,13 @@
 import 'server-only';
 
 import { FieldValue } from 'firebase-admin/firestore';
-import { COLLECTIONS, EVENT_ID, type TicketTypeDoc } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, MERCH_PICKUP_NOTE, type MerchItemDoc, type TicketTypeDoc } from '@kgc/shared';
+import {
+  describeFreeItemCode,
+  freeItemCouponParams,
+  freeItemPromoMetadata,
+  type FreeItemTarget,
+} from './discount-codes-core';
 import { db } from './firestore';
 import { discountsStripe as stripe } from './stripe';
 
@@ -57,6 +63,8 @@ export interface DiscountCodeRow {
    */
   appliesTo: string[];
   createdAt: string;
+  /** Set on a free-item code (T582) whose amount no longer covers the item's price. */
+  warning?: string;
 }
 
 function describeCoupon(coupon: {
@@ -88,7 +96,7 @@ export function isKgcCode(p: { metadata?: Record<string, string> | null }): bool
  * Every page is read, not just the first 100.
  */
 export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
-  const [all, products] = await Promise.all([
+  const [all, products, merch] = await Promise.all([
     stripe()
       .promotionCodes.list({
         limit: 100,
@@ -96,6 +104,7 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
       })
       .autoPagingToArray({ limit: 5000 }),
     productNames(),
+    merchTargets(),
   ]);
 
   return all
@@ -136,6 +145,13 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
           (coupon?.applies_to?.products ?? []).map((id) => products.get(id) ?? 'a deleted ticket'),
         ),
       ];
+      // A free T-shirt (T582) reads as one, not as "$35.00 off a deleted ticket".
+      const free = describeFreeItemCode({
+        metadata: p.metadata,
+        eventId: EVENT_ID,
+        amountOffCents: coupon?.amount_off,
+        items: merch,
+      });
 
       return {
         id: p.id,
@@ -143,13 +159,14 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
         // A code is usable only if both it and its coupon are active — an
         // expired coupon leaves an "active" code that fails at checkout.
         active: p.active && (coupon?.valid ?? false),
-        discount: coupon ? describeCoupon(coupon) : 'unknown',
+        discount: free ? free.discount : coupon ? describeCoupon(coupon) : 'unknown',
         timesRedeemed: p.times_redeemed ?? 0,
         maxRedemptions: p.max_redemptions ?? undefined,
         expiresAt: p.expires_at ? new Date(p.expires_at * 1000).toISOString() : undefined,
         restrictions,
-        appliesTo,
+        appliesTo: free ? free.appliesTo : appliesTo,
         createdAt: new Date(p.created * 1000).toISOString(),
+        ...(free?.warning ? { warning: free.warning } : {}),
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -165,6 +182,48 @@ export interface CreateDiscountInput {
   expiresAt?: Date;
   /** `ticketTypes` ids the code is limited to. Empty means every ticket. */
   tierIds: string[];
+  /**
+   * A merch item to give away instead (T582): one free per order, at ticket
+   * checkout and on the merch page. The discount fields and tiers are then
+   * ignored.
+   */
+  freeItemId?: string;
+}
+
+/** This event's merch items, for free-item codes. */
+export async function merchTargets(): Promise<FreeItemTarget[]> {
+  const snap = await db().collection(COLLECTIONS.merchItems).where('eventId', '==', EVENT_ID).get();
+  return snap.docs.map((d) => {
+    const m = d.data() as MerchItemDoc;
+    return { id: d.id, name: m.name, priceCents: m.priceCents, currency: m.currency || 'usd' };
+  });
+}
+
+/**
+ * The Stripe product a merch item sells as, creating it the first time
+ * (T582). The website sells the item as this product from then on, which is
+ * what lets a code limited to it match the item's line and nothing else.
+ * Idempotent by item id, like a tier's product.
+ */
+async function ensureMerchProduct(itemId: string): Promise<{ productId: string; item: FreeItemTarget }> {
+  const s = stripe();
+  const ref = db().collection(COLLECTIONS.merchItems).doc(itemId);
+  const m = (await ref.get()).data() as MerchItemDoc | undefined;
+  if (!m || m.eventId !== EVENT_ID) throw new Error('That merch item no longer exists.');
+  if (!Number.isInteger(m.priceCents) || m.priceCents <= 0) throw new Error(`Give the ${m.name} a price first.`);
+  const fields = { name: `KGC 2027 merch: ${m.name}`, description: MERCH_PICKUP_NOTE, tax_code: 'txcd_99999999' };
+  let productId = m.stripeProductId;
+  if (productId) {
+    await s.products.update(productId, { ...fields, active: true });
+  } else {
+    const product = await s.products.create(
+      { ...fields, metadata: { kgcEvent: EVENT_ID, merchItemId: itemId } },
+      { idempotencyKey: `kgc-merch-product-${EVENT_ID}-${itemId}` },
+    );
+    productId = product.id;
+    await ref.update({ stripeProductId: productId, updatedAt: FieldValue.serverTimestamp() });
+  }
+  return { productId, item: { id: itemId, name: m.name, priceCents: m.priceCents, currency: m.currency || 'usd' } };
 }
 
 /** Stripe product id → ticket name, for the tiers that have a product. */
@@ -235,6 +294,19 @@ async function ensureProducts(tierIds: string[]): Promise<string[]> {
  */
 export async function createDiscountCode(input: CreateDiscountInput): Promise<string> {
   const s = stripe();
+  if (input.freeItemId) {
+    const { productId, item } = await ensureMerchProduct(input.freeItemId);
+    const code = input.code.toUpperCase();
+    const freeCoupon = await s.coupons.create(freeItemCouponParams(item, productId, code, EVENT_ID));
+    const freePromo = await s.promotionCodes.create({
+      promotion: { type: 'coupon', coupon: freeCoupon.id },
+      code,
+      max_redemptions: input.maxRedemptions,
+      expires_at: input.expiresAt ? Math.floor(input.expiresAt.getTime() / 1000) : undefined,
+      metadata: freeItemPromoMetadata(item.id, EVENT_ID),
+    });
+    return freePromo.code;
+  }
   const products = input.tierIds.length ? await ensureProducts(input.tierIds) : [];
 
   const coupon = await s.coupons.create({

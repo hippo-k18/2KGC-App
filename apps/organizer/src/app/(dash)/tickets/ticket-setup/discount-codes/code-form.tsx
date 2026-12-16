@@ -13,11 +13,15 @@ import { createDiscountCodeAction, type CodeState } from './actions';
  */
 export function CodeForm({
   tickets,
+  merchItems = [],
 }: {
   tickets: { id: string; name: string; hidden: boolean }[];
+  /** Merch a code can give one of free (T582). */
+  merchItems?: { id: string; name: string; price: string }[];
 }) {
   const [state, action] = useActionState<CodeState, FormData>(createDiscountCodeAction, {});
-  const [kind, setKind] = useState<'percent' | 'amount'>('percent');
+  const [kind, setKind] = useState<'percent' | 'amount' | 'free-item'>('percent');
+  const free = kind === 'free-item';
   const [code, setCode] = useState('');
 
   return (
@@ -59,27 +63,48 @@ export function CodeForm({
           <select
             name="kind"
             value={kind}
-            onChange={(e) => setKind(e.target.value as 'percent' | 'amount')}
-            style={{ maxWidth: 150 }}
+            onChange={(e) => setKind(e.target.value as 'percent' | 'amount' | 'free-item')}
+            style={{ maxWidth: 170 }}
           >
             <option value="percent">Percentage off</option>
             <option value="amount">Fixed amount off</option>
+            {merchItems.length > 0 && <option value="free-item">One free merch item</option>}
           </select>
-          <input
-            id="value"
-            name="value"
-            required
-            inputMode="decimal"
-            placeholder={kind === 'percent' ? '25' : '200'}
-            style={{ maxWidth: 120 }}
-          />
+          {free ? (
+            <select id="value" name="freeItem" required defaultValue="" style={{ maxWidth: 220 }}>
+              <option value="" disabled>
+                Choose an item
+              </option>
+              {merchItems.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name} ({m.price})
+                </option>
+              ))}
+            </select>
+          ) : (
+            <input
+              id="value"
+              name="value"
+              required
+              inputMode="decimal"
+              placeholder={kind === 'percent' ? '25' : '200'}
+              style={{ maxWidth: 120 }}
+            />
+          )}
           <span className="muted" style={{ fontSize: 13 }}>
-            {kind === 'percent' ? '% off the ticket' : 'US dollars off: enter whole dollars'}
+            {free ? '100% off one per order' : kind === 'percent' ? '% off the ticket' : 'US dollars off: enter whole dollars'}
           </span>
         </div>
+        {free && (
+          <p className="muted" style={{ fontSize: 12 }}>
+            One free on each order, in any design and size. The ticket and other merch keep their price.
+            Works at ticket checkout when buying one ticket, and on the merch page for people who already have a
+            ticket. The pickup list counts the free ones like any other.
+          </p>
+        )}
       </div>
 
-      <fieldset className="whova-form-row" style={{ border: 0, margin: 0, padding: 0 }}>
+      <fieldset className="whova-form-row" style={{ border: 0, margin: 0, padding: 0, display: free ? 'none' : undefined }}>
         <legend className="whova-form-label">Applies to</legend>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px 18px' }}>
           {tickets.map((t) => (
@@ -109,7 +134,8 @@ export function CodeForm({
           name="maxRedemptions"
           type="number"
           min={1}
-          placeholder="Unlimited"
+          placeholder={free ? 'Required' : 'Unlimited'}
+          required={free}
           style={{ maxWidth: 160 }}
         />
         {/*
@@ -118,7 +144,9 @@ export function CodeForm({
           of it is a revenue figure that does not add up.
         */}
         <p className="muted" style={{ fontSize: 12 }}>
-          Blank for unlimited. Set a limit on any code you share outside the team.
+          {free
+            ? 'How many free items this code can give away in total, such as the number of shirts ordered.'
+            : 'Blank for unlimited. Set a limit on any code you share outside the team.'}
         </p>
       </div>
 
