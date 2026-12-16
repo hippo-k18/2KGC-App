@@ -79,6 +79,13 @@ beforeEach(async () => {
     await setDoc(doc(db, 'sessions/off/questions/qA'), {
       eventId: EVENT, authorId: A, body: 'How?', state: 'pending', answered: false, upvoteCount: 0, createdAt: Timestamp.now(),
     });
+    // The same author's own questions on the switched-on session: pending
+    // and hidden, so the self-approve tests below act on real documents.
+    for (const [id, state] of [['qA', 'pending'], ['qH', 'hidden']]) {
+      await setDoc(doc(db, `sessions/auto/questions/${id}`), {
+        eventId: EVENT, authorId: A, body: 'Mine', state, answered: false, upvoteCount: 0, createdAt: Timestamp.now(),
+      });
+    }
     await setDoc(doc(db, 'sessions/off/polls/p1'), {
       eventId: EVENT, question: 'Yes?', options: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }],
       open: true, tallies: { a: 0, b: 0 }, totalVotes: 0,
@@ -163,9 +170,16 @@ describe('Approve questions automatically', () => {
     await assertSucceeds(getDoc(doc(asB(), 'sessions/auto/questions/n1')));
   });
 
-  it('does not let an author approve their own pending question afterwards', async () => {
+  it('does not let an author approve or un-hide their own question afterwards, switch or not', async () => {
     await assertFails(updateDoc(doc(asA(), 'sessions/off/questions/qA'), { state: 'approved' }));
+    // Real documents on the switched-on session, so a refusal here is the
+    // rule refusing and not a missing document.
+    await assertSucceeds(getDoc(doc(asA(), 'sessions/auto/questions/qA')));
     await assertFails(updateDoc(doc(asA(), 'sessions/auto/questions/qA'), { state: 'approved' }));
+    await assertFails(updateDoc(doc(asA(), 'sessions/auto/questions/qH'), { state: 'approved' }));
+    await assertFails(setDoc(doc(asA(), 'sessions/auto/questions/qA'), question(A, 'approved')));
+    // While the body edit the author is allowed still goes through.
+    await assertSucceeds(updateDoc(doc(asA(), 'sessions/auto/questions/qA'), { body: 'Mine, edited', editedAt: serverTimestamp() }));
   });
 
   it('does not let a client turn the switch on', async () => {

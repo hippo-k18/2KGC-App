@@ -17,8 +17,8 @@
  *    `firestore.rules` allows that only when the session says
  *    `qaAutoApprove == true`. That is instant.
  * 2. A phone on an older build still files it `pending`. The dashboard's
- *    once-a-minute poll timer also sweeps pending questions on switched-on
- *    sessions every few seconds (`scripts/src/lib/qa-auto-approve.ts`), so
+ *    poll timer sweeps pending questions on switched-on sessions on its
+ *    5-second tick (`scripts/src/lib/qa-auto-approve.ts`), so
  *    those appear a few seconds later.
  *
  * The word filter applies either way: it is on the create rule, whatever the

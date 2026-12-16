@@ -144,8 +144,12 @@ export async function runLiveTallyLoop(
     sleep?: (ms: number) => Promise<void>;
     /**
      * Other work on the same tick (T597: the Q&A auto-approve sweep), so it
-     * shares this timer instead of needing its own. Its failure is its own:
-     * it never stops the tally.
+     * shares this timer instead of needing its own. It never holds up the
+     * tally: it is started beside the tick and not awaited, a new one is
+     * started only once the last has finished (a slow one skips ticks rather
+     * than piling up), and the loop waits for the last one only after the
+     * final tick. The hook is expected to bound itself in time (the sweep
+     * stops starting work after its deadline). A throw counts as 0.
      */
     onTick?: () => Promise<number>;
   } = {},
@@ -157,13 +161,21 @@ export async function runLiveTallyLoop(
 
   const start = now();
   const out: TallyLoopResult = { ticks: 0, written: 0, failed: 0, maxLive: 0, extra: 0 };
+  let inFlight: Promise<void> | null = null;
+  const startHook = () => {
+    if (!opts.onTick || inFlight) return;
+    inFlight = opts
+      .onTick()
+      .catch(() => 0)
+      .then((n) => {
+        out.extra += n;
+        inFlight = null;
+      });
+  };
   for (;;) {
     const tickStart = now();
-    const [r, extra] = await Promise.all([
-      tallyLivePolls(db, { now: tickStart, eventId: opts.eventId }),
-      opts.onTick ? opts.onTick().catch(() => 0) : Promise.resolve(0),
-    ]);
-    out.extra += extra;
+    startHook();
+    const r = await tallyLivePolls(db, { now: tickStart, eventId: opts.eventId });
     out.ticks++;
     out.written += r.written;
     out.failed += r.failed;
@@ -172,5 +184,6 @@ export async function runLiveTallyLoop(
     if (next - start >= durationMs) break;
     await sleep(Math.max(0, next - now()));
   }
+  if (inFlight) await inFlight;
   return out;
 }
