@@ -1,10 +1,14 @@
 'use server';
 
+import { randomBytes } from 'node:crypto';
 import { revalidatePath } from 'next/cache';
 import { appendAudit } from '@/lib/audit';
 import { requireOrganizer } from '@/lib/auth';
-import { createDiscountCode, setDiscountCodeActive } from '@/lib/discount-codes';
+import { createDiscountCode, remakeFreeItemCode, setDiscountCodeActive } from '@/lib/discount-codes';
+import { RemakeFailed, remakeErrorMessage } from '@/lib/discount-codes-core';
+import { claimRemake, finishRemake } from '@/lib/discount-code-remake-lock';
 import { recordError } from '@/lib/errors';
+import { db } from '@/lib/firestore';
 import { ROUTES } from '@/lib/nav';
 import { discountsEnabled } from '@/lib/stripe';
 import { fromWallClock } from '@/lib/time';
@@ -46,7 +50,7 @@ export async function createDiscountCodeAction(
     return { error: 'Use 3–40 letters, digits, hyphens or underscores, no spaces.' };
   }
 
-  // One free merch item per order (T582): no amount to type, and a cap is required.
+  // One free merch item (T582): no amount to type, and a cap is required.
   const freeItemId = kind === 'free-item' ? String(formData.get('freeItem') ?? '').trim() : '';
   if (kind === 'free-item' && !freeItemId) return { error: 'Choose the merch item this code gives away.' };
   if (kind === 'free-item' && maxRaw === '') {
@@ -135,4 +139,68 @@ export async function toggleDiscountCodeAction(formData: FormData): Promise<void
   }
 
   revalidatePath(ROUTES.discountCodes);
+}
+
+export interface RemakeState {
+  ok?: boolean;
+  message?: string;
+  error?: string;
+}
+
+/**
+ * "Remake code" on a free-item code whose amount no longer matches the item's
+ * price (T594): same code text, the item's price now, what is left of the cap.
+ *
+ * Says what happened (T601): a refusal (expired, used up, already matching),
+ * a Stripe failure, and above all a failed rollback that left the old code
+ * switched off. One remake per code at a time, so a double click cannot run
+ * two (`discount-code-remake-lock.ts`).
+ */
+export async function remakeFreeItemCodeAction(_prev: RemakeState, formData: FormData): Promise<RemakeState> {
+  const actor = await requireOrganizer();
+  const id = String(formData.get('id') ?? '').trim();
+  if (!id) return { error: 'No code was named.' };
+  if (!discountsEnabled()) return { error: 'No Stripe discount key is configured, so codes cannot be remade from here.' };
+
+  const nonce = randomBytes(12).toString('hex');
+  let claim;
+  try {
+    claim = await claimRemake(db(), id, nonce, Date.now());
+  } catch (err) {
+    recordError('discountCode.remake', err);
+    return { error: 'Could not start the remake just now. Nothing was changed. Please try again.' };
+  }
+  if (claim === 'running') return { error: 'This code is already being remade. Wait a moment and reload the page.' };
+  if (claim === 'done') {
+    revalidatePath(ROUTES.discountCodes);
+    return { ok: true, message: 'This code has already been remade. Reload the page to see the new one.' };
+  }
+
+  let code: string;
+  try {
+    code = await remakeFreeItemCode(id);
+  } catch (err) {
+    recordError('discountCode.remake', err);
+    await finishRemake(db(), id, nonce, null).catch((e) => recordError('discountCode.remake', e));
+    /*
+     * Not when the old code was left off: a refresh would re-render the list
+     * under the button and could drop the one message that says so (T601).
+     * The message asks for a reload instead.
+     */
+    if (!(err instanceof RemakeFailed && err.oldCodeOff)) revalidatePath(ROUTES.discountCodes);
+    return { error: remakeErrorMessage(err) };
+  }
+  await finishRemake(db(), id, nonce, code).catch((e) => recordError('discountCode.remake', e));
+
+  await appendAudit({
+    actor,
+    action: 'discountCode.remake',
+    targetPath: `stripe/promotionCodes/${id}`,
+    targetId: id,
+    before: { id },
+    after: { code, remadeFrom: id },
+  });
+
+  revalidatePath(ROUTES.discountCodes);
+  return { ok: true, message: `Remade ${code} at today's price. The old code is off.` };
 }

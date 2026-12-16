@@ -7,6 +7,7 @@ import {
   EVENT_ID,
   MERCH_PICKUP_NOTE,
   merchLineLabel,
+  merchStripeUnits,
   merchTotalCents,
   priceMerchCart,
   type MerchItem,
@@ -46,9 +47,9 @@ export async function merchFromForm(form: FormData, currency: string): Promise<M
  * name, without the design and size, so `merchSummary` puts those in the
  * note under the pay button.
  */
-export function merchLineItem(line: MerchLine, currency: string, productId?: string) {
+export function merchLineItem(line: MerchLine, currency: string, productId?: string, quantity = line.quantity) {
   return {
-    quantity: line.quantity,
+    quantity,
     price_data: {
       currency,
       unit_amount: line.unitPriceCents,
@@ -64,6 +65,17 @@ export function merchLineItem(line: MerchLine, currency: string, productId?: str
           }),
     },
   };
+}
+
+/**
+ * The cart's Stripe lines. Only one unit of an item ever sells as its product,
+ * so a free-item code takes one item off and never more (`merchStripeUnits`,
+ * T594). Without products (`useProducts` off) every line is inline, as before.
+ */
+export function merchLineItems(merch: readonly MerchLine[], currency: string, products?: ReadonlyMap<string, string>) {
+  return merchStripeUnits(merch, products ?? new Map()).map((u) =>
+    merchLineItem(u.line, currency, u.productId, u.quantity),
+  );
 }
 
 /** Merch item id → its Stripe product, for the items that have one. */

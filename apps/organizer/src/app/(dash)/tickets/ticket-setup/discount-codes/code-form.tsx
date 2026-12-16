@@ -92,14 +92,15 @@ export function CodeForm({
             />
           )}
           <span className="muted" style={{ fontSize: 13 }}>
-            {free ? '100% off one per order' : kind === 'percent' ? '% off the ticket' : 'US dollars off: enter whole dollars'}
+            {free ? 'One item free per order' : kind === 'percent' ? '% off the ticket' : 'US dollars off: enter whole dollars'}
           </span>
         </div>
         {free && (
           <p className="muted" style={{ fontSize: 12 }}>
-            One free on each order, in any design and size. The ticket and other merch keep their price.
-            Works at ticket checkout when buying one ticket, and on the merch page for people who already have a
-            ticket. The pickup list counts the free ones like any other.
+            One free on each order, in any design and size, and one per ticket on the merch page. The ticket and
+            other merch keep their price. Works at ticket checkout when buying one ticket, and on the merch page
+            for people who already have a ticket. The pickup list counts the free ones like any other. If the
+            item&rsquo;s price changes, remake the code from the list below.
           </p>
         )}
       </div>

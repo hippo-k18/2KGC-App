@@ -110,6 +110,7 @@ export interface AuditEntry {
     /** A merch item created, edited, switched on or off (T380). */
     | 'merch.save'
     | 'discountCode.update'
+    | 'discountCode.remake'
     /**
      * Hiding or restoring community content and Q&A questions. Recorded because
      * moderation is contested by definition — "who hid my post, and when?" has

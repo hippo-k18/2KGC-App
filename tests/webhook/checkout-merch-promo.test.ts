@@ -63,11 +63,10 @@ describe('fulfilCheckoutSession with a merch promo code (T582)', () => {
     expect(input.amountCents - merchCents).toBe(79900);
   });
 
-  it('leaves merch at its price for a ticket code, another event\'s code, or no expansion', async () => {
+  it('leaves merch at its price for a ticket code or another event\'s code', async () => {
     for (const reply of [
       promo({ kgcEvent: 'kgc-2027' }),
       promo({ kgcEvent: 'other', kgcFreeItem: 'tshirt' }),
-      Promise.reject(new Error('stripe down')),
     ]) {
       mocks.fulfilOrder.mockClear();
       mocks.retrieve.mockReturnValue(reply instanceof Promise ? reply : Promise.resolve(reply));
@@ -77,6 +76,39 @@ describe('fulfilCheckoutSession with a merch promo code (T582)', () => {
       const input = mocks.fulfilOrder.mock.calls[0]![0] as { merch: { unitPriceCents: number }[] };
       expect(input.merch.every((l) => l.unitPriceCents > 0)).toBe(true);
     }
+  });
+});
+
+describe('when Stripe cannot say which code was used (T594)', () => {
+  it('records nothing and throws, so the webhook answers 5xx and Stripe retries', async () => {
+    mocks.retrieve.mockRejectedValueOnce(new Error('stripe down'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    await expect(
+      fulfilCheckoutSession({ session, ours, email: 'ada@example.com', origin: 'https://x.test' }),
+    ).rejects.toThrow(/not recording a split/);
+    spy.mockRestore();
+    expect(mocks.fulfilOrder).not.toHaveBeenCalled();
+
+    // Stripe's redelivery, with Stripe back: fulfilled once, with the right split.
+    mocks.retrieve.mockResolvedValueOnce(promo({ kgcEvent: 'kgc-2027', kgcFreeItem: 'tshirt' }));
+    await fulfilCheckoutSession({ session, ours, email: 'ada@example.com', origin: 'https://x.test' });
+    expect(mocks.fulfilOrder).toHaveBeenCalledTimes(1);
+    const input = mocks.fulfilOrder.mock.calls[0]![0] as { amountCents: number; merch: { unitPriceCents: number; quantity: number }[] };
+    expect(input.amountCents - input.merch.reduce((n, l) => n + l.quantity * l.unitPriceCents, 0)).toBe(79900);
+  });
+
+  it('still fulfils when nothing hangs on it: no discount, or no merch', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const over of [
+      { total_details: { amount_tax: 0, amount_discount: 0 } },
+      { metadata: { source: 'kgc-web', tier: 'main-conference', name: 'Ada' } },
+    ]) {
+      mocks.fulfilOrder.mockClear();
+      mocks.retrieve.mockRejectedValueOnce(new Error('stripe down'));
+      await fulfilCheckoutSession({ session: { ...(session as object), ...over } as never, ours, email: 'ada@example.com', origin: 'https://x.test' });
+      expect(mocks.fulfilOrder).toHaveBeenCalledTimes(1);
+    }
+    spy.mockRestore();
   });
 });
 

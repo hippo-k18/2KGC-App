@@ -6,6 +6,7 @@ import { listTicketTypes } from '@/lib/commerce';
 import { discountsAreLive, discountsEnabled } from '@/lib/stripe';
 import { Banner, EmptyState, NotInputted, PageHeader, Panel, Table, Tag } from '../../../ui';
 import { toggleDiscountCodeAction } from './actions';
+import { RemakeButton } from './remake-button';
 import { CodeForm } from './code-form';
 
 export const dynamic = 'force-dynamic';
@@ -177,6 +178,7 @@ export default async function DiscountCodesPage() {
                   {c.warning}
                 </div>
               )}
+              {c.remake && <RemakeButton id={c.id} />}
             </span>,
             <span key="u">
               {c.timesRedeemed}

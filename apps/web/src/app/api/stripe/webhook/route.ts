@@ -7,6 +7,7 @@ import { currentHolder, releaseAdmission, removeOrderExtras, stillPaidElsewhere 
 import { cartLines } from '@/app/tickets/cart-order';
 import { merchCheckout, ticketingInvoice, websiteCheckout } from '@/lib/checkout-source';
 import { fulfilMerchSession, settleMerchOrder } from '@/lib/merch-fulfil';
+import { releaseMerchPromo } from '@/lib/merch-promo-hold';
 import { noteIgnoredStripe } from '@/lib/stripe-ignored';
 import { splitByWeight } from '@/app/tickets/seats-core';
 import { endAppAccessAfterWithdrawal, provisionPurchaserAccount } from '@/lib/app-account';
@@ -162,9 +163,26 @@ export async function POST(req: NextRequest) {
       // cancel by mistake.
       const session = event.data.object;
       // A merch-only session writes nothing before payment, so there is
-      // nothing to close (T380).
-      if (merchCheckout(session.metadata)) {
-        return NextResponse.json({ received: true, ignored: 'merch-only session, no order before payment' });
+      // no order to close (T380). One with a free-item code lets go of the
+      // ticket's hold on the code (T594), only if the hold still names this
+      // session, so a replay or a late delivery frees nothing newer.
+      const merchOnly = merchCheckout(session.metadata);
+      if (merchOnly) {
+        const code = session.metadata?.promoCode;
+        let released = false;
+        if (code && event.type === 'checkout.session.expired') {
+          try {
+            released = await releaseMerchPromo({ registrationId: merchOnly.holderRegistrationId, code, sessionId: session.id });
+          } catch (err) {
+            // Not worth a retry: the next checkout asks Stripe about this session itself.
+            await recordError('merchPromo.release', err, { path: 'stripe', id: session.id });
+          }
+        }
+        return NextResponse.json({
+          received: true,
+          ignored: 'merch-only session, no order before payment',
+          ...(released ? { promoHoldReleased: true } : {}),
+        });
       }
       // A Payment Link or any other session in the shared account expires too.
       // Only ours has an order to close (T142); the rest is not ticketing.

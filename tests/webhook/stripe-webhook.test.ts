@@ -46,6 +46,7 @@ const mocks = vi.hoisted(() => ({
   recordDisputeHold: vi.fn(async () => undefined),
   restoreWonDispute: vi.fn(),
   restoreEntitlements: vi.fn(async () => 0),
+  releaseMerchPromo: vi.fn(),
 }));
 
 vi.mock('@/lib/stripe', () => ({
@@ -131,6 +132,8 @@ vi.mock('@/lib/merch', async () => {
     ] };
   return { merchFromMetadata: async (md: Record<string, string> | null) => carts[md?.merchRef ?? ''] ?? [] };
 });
+// The hold on a free-item code (T594), tested against the emulator in tests/merch-promo-hold.
+vi.mock('@/lib/merch-promo-hold', () => ({ releaseMerchPromo: mocks.releaseMerchPromo }));
 // The HubSpot sync (T333). Never reached for real: no settings read, no network.
 vi.mock('@kgc/scripts/src/lib/hubspot-sync', () => ({ queueAndKickHubspot: mocks.queueAndKickHubspot }));
 
@@ -696,6 +699,62 @@ describe('merch (T380)', () => {
     const res = await deliver({ id: 'evt_exp', type: 'checkout.session.expired', data: { object: session(merchMeta, { payment_status: 'unpaid' }) } });
     expect(res.status).toBe(200);
     expect(mocks.cancelRegistrationByOrder).not.toHaveBeenCalled();
+    // No code on it: no hold to let go.
+    expect(mocks.releaseMerchPromo).not.toHaveBeenCalled();
+  });
+
+  it('an expired merch session with a free-item code lets go of the hold it names, and a replay frees nothing (T594)', async () => {
+    const withCode = session({ ...merchMeta, promoCode: 'ALUMNI', promoItem: 'tshirt' }, { id: 'cs_held', payment_status: 'unpaid' });
+    mocks.releaseMerchPromo.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    const first = await deliver({ id: 'evt_exp1', type: 'checkout.session.expired', data: { object: withCode } });
+    expect(await first.json()).toMatchObject({ received: true, promoHoldReleased: true });
+    const replay = await deliver({ id: 'evt_exp1', type: 'checkout.session.expired', data: { object: withCode } });
+    expect(replay.status).toBe(200);
+    expect(await replay.json()).not.toHaveProperty('promoHoldReleased');
+    // By session id, never by holder alone, so a newer session's hold is safe.
+    expect(mocks.releaseMerchPromo).toHaveBeenCalledWith({ registrationId: 'reg_holder', code: 'ALUMNI', sessionId: 'cs_held' });
+    expect(mocks.releaseMerchPromo).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failed payment on a held merch session keeps the hold (only expiry releases it)', async () => {
+    const withCode = session({ ...merchMeta, promoCode: 'ALUMNI', promoItem: 'tshirt' }, { payment_status: 'unpaid' });
+    const res = await deliver({ id: 'evt_f', type: 'checkout.session.async_payment_failed', data: { object: withCode } });
+    expect(res.status).toBe(200);
+    expect(mocks.releaseMerchPromo).not.toHaveBeenCalled();
+  });
+
+  it('a discounted ticket session with merch is not fulfilled when Stripe cannot say which code it was (T594)', async () => {
+    const meta = { source: CHECKOUT_SOURCE, tier: 'main-conference', ticketType: 'Main Conference', name: 'Ada Buyer', seats: '1', merchRef: merchMeta.merchRef, merchCents: '6500' };
+    const s = session(meta, { amount_total: 83000, total_details: { amount_tax: 0, amount_discount: 3500 } });
+    mocks.sessionsRetrieve.mockRejectedValueOnce(new Error('stripe down'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    // An error out of the route is a 500, and Stripe redelivers.
+    await expect(deliver({ id: 'evt_d', type: 'checkout.session.completed', data: { object: s } })).rejects.toThrow(/not recording a split/);
+    expect(mocks.fulfilOrder).not.toHaveBeenCalled();
+    // The redelivery, with Stripe back, fulfils once.
+    mocks.sessionsRetrieve.mockResolvedValueOnce({ payment_intent: null, discounts: [{ promotion_code: { code: 'ALUMNI', metadata: { kgcEvent: 'kgc-2027', kgcFreeItem: 'tshirt' } } }] });
+    const res = await deliver({ id: 'evt_d', type: 'checkout.session.completed', data: { object: s } });
+    spy.mockRestore();
+    expect(res.status).toBe(200);
+    expect(mocks.fulfilOrder).toHaveBeenCalledTimes(1);
+    const input = mocks.fulfilOrder.mock.calls[0]![0] as { merch: { unitPriceCents: number; quantity: number; promotionCode?: string }[] };
+    expect(input.merch.find((l) => l.promotionCode === 'ALUMNI')).toMatchObject({ unitPriceCents: 0, quantity: 1 });
+  });
+
+  it('/checkout/return sends the buyer to "ticket follows by email" in that case, and records the error', async () => {
+    const meta = { source: CHECKOUT_SOURCE, tier: 'main-conference', ticketType: 'Main Conference', name: 'Ada Buyer', seats: '1', merchRef: merchMeta.merchRef, merchCents: '6500' };
+    const s = session(meta, { total_details: { amount_tax: 0, amount_discount: 3500 } });
+    mocks.sessionsRetrieve.mockResolvedValueOnce(s).mockRejectedValueOnce(new Error('stripe down'));
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const res = await checkoutReturn(
+      new NextRequest('https://www.knowledgegraph.tech/checkout/return?session_id=cs_live_test', {
+        headers: { host: 'www.knowledgegraph.tech', 'x-forwarded-proto': 'https' },
+      }),
+    );
+    spy.mockRestore();
+    expect(res.headers.get('location')).toBe('https://www.knowledgegraph.tech/checkout/received');
+    expect(mocks.fulfilOrder).not.toHaveBeenCalled();
+    expect(mocks.recordError).toHaveBeenCalledWith('checkout.return', expect.any(Error), { path: 'stripe', id: 'cs_live_test' });
   });
 
   function charge(amount: number) {

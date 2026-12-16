@@ -3,6 +3,7 @@ import {
   applyMerchDiscount,
   merchPickupList,
   merchPromoItem,
+  merchStripeUnits,
   merchTotalCents,
   toMerchItem,
   type MerchLine,
@@ -90,5 +91,57 @@ describe("toMerchItem", () => {
     const doc = { eventId: "kgc-2027", name: "T-shirt", priceCents: 3500, currency: "usd", active: true };
     expect(toMerchItem("tshirt", doc).stripeProductId).toBeUndefined();
     expect(toMerchItem("tshirt", { ...doc, stripeProductId: "prod_1" }).stripeProductId).toBe("prod_1");
+  });
+});
+
+describe("merchStripeUnits: a free-item code can only ever free one item (T594)", () => {
+  const products = new Map([["tshirt", "prod_shirt"]]);
+  /**
+   * Stripe's arithmetic for an amount-off coupon limited to a product: the
+   * amount comes off the units sold as that product, never more than they
+   * cost together.
+   */
+  const stripeDiscount = (units: { quantity: number; productId?: string; line: MerchLine }[], amountOff: number) =>
+    Math.min(
+      amountOff,
+      units.filter((u) => u.productId === "prod_shirt").reduce((n, u) => n + u.quantity * u.line.unitPriceCents, 0),
+    );
+  const at = (price: number, line: MerchLine): MerchLine => ({ ...line, unitPriceCents: price });
+
+  it("sells exactly one shirt as the shirt's product, across every design and size", () => {
+    const cart = [shirt("M", 3), shirt("L", 2, "a little semantics"), socks(2)];
+    const units = merchStripeUnits(cart, products);
+    expect(units.filter((u) => u.productId).map((u) => [u.line.size, u.quantity])).toEqual([["M", 1]]);
+    // Nothing lost or added: the same units, design and size as the cart.
+    expect(units.reduce((n, u) => n + u.quantity, 0)).toBe(7);
+    expect(units.filter((u) => u.line.size === "M").reduce((n, u) => n + u.quantity, 0)).toBe(3);
+  });
+
+  it("after a price drop ($35 code, $25 shirt) two shirts get one free and the other at full price", () => {
+    const cart = [at(2500, shirt("M", 2))];
+    // Before T594 every unit sold as the product: $35 off spread over two shirts.
+    const before = stripeDiscount(cart.map((line) => ({ line, quantity: line.quantity, productId: "prod_shirt" })), 3500);
+    expect(before).toBe(3500);
+    expect(applyMerchDiscount(cart, "tshirt", before, "ALUMNI").filter((l) => l.promotionCode)).toHaveLength(2);
+
+    const now = stripeDiscount(merchStripeUnits(cart, products), 3500);
+    expect(now).toBe(2500);
+    const charged = applyMerchDiscount(cart, "tshirt", now, "ALUMNI");
+    expect(charged.filter((l) => l.promotionCode)).toEqual([
+      expect.objectContaining({ quantity: 1, unitPriceCents: 0, promotionCode: "ALUMNI" }),
+    ]);
+    expect(merchTotalCents(charged)).toBe(2500);
+  });
+
+  it("at the price the code was made, or above it, still one item at most", () => {
+    for (const price of [3500, 4000]) {
+      const cart = [at(price, shirt("S", 4)), at(price, shirt("XL", 1))];
+      expect(stripeDiscount(merchStripeUnits(cart, products), 3500)).toBeLessThanOrEqual(price);
+    }
+  });
+
+  it("leaves items without a product, and carts without products, as they were", () => {
+    const cart = [socks(3), shirt("M", 2)];
+    expect(merchStripeUnits(cart, new Map())).toEqual(cart.map((line) => ({ line, quantity: line.quantity })));
   });
 });

@@ -193,7 +193,9 @@ export function priceMerchCart(posted: readonly string[], items: readonly MerchI
  * own Stripe product. An amount off rather than 100% off, because Stripe takes
  * a percentage off every unit on a line and the offer is one shirt per order;
  * an amount off is taken once across the matching lines. The ticket and the
- * socks are other products, so they keep their price.
+ * socks are other products, so they keep their price. Only one unit of the
+ * item ever sells as its product (`merchStripeUnits`), so a code whose amount
+ * is above today's price still frees one item and no more (T594).
  */
 export const MERCH_PROMO_METADATA_KEY = "kgcFreeItem";
 
@@ -259,6 +261,48 @@ export function applyMerchDiscount(
     }
   }
   return [...out.filter((l) => l.quantity > 0), ...discounted];
+}
+
+/** One Stripe line of a merch cart: a line, how many of it, and the product it sells as, if any. */
+export interface MerchStripeUnit {
+  line: MerchLine;
+  quantity: number;
+  productId?: string;
+}
+
+/**
+ * How a merch cart goes to Stripe so that a free-item code can never take
+ * more than one item off (T594).
+ *
+ * A free-item coupon is an amount off limited to the item's Stripe product,
+ * and Stripe spreads an amount off across every unit of that product on the
+ * session. While the coupon matched the item's price that was one item. Once
+ * the price drops below it (code made at $35, shirt now $25) the rest spilled
+ * onto a second shirt. So exactly one unit of each item sells as the item's
+ * product, and every other unit of it is described inline, which Stripe
+ * treats as a product of its own that no code names. However the price has
+ * moved, a code can now take off at most one unit's price.
+ *
+ * Pure: the order records the cart from `merchCarts`, not from these lines,
+ * so the pickup list and receipts are unchanged.
+ */
+export function merchStripeUnits(
+  lines: readonly MerchLine[],
+  productIds: ReadonlyMap<string, string>,
+): MerchStripeUnit[] {
+  const out: MerchStripeUnit[] = [];
+  const productUsed = new Set<string>();
+  for (const line of lines) {
+    const productId = productIds.get(line.itemId);
+    if (!productId || productUsed.has(line.itemId) || line.quantity <= 0) {
+      out.push({ line, quantity: line.quantity });
+      continue;
+    }
+    productUsed.add(line.itemId);
+    out.push({ line, quantity: 1, productId });
+    if (line.quantity > 1) out.push({ line, quantity: line.quantity - 1 });
+  }
+  return out;
 }
 
 /** `merchCarts/{ref}`: the priced cart a Checkout session points at (T387). */
