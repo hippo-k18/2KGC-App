@@ -1,6 +1,8 @@
 'use client';
 
+import { useState } from 'react';
 import { ActionForm, FormActions, FormBanner, FormGrid, Select, SubmitButton, useFormAction } from '../../../form';
+import { OverLimitWarning } from '../reviewers/over-limit';
 import { assignHereAction, unassignHereAction } from './actions';
 
 /**
@@ -15,7 +17,11 @@ export function AssignHereForm({
   submissionId: string;
   reviewers: { id: string; name: string; assignedCount: number; maxAssignments: number }[];
 }) {
-  const [state, action] = useFormAction(assignHereAction, {}, { resetOnSuccess: true });
+  const [state, action] = useFormAction(assignHereAction, {}, {
+    resetOnSuccess: true,
+    onSuccess: () => setChosen(''),
+  });
+  const [chosen, setChosen] = useState('');
   return (
     <ActionForm run={action}>
       <input type="hidden" name="submissionId" value={submissionId} />
@@ -27,12 +33,19 @@ export function AssignHereForm({
           required
           placeholder="Choose one…"
           width="lg"
+          value={chosen}
+          onChange={(e) => setChosen(e.target.value)}
           options={reviewers.map((r) => ({
             value: r.id,
             label: `${r.name} (${r.assignedCount}/${r.maxAssignments})`,
           }))}
         />
       </FormGrid>
+      <OverLimitWarning
+        key={chosen}
+        reviewer={reviewers.find((r) => r.id === chosen)}
+        serverWarning={state.fieldErrors?.overLimitFor === chosen ? state.fieldErrors?.overLimit : undefined}
+      />
       <FormActions>
         <SubmitButton pendingLabel="Assigning…">Assign</SubmitButton>
       </FormActions>

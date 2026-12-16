@@ -14,6 +14,7 @@ import {
 } from '@/lib/reviewers';
 import { applyDefaultRubric, deleteCriterion, moveCriterion, saveCriterion } from '@/lib/rubric';
 import { getCall } from '@/lib/calls';
+import { assignRefusal } from '@kgc/scripts/src/lib/review-core';
 import { recordError } from '@/lib/errors';
 import type { FormState } from '../../../form';
 import { CFA_BASE } from '../routes';
@@ -88,8 +89,14 @@ export async function assignReviewerAction(
   if (!submissionId || !reviewerId) return { error: 'Choose a submission and a reviewer.' };
 
   try {
-    const result = await assignReviewer({ submissionId, reviewerId, by: 'manual', actor });
-    if (!result.ok) return { error: result.error };
+    const result = await assignReviewer({
+      submissionId,
+      reviewerId,
+      by: 'manual',
+      actor,
+      overLimit: formData.get('overLimit') === 'on',
+    });
+    if (!result.ok) return assignRefusal(result, reviewerId);
     revalidate();
     return { ok: true, message: result.message };
   } catch (err) {

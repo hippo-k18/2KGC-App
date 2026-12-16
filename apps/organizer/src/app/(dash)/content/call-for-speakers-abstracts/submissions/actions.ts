@@ -14,6 +14,7 @@ import {
 import { acceptCfp, contactAuthor, contactDraft, getCfpCall, rejectCfp, type AcceptE2, type AcceptResult } from '@/lib/cfp';
 import { assignReviewer, excludeReviewer, liftExclusion, unassignReviewer } from '@/lib/reviewers';
 import { isDocId } from '@/lib/team-core';
+import { assignRefusal } from '@kgc/scripts/src/lib/review-core';
 import { recordError } from '@/lib/errors';
 import type { FormState } from '../../../form';
 import { editedEmailFrom } from '../edited-email';
@@ -244,8 +245,15 @@ export async function assignHereAction(_prev: FormState, formData: FormData): Pr
   if (!isDocId(submissionId)) return { error: OUT_OF_SCOPE };
   if (!isDocId(reviewerId)) return { error: 'Choose a reviewer.' };
   try {
-    const result = await assignReviewer({ submissionId, reviewerId, by: 'manual', actor, activeOnly: true });
-    if (!result.ok) return { error: result.error };
+    const result = await assignReviewer({
+      submissionId,
+      reviewerId,
+      by: 'manual',
+      actor,
+      activeOnly: true,
+      overLimit: formData.get('overLimit') === 'on',
+    });
+    if (!result.ok) return assignRefusal(result, reviewerId);
     revalidate(submissionId);
     revalidatePath(`${CFA_BASE}/reviewers`);
     return { ok: true, message: result.message };

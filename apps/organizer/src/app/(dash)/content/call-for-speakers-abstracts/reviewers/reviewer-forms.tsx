@@ -16,7 +16,9 @@ import {
   ActionForm,
   useFormAction,
 } from '../../../form';
+import { useState } from 'react';
 import { assignByTrackAction, assignReviewerAction, inviteReviewerAction } from './actions';
+import { OverLimitWarning } from './over-limit';
 
 /**
  * Adding somebody to the programme committee.
@@ -98,7 +100,11 @@ export function AssignForm({
   reviewers: ReviewerRow[];
   submissions: SubmissionRow[];
 }) {
-  const [state, action] = useFormAction(assignReviewerAction, {}, { resetOnSuccess: true });
+  const [state, action] = useFormAction(assignReviewerAction, {}, {
+    resetOnSuccess: true,
+    onSuccess: () => setChosen(''),
+  });
+  const [chosen, setChosen] = useState('');
 
   return (
     <FieldIdScope scope="assign">
@@ -122,12 +128,19 @@ export function AssignForm({
             required
             placeholder="Choose one…"
             width="lg"
+            value={chosen}
+            onChange={(e) => setChosen(e.target.value)}
             options={reviewers.map((r) => ({
               value: r.id,
               label: `${r.name} (${r.assignedCount}/${r.maxAssignments})`,
             }))}
           />
         </FormGrid>
+        <OverLimitWarning
+          key={chosen}
+          reviewer={reviewers.find((r) => r.id === chosen)}
+          serverWarning={state.fieldErrors?.overLimitFor === chosen ? state.fieldErrors?.overLimit : undefined}
+        />
         <FormActions>
           <SubmitButton pendingLabel="Assigning…">Assign</SubmitButton>
         </FormActions>

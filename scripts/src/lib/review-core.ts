@@ -409,3 +409,121 @@ export function reviewRefusal(submissionStatus: string, own: { status: ReviewSta
   }
   return null;
 }
+
+// ---------------------------------------------------------------------------
+// The committee's load (T581)
+// ---------------------------------------------------------------------------
+
+/**
+ * Whether one more assignment would take a reviewer past what they said they
+ * would take. At the limit already counts: the next one is the one over it.
+ *
+ * Assignment by track stops here and names who it passed over. Assignment by
+ * hand stops here too, and goes ahead only when the organizer ticks the box
+ * saying they mean it (`assignReviewer`'s `overLimit`).
+ */
+export function atAssignmentLimit(r: { assignedCount: number; maxAssignments: number }): boolean {
+  return r.maxAssignments > 0 && r.assignedCount >= r.maxAssignments;
+}
+
+/** The sentence shown when a hand assignment would go past the limit. */
+export function overLimitWarning(r: { name: string; assignedCount: number; maxAssignments: number }): string {
+  const n = (v: number) => `${v} submission${v === 1 ? '' : 's'}`;
+  return (
+    `${r.name || 'This reviewer'} already has ${n(r.assignedCount)} and said they would take ${r.maxAssignments}. ` +
+    `This would give them ${r.assignedCount + 1}. Tick "Assign past their limit" to go ahead.`
+  );
+}
+
+/** One review document as the progress fold reads it. */
+export interface ReviewForProgress extends ReviewForTally {
+  reviewerId: string;
+  scores?: Record<string, number>;
+  conflictNote?: string;
+  excludedBy?: string;
+}
+
+export interface ReviewerProgressCount {
+  assigned: number;
+  submitted: number;
+  conflicts: number;
+}
+
+export interface ProgressConflict {
+  submissionId: string;
+  reviewerId: string;
+  note?: string;
+  excludedBy?: string;
+  liftable: boolean;
+}
+
+/**
+ * Every review on a set of submissions, folded into per-reviewer progress, the
+ * list of conflicts, and the number of assignments made.
+ *
+ * An assignment is a review document a reviewer still holds: assigned,
+ * started or submitted. A conflict, declared or imposed, is not one, because
+ * the reviewer no longer has that submission. This is the same rule
+ * `tallyReviews` uses for `reviewsAssigned`, so the Reviewers screen's
+ * "Assignments made" is the sum of the submissions' own counts.
+ */
+export function foldReviewProgress(
+  perSubmission: readonly { submissionId: string; reviews: readonly ReviewForProgress[] }[],
+): {
+  byReviewer: Map<string, ReviewerProgressCount>;
+  conflicts: ProgressConflict[];
+  assignmentsMade: number;
+} {
+  const byReviewer = new Map<string, ReviewerProgressCount>();
+  const conflicts: ProgressConflict[] = [];
+  let assignmentsMade = 0;
+  for (const { submissionId, reviews } of perSubmission) {
+    for (const r of reviews) {
+      const p = byReviewer.get(r.reviewerId) ?? { assigned: 0, submitted: 0, conflicts: 0 };
+      if (r.status === 'declined' || r.conflict === true) {
+        p.conflicts++;
+        conflicts.push({
+          submissionId,
+          reviewerId: r.reviewerId,
+          note: r.conflictNote,
+          excludedBy: r.excludedBy,
+          liftable: Boolean(r.excludedBy) && Object.keys(r.scores ?? {}).length === 0,
+        });
+      } else {
+        p.assigned++;
+        assignmentsMade++;
+        if (r.status === 'submitted') p.submitted++;
+      }
+      byReviewer.set(r.reviewerId, p);
+    }
+  }
+  return { byReviewer, conflicts, assignmentsMade };
+}
+
+/**
+ * Which of a declining reviewer's reviews go back to the pool: every one they
+ * have not submitted. A submitted review is finished work and stays, counted
+ * as before. A conflict is already off their list and stays as the record.
+ */
+export function releasedOnDecline(r: { status: ReviewStatus; conflict?: boolean }): boolean {
+  return r.status === 'assigned' && r.conflict !== true;
+}
+
+/**
+ * A refused hand assignment as the dashboard form shows it (T581). Past the
+ * limit, the warning also goes on the `overLimit` field, which is what makes
+ * the form show the "Assign past their limit" box even when its own copy of
+ * the counts was out of date. `overLimitFor` names the reviewer it was about,
+ * so choosing somebody else clears it.
+ */
+export function assignRefusal(
+  result: { error: string; overLimit?: true },
+  reviewerId: string,
+): {
+  error: string;
+  fieldErrors?: Record<string, string>;
+} {
+  return result.overLimit
+    ? { error: result.error, fieldErrors: { overLimit: result.error, overLimitFor: reviewerId } }
+    : { error: result.error };
+}
