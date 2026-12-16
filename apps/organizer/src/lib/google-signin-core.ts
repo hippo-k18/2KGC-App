@@ -1,4 +1,4 @@
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { verifyGoogleIdToken, type KeyFetcher } from '@kgc/scripts/src/lib/google-id-token';
 
 /**
@@ -19,7 +19,10 @@ import { verifyGoogleIdToken, type KeyFetcher } from '@kgc/scripts/src/lib/googl
  *     cookie holding it under an HMAC. A token lifted from somebody else's
  *     browser carries their nonce, and nobody can mint a cookie for it without
  *     the server secret, so the token is no use anywhere else. The cookie is
- *     deleted after one try.
+ *     deleted after one try, but a client can ignore that and send it again,
+ *     so the server also records each nonce it accepts (T595, `claimNonce`).
+ *     A second sign-in with the same cookie and token is refused, not only
+ *     in a browser that obeyed the delete.
  *  4. **The address may get in at all**: the same `mayEnter` the code form
  *     asks, so an unknown address gets the same "Email not recognised".
  *  5. **Google is the mail host for the address**: an `@gmail.com` address, or
@@ -67,6 +70,17 @@ export function readGoogleNonce(secret: string, cookie: string | undefined, now:
   return nonce;
 }
 
+/**
+ * The `rateLimits` document that marks a nonce as used (T595). A hash, so the
+ * stored id is no use as a nonce. In `rateLimits` because that collection is
+ * already server-only and already carries the `expiresAt` TTL policy
+ * (`docs/deploy-functions.md` step 12); a used nonce is worthless once its
+ * cookie has expired, so the record need not outlive it.
+ */
+export function usedNonceId(nonce: string): string {
+  return `dash-google-nonce__${createHash('sha256').update(nonce).digest('hex')}`;
+}
+
 function sameText(a: string, b: string): boolean {
   const x = Buffer.from(a);
   const y = Buffer.from(b);
@@ -87,6 +101,14 @@ export interface GoogleSignInDeps {
   nonce: string | null;
   /** One attempt from this IP; false once the budget is spent. */
   allowance: () => Promise<boolean>;
+  /**
+   * Record that this nonce has been used, once and for all. False when it
+   * already was (a replayed cookie and token pair), or when the record could
+   * not be written: either way, no session. Asked only once the token is
+   * Google's and carries this nonce, so a stranger cannot spend somebody
+   * else's.
+   */
+  claimNonce: (nonce: string) => Promise<boolean>;
   /** The code form's rule: an owner on the allowlist or a team member not removed. */
   mayEnter: (email: string) => Promise<boolean>;
   keys?: KeyFetcher;
@@ -118,6 +140,7 @@ export async function decideGoogleSignIn(credential: unknown, deps: GoogleSignIn
   }
   const { email, hd, nonce } = verified.identity;
   if (!nonce || !sameText(nonce, deps.nonce)) return { ok: false, error: GOOGLE_MESSAGES.failed };
+  if (!(await deps.claimNonce(deps.nonce))) return { ok: false, error: GOOGLE_MESSAGES.failed };
   if (!(await deps.mayEnter(email))) return { ok: false, error: GOOGLE_MESSAGES.notRecognised };
   if (!googleOwnsAddress(email, hd)) return { ok: false, error: GOOGLE_MESSAGES.useCode };
   return { ok: true, email };

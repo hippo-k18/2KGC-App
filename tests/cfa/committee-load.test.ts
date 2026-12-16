@@ -261,6 +261,72 @@ describe('3. marking a reviewer declined', () => {
   });
 });
 
+describe('T595: decline is for somebody who has not answered yet', () => {
+  it('refuses to decline an accepted reviewer and keeps their started draft', async () => {
+    await createCall();
+    const a = await seedSubmission('sub_a');
+    const r1 = await reviewer('Rex Review', 'rex@uni.test', 5);
+    await setReviewerStatus({ id: r1, status: 'accepted', actor: ACTOR });
+    await assignReviewer({ submissionId: a, reviewerId: r1, by: 'manual', actor: ACTOR });
+    await saveReview(db(), ops, { reviewerId: r1, submissionId: a, raw: scores('3'), finish: false });
+
+    // The crafted POST the gate sent: status=declined for an accepted reviewer.
+    const result = await setReviewerStatus({ id: r1, status: 'declined', actor: ACTOR });
+    expect(result).toEqual({
+      ok: false,
+      error:
+        'Rex Review has accepted, so they cannot be marked declined. To take them off the committee, use Remove. Reviews they started are kept.',
+    });
+    expect(await reviewerDoc(r1)).toMatchObject({ status: 'accepted', assignedCount: 1 });
+    expect(await review(a, r1)).toMatchObject({ status: 'assigned' });
+    expect((await review(a, r1))?.scores).toBeDefined();
+    expect(await sub(a)).toMatchObject({ reviewsAssigned: 1 });
+    expect((await audit()).filter((e) => e.after?.status === 'declined')).toHaveLength(0);
+  });
+
+  it('refuses a second decline, and a decline of a removed reviewer', async () => {
+    await createCall();
+    const r1 = await reviewer('Rex Review', 'rex@uni.test', 5);
+    const r2 = await reviewer('Una Second', 'una@lab.test', 5);
+    expect((await setReviewerStatus({ id: r1, status: 'declined', actor: ACTOR })).ok).toBe(true);
+    expect(await setReviewerStatus({ id: r1, status: 'declined', actor: ACTOR })).toEqual({
+      ok: false,
+      error: 'Rex Review is already declined.',
+    });
+    await setReviewerStatus({ id: r2, status: 'removed', actor: ACTOR });
+    expect(await setReviewerStatus({ id: r2, status: 'declined', actor: ACTOR })).toEqual({
+      ok: false,
+      error: 'Una Second is removed, so they cannot be marked declined.',
+    });
+    expect(await reviewerDoc(r2)).toMatchObject({ status: 'removed' });
+  });
+
+  it('a hand assignment racing a decline is either released or refused, never left behind', async () => {
+    await createCall();
+    const subs = await Promise.all(['sub_a', 'sub_b', 'sub_c', 'sub_d'].map((id) => seedSubmission(id)));
+    const r1 = await reviewer('Rex Review', 'rex@uni.test', 50);
+    await assignReviewer({ submissionId: subs[0], reviewerId: r1, by: 'manual', actor: ACTOR });
+
+    const [declined, ...assigns] = await Promise.all([
+      setReviewerStatus({ id: r1, status: 'declined', actor: ACTOR }),
+      ...subs.slice(1).map((s) => assignReviewer({ submissionId: s, reviewerId: r1, by: 'manual', actor: ACTOR })),
+    ]);
+    expect(declined.ok).toBe(true);
+    for (const a of assigns) {
+      if (!a.ok) expect(a.error).toBe('That reviewer is no longer on the committee.');
+    }
+
+    // Whatever order they landed in: nothing left assigned to a declined
+    // reviewer, and every count agrees with the documents.
+    expect(await reviewerDoc(r1)).toMatchObject({ status: 'declined', assignedCount: 0 });
+    for (const s of subs) {
+      expect(await review(s, r1)).toBeUndefined();
+      expect(await sub(s)).toMatchObject({ reviewsAssigned: 0 });
+    }
+    // Contended transactions retry with backoff on the emulator.
+  }, 60_000);
+});
+
 describe('4. assignments made', () => {
   it('counts this call’s held reviews, whoever holds them, and nothing from another call', async () => {
     await createCall();

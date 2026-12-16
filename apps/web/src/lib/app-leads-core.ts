@@ -20,7 +20,13 @@ import {
   type SponsorLeadScanDoc,
 } from '@kgc/shared';
 import type { LeadsExportInput, SendOutcome } from '@kgc/scripts/src/lib/email';
-import { HOUR_MS, takeAllowance } from '@kgc/scripts/src/lib/rate-limit';
+import {
+  HOUR_MS,
+  guessesLocked,
+  perHourAndDay,
+  recordFailedGuess,
+  takeAllowance,
+} from '@kgc/scripts/src/lib/rate-limit';
 import { staffSponsorsFor, syncStaffClaim } from '@kgc/scripts/src/lib/staff-claims';
 import type { Auth } from 'firebase-admin/auth';
 import type { Firestore } from 'firebase-admin/firestore';
@@ -68,6 +74,15 @@ export interface LeadsDeps extends AppDeps {
   /** The event's time zone for the export's timestamps. `TIME_ZONE` when not given. */
   timeZone?: () => Promise<string>;
 }
+
+/**
+ * Badge scans per staffer (T595, from T576). A busy stand scans a badge every
+ * half minute or so; this is several times that, and caps a script.
+ */
+export const LEAD_SCAN_LIMIT = perHourAndDay(300, 1500);
+/** The failure counter's scope: codes that match no badge, per staffer. */
+const SCAN_MISS_SCOPE = 'appleads-scan';
+const SCAN_SLOW_DOWN = 'Too many scans in a short time. Wait a few minutes, then try again.';
 
 /** Five an hour per person: a phone mails a file, not a feed. */
 export const LEAD_EXPORT_LIMIT = { hour: 5 };
@@ -127,6 +142,26 @@ function attendeeOut(a: ScannedAttendee): ScannedAttendee {
   };
 }
 
+/**
+ * The attendee as the consent screen shows them, before they agree (T595).
+ * No address: the stand gets it only once the attendee taps "I agree", in the
+ * lead the save writes. `emailHint` lets the attendee see which of their
+ * addresses would be shared without showing it to whoever holds the phone.
+ */
+export function attendeeBeforeConsent(
+  a: ScannedAttendee,
+): Omit<ScannedAttendee, 'email'> & { emailHint: string } {
+  const { email, ...rest } = attendeeOut(a);
+  return { ...rest, emailHint: maskEmail(email) };
+}
+
+/** `jane.doe@example.com` → `j•••@example.com`. */
+export function maskEmail(email: string): string {
+  const at = email.lastIndexOf('@');
+  if (at < 1) return '';
+  return `${email[0]}•••${email.slice(at)}`;
+}
+
 const SCAN_MESSAGES = {
   unknown: 'That badge is not on the attendee list.',
   'not-active': 'That ticket is no longer active.',
@@ -160,18 +195,37 @@ export async function scanLead(deps: LeadsDeps, bearer: string | undefined, rawB
   const body = asBody(rawBody);
   const g = await gate(deps, bearer, body);
   if ('refused' in g) return g.refused;
+  const { db, now } = deps;
 
-  const resolved = await resolveBadge(deps.db, body.code);
+  // Per staffer (T595): every scan counts against `LEAD_SCAN_LIMIT`, and codes
+  // that match no badge lock the staffer out for a while (ten in an hour,
+  // thirty in a day), so the six-letter code cannot be walked.
+  const [locked, allowed] = await Promise.all([
+    guessesLocked(db, SCAN_MISS_SCOPE, g.caller.uid, now),
+    takeAllowance(db, [{ id: uidLimiterId('appleads-scan', g.caller.uid), kind: 'app-leads-scan', caps: LEAD_SCAN_LIMIT }], now),
+  ]);
+  if (locked || !allowed) return fail(429, 'resource-exhausted', SCAN_SLOW_DOWN, { outcome: 'rate-limited' });
+
+  const resolved = await resolveBadge(db, body.code);
+  if (resolved.outcome === 'unknown') await recordFailedGuess(db, SCAN_MISS_SCOPE, g.caller.uid, now);
   if (resolved.outcome !== 'found') return ok({ outcome: resolved.outcome, message: SCAN_MESSAGES[resolved.outcome] });
-  const attendee = attendeeOut(resolved.attendee);
 
-  const existing = await leadRef(deps.db, g.stand.id, attendee.registrationId).get();
-  // A lead this stand already scanned. An attendee's own "request info" (no
+  const existing = await leadRef(db, g.stand.id, resolved.attendee.registrationId).get();
+  // A lead this stand already scanned, so the attendee agreed before and the
+  // stand already holds their address. An attendee's own "request info" (no
   // `source`) is not one yet: staff can still scan and save over it.
   if (existing.exists && (existing.data() as { source?: unknown }).source === 'app-scan') {
-    return ok({ outcome: 'already', attendee, lead: sponsorLeadRow(existing.id, existing.data() as Record<string, unknown>) });
+    return ok({
+      outcome: 'already',
+      attendee: attendeeOut(resolved.attendee),
+      lead: sponsorLeadRow(existing.id, existing.data() as Record<string, unknown>),
+    });
   }
-  return ok({ outcome: 'found', attendee, wording: leadConsentWording(g.stand.sponsor.name) });
+  return ok({
+    outcome: 'found',
+    attendee: attendeeBeforeConsent(resolved.attendee),
+    wording: leadConsentWording(g.stand.sponsor.name),
+  });
 }
 
 // ---------------------------------------------------------------------------

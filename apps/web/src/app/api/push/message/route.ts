@@ -40,7 +40,9 @@ export async function OPTIONS(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const cors = corsHeaders(req.headers.get('origin'));
+  // `corsHeaders` already says no-store; named here too so this route does
+  // not depend on that helper for it (T595, from T576).
+  const cors = { ...corsHeaders(req.headers.get('origin')), 'Cache-Control': 'no-store, max-age=0' };
   const fail = (status: number, error: string) => NextResponse.json({ error }, { status, headers: cors });
 
   const bearer = req.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1];

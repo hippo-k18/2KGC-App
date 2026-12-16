@@ -327,7 +327,7 @@ function ResultPanel({
           {a.title || a.company ? (
             <Text tone="secondary">{[a.title, a.company].filter(Boolean).join(', ')}</Text>
           ) : null}
-          <Text tone="secondary">{a.email}</Text>
+          {a.email || a.emailHint ? <Text tone="secondary">{a.email || a.emailHint}</Text> : null}
         </View>
         <View style={{ padding: Spacing.md, borderRadius: Radius.lg, backgroundColor: colors.accentSoft }}>
           <Text variant="callout">{result.scan.wording}</Text>

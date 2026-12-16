@@ -1412,6 +1412,25 @@ service cloud.firestore {
         && sponsorId in request.auth.token.get('exhibitorStaff', []);
     }
 
+    /**
+     * Every entry of a list of at most ten is a string of at most `max`
+     * characters (T595). Rules cannot loop, so the ten places are spelled out;
+     * `&&` and `||` stop early, so a short list never reads past its end.
+     */
+    function tenShortStrings(xs, max) {
+      return xs.size() <= 10
+        && (xs.size() < 1 || (xs[0] is string && xs[0].size() <= max))
+        && (xs.size() < 2 || (xs[1] is string && xs[1].size() <= max))
+        && (xs.size() < 3 || (xs[2] is string && xs[2].size() <= max))
+        && (xs.size() < 4 || (xs[3] is string && xs[3].size() <= max))
+        && (xs.size() < 5 || (xs[4] is string && xs[4].size() <= max))
+        && (xs.size() < 6 || (xs[5] is string && xs[5].size() <= max))
+        && (xs.size() < 7 || (xs[6] is string && xs[6].size() <= max))
+        && (xs.size() < 8 || (xs[7] is string && xs[7].size() <= max))
+        && (xs.size() < 9 || (xs[8] is string && xs[8].size() <= max))
+        && (xs.size() < 10 || (xs[9] is string && xs[9].size() <= max));
+    }
+
     match /sponsors/{sponsorId} {
       allow read: if isRegistered();
       allow write: if isOrganizer();
@@ -1438,12 +1457,17 @@ service cloud.firestore {
           && request.resource.data.updatedAt == request.time
           && (!('rating' in request.resource.data)
               || request.resource.data.rating in ['hot', 'warm', 'cold'])
+          // Sizes match the app and the website (`LEAD_TAG_MAX`, `LEAD_ANSWER_MAX`
+          // and the rest in `networking.ts`): ten tags of 40 characters, ten
+          // answers of 300 keyed by a short question id (T595).
           && (!('tags' in request.resource.data)
-              || (request.resource.data.tags is list && request.resource.data.tags.size() <= 10))
+              || (request.resource.data.tags is list && tenShortStrings(request.resource.data.tags, 40)))
           && (!('note' in request.resource.data)
               || (request.resource.data.note is string && request.resource.data.note.size() <= 500))
           && (!('answers' in request.resource.data)
-              || (request.resource.data.answers is map && request.resource.data.answers.size() <= 10));
+              || (request.resource.data.answers is map
+                  && tenShortStrings(request.resource.data.answers.keys(), 40)
+                  && tenShortStrings(request.resource.data.answers.values(), 300)));
         allow delete: if false;
       }
 

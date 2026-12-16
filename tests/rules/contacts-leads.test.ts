@@ -278,6 +278,26 @@ describe('sponsor leads', () => {
     await assertFails(updateDoc(lead('staff'), edit({ 'consent.wording': 'Anything' })));
     await assertFails(updateDoc(lead('staff'), edit({ tags: Array.from({ length: 11 }, (_, i) => `t${i}`) })));
     await assertFails(updateDoc(lead('staff'), edit({ note: 'x'.repeat(501) })));
+  });
+
+  it('tags and answers are size-checked entry by entry (T595)', async () => {
+    const tags10 = Array.from({ length: 10 }, (_, i) => `tag ${i}`.padEnd(40, 'x'));
+    await assertSucceeds(updateDoc(lead('staff'), edit({ tags: tags10 })));
+    await assertSucceeds(updateDoc(lead('staff'), edit({ tags: [] })));
+    // One long tag, in the first and in the last place.
+    await assertFails(updateDoc(lead('staff'), edit({ tags: ['x'.repeat(41)] })));
+    await assertFails(updateDoc(lead('staff'), edit({ tags: [...tags10.slice(0, 9), 'y'.repeat(5000)] })));
+    await assertFails(updateDoc(lead('staff'), edit({ tags: ['ok', 7] })));
+    await assertFails(updateDoc(lead('staff'), edit({ tags: 'AI' })));
+
+    const answers10 = Object.fromEntries(Array.from({ length: 10 }, (_, i) => [`q${i + 1}`, 'a'.repeat(300)]));
+    await assertSucceeds(updateDoc(lead('staff'), edit({ answers: answers10 })));
+    await assertSucceeds(updateDoc(lead('staff'), edit({ answers: {} })));
+    await assertFails(updateDoc(lead('staff'), edit({ answers: { q1: 'a'.repeat(301) } })));
+    await assertFails(updateDoc(lead('staff'), edit({ answers: { ...answers10, q11: 'x' } })));
+    await assertFails(updateDoc(lead('staff'), edit({ answers: { ['k'.repeat(41)]: 'x' } })));
+    await assertFails(updateDoc(lead('staff'), edit({ answers: { q1: { big: 'x'.repeat(5000) } } })));
+    await assertFails(updateDoc(lead('staff'), edit({ answers: { q1: 12 } })));
     await assertFails(updateDoc(lead('otherStaff'), { ...edit(), updatedBy: 'otherStaff' }));
     await assertFails(updateDoc(lead('demoStaff'), { ...edit(), updatedBy: 'demoStaff' }));
   });

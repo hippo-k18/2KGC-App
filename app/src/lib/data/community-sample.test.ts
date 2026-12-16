@@ -62,7 +62,7 @@ import { isFixtureId } from '@/data/demo/ids';
 import { FIXTURE_EXHIBITORS, FIXTURE_SPONSORS } from '@/data/demo/sponsors';
 import { addReply, createPost, createTopic, editPost, removeOwnTopic, SAMPLE_REFUSED, toggleReaction } from '@/lib/data/community';
 import { sendDirectMessage, sendMessage } from '@/lib/data/messages';
-import { readSampleLocal } from '@/lib/data/sample-local';
+import { readSampleLocal, updateSampleLocal } from '@/lib/data/sample-local';
 import {
   LOCAL_POST_PREFIX,
   parseSampleState,
@@ -180,51 +180,47 @@ describe('sample community posts never reach Firestore', () => {
   });
 });
 
-describe('topics in sample mode stay on this phone (T541)', () => {
+describe('topics made on this phone by older builds (T541, T584)', () => {
   const ME = 'me-topics';
 
-  it('creates a topic on the phone, one per name, and never calls Firestore', async () => {
-    const r = await createTopic({ uid: ME, title: 'Bouldering', description: 'After the talks', sampleMode: true });
-    expect(r.problem).toBeNull();
-    const again = await createTopic({ uid: ME, title: '  BOULDERING ', sampleMode: true });
-    expect(again.id).toBe(r.id);
-    const topics = sampleTopicRecords(readSampleLocal(ME), ME);
-    expect(topics).toHaveLength(1);
-    expect(topics[0]).toMatchObject({ title: 'Bouldering', description: 'After the talks', createdBy: ME, local: true });
-    expectNoWrite();
-    expect(disk.get(storageKeyFor(ME))).toContain('Bouldering');
+  // Since T584 nothing new is made on the phone: createTopic and createPost
+  // always write to Firestore (community-topics-write.test.ts). Topics an
+  // older build kept here still read back, and their creator can delete them.
+  it('a new topic goes to Firestore, not the phone', async () => {
+    // getDb throws in this file, so reaching it is the proof.
+    await expect(createTopic({ uid: ME, title: 'Bouldering' })).rejects.toThrow(/getDb reached/);
+    expect(sampleTopicRecords(readSampleLocal(ME), ME)).toEqual([]);
   });
 
-  it('refuses an organizer-sounding or too-short name on the phone too', async () => {
-    expect((await createTopic({ uid: ME, title: 'Official news', sampleMode: true })).problem).toMatch(/organizers/);
-    expect((await createTopic({ uid: ME, title: 'ab', sampleMode: true })).problem).toMatch(/3 characters/);
-  });
-
-  it('files a post typed under a new topic on the phone, with the topic', async () => {
-    const { done } = createPost(
-      { authorId: ME, title: 'Who climbs?', body: 'Gym near the venue.' },
-      { kind: 'new', id: 'climbing', title: 'Climbing' },
-      true,
-    );
-    expect((await done).ok).toBe(true);
-    const st = readSampleLocal(ME);
-    const posts = samplePostDocs(st, ME, 'kgc-2027');
-    const post = posts.find((p) => p.title === 'Who climbs?')!;
-    expect(post.id.startsWith(LOCAL_POST_PREFIX)).toBe(true);
-    expect(post.authorId).toBe(ME);
-    expect(sampleTopicRecords(st, ME).find((t) => t.id === post.category)?.title).toBe('Climbing');
+  it('still refuses an organizer-sounding or too-short name before any write', async () => {
+    expect((await createTopic({ uid: ME, title: 'Official news' })).problem).toMatch(/organizers/);
+    expect((await createTopic({ uid: ME, title: 'ab' })).problem).toMatch(/3 characters/);
     expectNoWrite();
   });
 
-  it('files a post in a bundled sample topic on the phone', async () => {
+  it('a post in a bundled sample topic goes to Firestore, not the phone', () => {
     const topic = FIXTURE_COMMUNITY_TOPICS[0];
-    const { done } = createPost(
-      { authorId: ME, title: 'Me too', body: 'Same here.' },
-      { kind: 'existing', topic: { id: topic.id, sample: true } },
-    );
-    expect((await done).ok).toBe(true);
-    expect(samplePostDocs(readSampleLocal(ME), ME, 'kgc-2027').some((p) => p.category === topic.id)).toBe(true);
-    expectNoWrite();
+    expect(() =>
+      createPost(
+        { authorId: ME, title: 'Me too', body: 'Same here.' },
+        { kind: 'existing', topic: { id: topic.id, title: topic.title, sample: true } },
+      ),
+    ).toThrow(/getDb reached/);
+    expect(samplePostDocs(readSampleLocal(ME), ME, 'kgc-2027')).toEqual([]);
+  });
+
+  it('reads back and deletes topics an older build stored', async () => {
+    const stored = {
+      topics: [
+        { id: 'demo-local-t-b', title: 'Bouldering', at: 1 },
+        { id: 'demo-local-t-c', title: 'Climbing', at: 2 },
+      ],
+      posts: [{ id: 'demo-local-p-1', topicId: 'demo-local-t-c', title: 'Who climbs?', body: 'Gym', at: 3 }],
+    };
+    await updateSampleLocal(ME, () => parseSampleState(JSON.stringify(stored)));
+    const st = readSampleLocal(ME);
+    expect(sampleTopicRecords(st, ME).map((t) => t.title).sort()).toEqual(['Bouldering', 'Climbing']);
+    expect(samplePostDocs(st, ME, 'kgc-2027').map((p) => p.title)).toEqual(['Who climbs?']);
   });
 
   it('deletes my empty on-phone topic and keeps one with a post in it', async () => {

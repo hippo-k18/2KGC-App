@@ -576,6 +576,7 @@ export function CheckboxField({
   checked,
   onChange,
   disabled,
+  required,
 }: {
   name?: string;
   value?: string;
@@ -585,6 +586,8 @@ export function CheckboxField({
   checked?: boolean;
   onChange?: (next: boolean) => void;
   disabled?: boolean;
+  /** The form will not submit until it is ticked. */
+  required?: boolean;
 }) {
   return (
     <div>
@@ -598,6 +601,7 @@ export function CheckboxField({
           checked={checked}
           onChange={onChange ? (e) => onChange(e.target.checked) : undefined}
           disabled={disabled}
+          required={required}
         />
         <span>{label}</span>
       </label>

@@ -134,7 +134,14 @@ export function useLeadSettings(sponsorId: string | undefined): LeadSettings {
 export interface ScannedAttendee {
   registrationId: string;
   name: string;
-  email: string;
+  /**
+   * Only once the attendee has agreed (a rescan of a saved lead). Before that
+   * the website sends `emailHint` instead, so the stand never sees the address
+   * of somebody who says no (T595).
+   */
+  email?: string;
+  /** `j•••@example.com`: enough for the attendee to see which address. */
+  emailHint?: string;
   company?: string;
   title?: string;
 }
@@ -149,6 +156,7 @@ const SCAN_MESSAGES: Record<string, string> = {
   'not-active': 'That ticket is not active. Send them to the registration desk.',
   unreadable: 'That is not a badge. Scan the QR on their badge or in their app.',
   'not-staff': 'You are not on the staff list for this stand. Ask the organizers to add you.',
+  'rate-limited': 'Too many scans in a short time. Wait a few minutes, then try again.',
 };
 
 /** Resolve a badge without saving anything: who it is, and what they will agree to share. */

@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, FlatList, View } from 'react-native';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 
-import { canDeleteOwnTopic } from '@kgc/shared';
+import { canDeleteOwnTopic, realTopicReplacing } from '@kgc/shared';
 
 import { Button } from '@/components/button';
 import { usePostComposer } from '@/components/community-composer';
@@ -25,6 +25,7 @@ import {
   useReplyCounts,
   type Post,
 } from '@/lib/data/community';
+import { followFiledTopic } from '@/lib/data/community-follow-core';
 import { useBlocked } from '@/lib/data/safety';
 
 import { relative, relativeMs } from '../index';
@@ -43,6 +44,16 @@ export default function TopicScreen() {
   const { writesOpen } = useAppAccess();
   const topicsState = useCommunityTopics();
   const topic = id ? topicsState.byId.get(id) : undefined;
+  // A sample topic gives way to the real topic of its name once anyone posts
+  // in it (T584). Follow it there instead of showing "Topic removed".
+  const lastTitle = useRef<string | undefined>(undefined);
+  if (topic) lastTitle.current = topic.sample ? topic.title : undefined;
+  const successor = topic ? undefined : realTopicReplacing(lastTitle.current, topicsState.topics);
+  useEffect(() => {
+    if (successor && successor.id !== id) {
+      router.replace({ pathname: '/community/topic/[id]', params: { id: successor.id } });
+    }
+  }, [successor, id, router]);
   const authorOf = useCommunityAuthors();
   const { blocked } = useBlocked();
   const [deleting, setDeleting] = useState(false);
@@ -61,12 +72,33 @@ export default function TopicScreen() {
   );
   const replyCounts = useReplyCounts(posts);
   const { counts: likeCounts } = useReactionCounts(posts);
-  const composer = usePostComposer({ topics: topicsState.topics, sampleMode: topicsState.sampleMode });
+  // Whether this screen is the one in front right now. A ref, because the
+  // acknowledgement below arrives in a callback made long before (T595).
+  const focused = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      focused.current = true;
+      return () => {
+        focused.current = false;
+      };
+    }, []),
+  );
+  const composer = usePostComposer({
+    topics: topicsState.topics,
+    // A post in a sample topic starts the real one: show that page (T584),
+    // but only if the person is still here when the server answers (T595).
+    onFiled: (topicId) => {
+      if (followFiledTopic(topicId, id, focused.current)) {
+        router.replace({ pathname: '/community/topic/[id]', params: { id: topicId } });
+      }
+    },
+  });
   const canWrite = !!user && writesOpen && !isDemo;
 
   const header = <PushedHeader backTitle="Community" backHref="/community" />;
 
   if (!topic) {
+    if (successor) return header;
     return (
       <>
         {header}
