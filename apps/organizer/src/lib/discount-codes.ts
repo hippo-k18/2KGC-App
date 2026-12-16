@@ -178,7 +178,8 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
         appliesTo: free ? free.appliesTo : appliesTo,
         createdAt: new Date(p.created * 1000).toISOString(),
         ...(free?.warning ? { warning: free.warning } : {}),
-        ...(free?.remake && live ? { remake: true } : {}),
+        // Off codes too, so a code left off by a failed remake keeps its button and message (T601).
+        ...(free?.remake ? { remake: true } : {}),
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));

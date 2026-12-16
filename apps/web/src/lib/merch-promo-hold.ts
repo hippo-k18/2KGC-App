@@ -29,6 +29,11 @@ async function orderStatus(sessionId: string): Promise<string | undefined> {
   return (snap.data() as OrderDoc | undefined)?.status;
 }
 
+/** Stripe's "no such checkout session": `resource_missing`. */
+function isNoSuchSession(err: unknown): boolean {
+  return (err as { code?: string } | null)?.code === 'resource_missing';
+}
+
 /** Where the held session stands once we have done what we can: expired it if it was open. */
 async function settleHeldSession(sessionId: string, sessions: HoldSessions): Promise<'free' | 'used'> {
   const status = (await sessions.retrieve(sessionId)).status;
@@ -37,7 +42,9 @@ async function settleHeldSession(sessionId: string, sessions: HoldSessions): Pro
   try {
     await sessions.expire(sessionId);
     return 'free';
-  } catch {
+  } catch (expireErr) {
+    // Stripe has lost it: say so, so the caller can apply the time limit.
+    if (isNoSuchSession(expireErr)) throw expireErr;
     // Paid, or expired by Stripe or another request, in the meantime: ask again.
     const now = (await sessions.retrieve(sessionId)).status;
     const v = sessionVerdict(now, now === 'complete' ? await orderStatus(sessionId) : undefined);
@@ -87,13 +94,13 @@ export async function reserveMerchPromo(input: {
       verdict = await settleHeldSession(step.sessionId, input.sessions);
     } catch (err) {
       /*
-       * Stripe cannot tell us about the held session: down, or it no longer
-       * knows the id (another key, mode or account). Past the hold's time
-       * limit that session has expired whatever Stripe says, so the hold is
-       * free; before it, refuse for now (T601). A paid session is still
-       * caught by the paid-orders check the caller makes first.
+       * Stripe no longer knows the held session (another key, mode or
+       * account). Past the hold's time limit that session has expired, so
+       * the hold is free; before it, refuse for now (T601). Only on "no such
+       * session": an outage or any other error keeps refusing, because
+       * there Stripe may still hold a paid session whose order is late.
        */
-      if (!heldPastLimit(step.seenStartedAtMs, now())) throw err;
+      if (!isNoSuchSession(err) || !heldPastLimit(step.seenStartedAtMs, now())) throw err;
       verdict = 'free';
     }
     if (verdict === 'used') return { ok: false, reason: 'used' };

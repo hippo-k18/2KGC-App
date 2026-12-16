@@ -193,7 +193,7 @@ export function remakeErrorMessage(err: unknown): string {
   if (err instanceof RemakeFailed && err.oldCodeOff) {
     return (
       `Stripe refused the new code (${err.message}), and switching the old one back on failed too. ` +
-      `${err.code} is now OFF and buyers cannot use it. Turn it on from this list, or try the remake again.`
+      `${err.code} is now OFF and buyers cannot use it. Reload this page and turn it on.`
     );
   }
   return `The code was not remade (${messageOf(err)}). The old code is unchanged.`;

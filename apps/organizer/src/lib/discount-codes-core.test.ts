@@ -155,7 +155,7 @@ describe('remaking a free-item code at the new price (T594)', () => {
     const err = await remakeWith(s, promo(), plan, cheaper, 'prod_shirt', 'kgc-2027').catch((e: unknown) => e);
     expect((err as RemakeFailed).oldCodeOff).toBe(true);
     expect(remakeErrorMessage(err)).toBe(
-      'Stripe refused the new code (Stripe refused), and switching the old one back on failed too. ALUMNI is now OFF and buyers cannot use it. Turn it on from this list, or try the remake again.',
+      'Stripe refused the new code (Stripe refused), and switching the old one back on failed too. ALUMNI is now OFF and buyers cannot use it. Reload this page and turn it on.',
     );
   });
 

@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { appendAudit } from '@/lib/audit';
 import { requireOrganizer } from '@/lib/auth';
 import { createDiscountCode, remakeFreeItemCode, setDiscountCodeActive } from '@/lib/discount-codes';
-import { remakeErrorMessage } from '@/lib/discount-codes-core';
+import { RemakeFailed, remakeErrorMessage } from '@/lib/discount-codes-core';
 import { claimRemake, finishRemake } from '@/lib/discount-code-remake-lock';
 import { recordError } from '@/lib/errors';
 import { db } from '@/lib/firestore';
@@ -182,7 +182,12 @@ export async function remakeFreeItemCodeAction(_prev: RemakeState, formData: For
   } catch (err) {
     recordError('discountCode.remake', err);
     await finishRemake(db(), id, nonce, null).catch((e) => recordError('discountCode.remake', e));
-    revalidatePath(ROUTES.discountCodes);
+    /*
+     * Not when the old code was left off: a refresh would re-render the list
+     * under the button and could drop the one message that says so (T601).
+     * The message asks for a reload instead.
+     */
+    if (!(err instanceof RemakeFailed && err.oldCodeOff)) revalidatePath(ROUTES.discountCodes);
     return { error: remakeErrorMessage(err) };
   }
   await finishRemake(db(), id, nonce, code).catch((e) => recordError('discountCode.remake', e));

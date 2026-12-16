@@ -211,17 +211,43 @@ describe('paid, refunded, expired', () => {
     expect(await holdDoc()).toMatchObject({ state: 'starting', nonce: (later as { nonce: string }).nonce });
   });
 
-  it('the same when Stripe finds the session but will not expire it and then cannot be read', async () => {
+  it('an outage or any other Stripe error keeps refusing, even past the limit (T601 delta)', async () => {
+    const stripe = fakeStripe();
+    const t0 = Date.now();
+    const held = await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: stripe, nowMs: () => t0 });
+    await attachMerchPromoSession({ registrationId: RID, code: CODE, nonce: (held as { nonce: string }).nonce, sessionId: 'cs_paid_maybe' });
+    for (const err of [
+      Object.assign(new Error('api down'), { type: 'StripeAPIError' }),
+      Object.assign(new Error('net'), { type: 'StripeConnectionError' }),
+      Object.assign(new Error('forbidden'), { type: 'StripePermissionError', code: 'secret_key_required' }),
+    ]) {
+      const down: HoldSessions = {
+        retrieve: async () => {
+          throw err;
+        },
+        expire: async () => {
+          throw err;
+        },
+      };
+      await expect(
+        reserveMerchPromo({ registrationId: RID, code: CODE, sessions: down, nowMs: () => t0 + 3 * STARTING_HOLD_MS }),
+      ).rejects.toThrow(err.message);
+    }
+    expect(await holdDoc()).toMatchObject({ state: 'open', sessionId: 'cs_paid_maybe' });
+  });
+
+  it('Stripe finds the session open, will not expire it, then says it no longer exists: free only past the limit', async () => {
     const stripe = fakeStripe();
     const t0 = Date.now();
     const held = await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: stripe, nowMs: () => t0 });
     const id = stripe.create();
     await attachMerchPromoSession({ registrationId: RID, code: CODE, nonce: (held as { nonce: string }).nonce, sessionId: id });
+    const missing = () => Object.assign(new Error('No such checkout.session'), { code: 'resource_missing' });
     let reads = 0;
     const flaky: HoldSessions = {
       retrieve: async () => {
         if (reads++ === 0) return { status: 'open' };
-        throw new Error('api down');
+        throw missing();
       },
       expire: async () => {
         throw new Error('api down');
@@ -230,6 +256,21 @@ describe('paid, refunded, expired', () => {
     await expect(reserveMerchPromo({ registrationId: RID, code: CODE, sessions: flaky, nowMs: () => t0 + 1000 })).rejects.toThrow();
     reads = 0;
     expect((await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: flaky, nowMs: () => t0 + STARTING_HOLD_MS })).ok).toBe(true);
+  });
+
+  it('and when expire itself says the session no longer exists', async () => {
+    const stripe = fakeStripe();
+    const t0 = Date.now();
+    const held = await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: stripe, nowMs: () => t0 });
+    await attachMerchPromoSession({ registrationId: RID, code: CODE, nonce: (held as { nonce: string }).nonce, sessionId: 'cs_x' });
+    const odd: HoldSessions = {
+      retrieve: async () => ({ status: 'open' }),
+      expire: async () => {
+        throw Object.assign(new Error('No such checkout.session'), { code: 'resource_missing' });
+      },
+    };
+    await expect(reserveMerchPromo({ registrationId: RID, code: CODE, sessions: odd, nowMs: () => t0 + 1000 })).rejects.toThrow();
+    expect((await reserveMerchPromo({ registrationId: RID, code: CODE, sessions: odd, nowMs: () => t0 + STARTING_HOLD_MS })).ok).toBe(true);
   });
 
   it('holds are per ticket and per code', async () => {

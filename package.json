@@ -45,7 +45,7 @@
     "test:prepublish": "cd tests/prepublish && npx playwright test",
     "test:invoice-e2e": "bash tests/prepublish/invoice-e2e/run.sh",
     "publish:web": "bash scripts/publish-web.sh",
-    "test:merch-promo-hold": "firebase emulators:exec --only firestore --config firebase.merch-promo-hold-test.json --project demo-t594 \"vitest run --config tests/merch-promo-hold/vitest.config.mts\"",
+    "test:merch-promo-hold": "firebase emulators:exec --only firestore --config firebase.merch-promo-hold-test.json --project demo-t594 \"vitest run --config tests/merch-promo-hold/vitest.config.mts && vitest run --config tests/discount-remake/vitest.config.mts\"",
     "test:hubspot": "firebase emulators:exec --only firestore --config firebase.hubspot-test.json --project demo-hubspot \"vitest run --config tests/hubspot/vitest.config.mts\"",
     "test:live-comms": "firebase emulators:exec --only firestore --config firebase.live-comms-test.json --project demo-live-comms \"vitest run --config tests/live-comms/vitest.config.mts\"",
     "test:send-jobs": "firebase emulators:exec --only firestore --config firebase.send-jobs-test.json --project demo-send-jobs \"vitest run --config tests/send-jobs/vitest.config.mts\"",
