@@ -1,6 +1,6 @@
 /**
  * The inline player's pure half (T540): the page a WebView loads for a
- * YouTube or Vimeo embed, and the reference count that decides when the phone
+ * YouTube, Vimeo or StreamYard embed, and the reference count that decides when the phone
  * may rotate. Tested in `player-core.test.ts`.
  *
  * ── Why a page around the iframe, and not the embed URL itself ──────────────
@@ -10,13 +10,21 @@
  * iframe in a one-element page loaded with the website as its base URL gives
  * it one. `playsinline=1` keeps iOS from jumping to full screen on play: full
  * screen is the rotate, or the player's own button.
+ *
+ * StreamYard (T598) is framed the same way: its On-Air embed page
+ * (`streamyard.com/watch/ID?embed=true`, the player and the live chat) and a
+ * recording's `embed.streamyard.com/ID` are both made to be put in another
+ * site's iframe. `playsinline` is YouTube's and Vimeo's parameter, so it is
+ * not added to StreamYard's address.
  */
 
 const HTTPS_EMBED = /^https:\/\/(www\.youtube(-nocookie)?\.com\/embed\/[A-Za-z0-9_-]{11}|player\.vimeo\.com\/video\/[0-9]{6,12})(\?[^\s"'<>]*)?$/;
+const STREAMYARD_EMBED = /^https:\/\/(streamyard\.com\/watch\/[A-Za-z0-9_-]{6,40}\?embed=true|embed\.streamyard\.com\/[A-Za-z0-9_-]{6,40})$/;
 
-/** Only the two hosts the dashboard's parser produces. Anything else is not played inline. */
+/** Only the hosts the dashboard's parser produces. Anything else is not played inline. */
 export function inlineEmbedUrl(embedUrl: string | null | undefined): string | null {
   const url = (embedUrl ?? '').trim();
+  if (STREAMYARD_EMBED.test(url)) return url;
   if (!HTTPS_EMBED.test(url)) return null;
   const sep = url.includes('?') ? '&' : '?';
   return `${url}${sep}playsinline=1`;

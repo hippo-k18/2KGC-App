@@ -794,12 +794,12 @@ export interface SessionDoc extends BaseDoc {
    */
   streamState?: "scheduled" | "live" | "ended";
   /**
-   * Who hosts the stream: `youtube`, `vimeo`, `zoom` or `embed` (T540). Not a
+   * Who hosts the stream: `youtube`, `vimeo`, `streamyard`, `zoom` or `embed` (T540, T598). Not a
    * secret, and on the session so Watch can offer "Join in app" for a Zoom
    * session without reading every gated stream document. Written and cleared
    * beside `streamState`.
    */
-  streamProvider?: "youtube" | "vimeo" | "zoom" | "embed";
+  streamProvider?: "youtube" | "vimeo" | "streamyard" | "zoom" | "embed";
   /** A recording exists for this session. The link itself is gated. */
   hasRecording?: boolean;
   /**

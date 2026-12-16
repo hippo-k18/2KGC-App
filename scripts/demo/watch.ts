@@ -76,6 +76,8 @@ import type { DemoWrite } from './rekey.js';
 export const DEMO_WATCH_LINKS: Readonly<Record<StreamProvider, string>> = {
   youtube: 'https://www.youtube.com/watch?v=M7lc1UVf-VE',
   vimeo: 'https://vimeo.com/76979871',
+  // No public StreamYard broadcast to point a demo at, so none is seeded.
+  streamyard: '',
   zoom: 'https://zoom.us/test',
   embed: '',
 };

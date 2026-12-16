@@ -117,14 +117,68 @@ describe("parseStreamSource, a plain embed link", () => {
   });
 });
 
+describe("parseStreamSource, StreamYard (T598)", () => {
+  const WATCH = "https://streamyard.com/watch/JBaF5N9QfRq5";
+  const EMBED = `${WATCH}?embed=true`;
+
+  it("takes an On-Air watch link and stores the embed page beside it", () => {
+    const v = ok("streamyard", WATCH);
+    expect(v).toEqual({
+      provider: "streamyard",
+      videoId: "JBaF5N9QfRq5",
+      watchUrl: WATCH,
+      embedUrl: EMBED,
+      embeddable: true,
+    });
+  });
+
+  it("takes the embed URL and www", () => {
+    expect(ok("streamyard", EMBED).embedUrl).toBe(EMBED);
+    expect(ok("streamyard", "https://www.streamyard.com/watch/JBaF5N9QfRq5?utm_source=x").watchUrl).toBe(WATCH);
+  });
+
+  it("takes the whole embed snippet from Share with viewers, curly quotes and all", () => {
+    const snippet =
+      '<div style="width:100%;height:0px;position:relative;padding-bottom:56.25%;"><iframe src="https://streamyard.com/watch/JBaF5N9QfRq5?embed=true" width="100%" height="100%" frameborder="0" allowfullscreen style="width:100%;height:100%;position:absolute;left:0px;top:0px;overflow:hidden;"></iframe></div>';
+    expect(ok("streamyard", snippet).embedUrl).toBe(EMBED);
+    expect(ok("streamyard", snippet.replace(/"/g, "\u201d")).embedUrl).toBe(EMBED);
+  });
+
+  it("takes a past broadcast's recording embed", () => {
+    const v = ok("streamyard", '<iframe src="https://embed.streamyard.com/ey6dvnxpnz52" width="100%"></iframe>');
+    expect(v.embedUrl).toBe("https://embed.streamyard.com/ey6dvnxpnz52");
+    expect(v.watchUrl).toBe("https://embed.streamyard.com/ey6dvnxpnz52");
+    expect(v.embeddable).toBe(true);
+  });
+
+  it("routes a StreamYard link saved as a plain embed to StreamYard", () => {
+    expect(ok("embed", WATCH).provider).toBe("streamyard");
+    expect(ok("embed", WATCH).embedUrl).toBe(EMBED);
+  });
+
+  it("refuses StreamYard pages that are not a broadcast, and look-alike hosts", () => {
+    expect(parseStreamSource("streamyard", "https://streamyard.com/").ok).toBe(false);
+    expect(parseStreamSource("streamyard", "https://streamyard.com/broadcasts/past").ok).toBe(false);
+    expect(parseStreamSource("streamyard", "https://streamyard.com.evil.example/watch/JBaF5N9QfRq5").ok).toBe(false);
+    expect(parseStreamSource("streamyard", "http://streamyard.com/watch/JBaF5N9QfRq5").ok).toBe(false);
+    expect(parseStreamSource("streamyard", '<iframe src="javascript:alert(1)"></iframe>').ok).toBe(false);
+    expect(parseStreamSource("embed", "https://streamyard.com/broadcasts").ok).toBe(false);
+  });
+
+  it("does not take a StreamYard link under YouTube", () => {
+    expect(parseStreamSource("youtube", WATCH).ok).toBe(false);
+  });
+});
+
 describe("providerLabel", () => {
-  it("names all four", () => {
+  it("names all five", () => {
     expect([
       providerLabel("youtube"),
       providerLabel("vimeo"),
+      providerLabel("streamyard"),
       providerLabel("zoom"),
       providerLabel("embed"),
-    ]).toEqual(["YouTube", "Vimeo", "Zoom", "Embed link"]);
+    ]).toEqual(["YouTube", "Vimeo", "StreamYard", "Zoom", "Embed link"]);
   });
 });
 

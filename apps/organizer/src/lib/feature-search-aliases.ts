@@ -123,7 +123,7 @@ export const ALIASES: Record<string, string[]> = {
 
   // ── Streaming ──────────────────────────────────────────────────────────
   'virtual-and-hybrid/online-session-manager/streaming-setup': [
-    'stream', 'streaming', 'livestream', 'live stream', 'broadcast', 'youtube', 'vimeo', 'virtual',
+    'stream', 'streaming', 'livestream', 'live stream', 'broadcast', 'youtube', 'vimeo', 'streamyard', 'virtual',
   ],
   'virtual-and-hybrid/adv-stream-integration/zoom': ['zoom'],
   'virtual-and-hybrid/adv-stream-integration/microsoft-teams': ['teams', 'microsoft teams'],

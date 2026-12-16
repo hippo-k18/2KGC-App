@@ -93,6 +93,7 @@ export interface WatchOverviewRow {
 const PROVIDER_LABELS: Record<StreamProvider, string> = {
   youtube: 'YouTube',
   vimeo: 'Vimeo',
+  streamyard: 'StreamYard',
   zoom: 'Zoom',
   embed: 'Embed link',
 };

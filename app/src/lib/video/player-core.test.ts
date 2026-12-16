@@ -12,6 +12,20 @@ describe('inlineEmbedUrl', () => {
     );
   });
 
+  it('plays StreamYard On-Air and recording embeds as stored, with no extra parameter (T598)', () => {
+    expect(inlineEmbedUrl('https://streamyard.com/watch/JBaF5N9QfRq5?embed=true')).toBe(
+      'https://streamyard.com/watch/JBaF5N9QfRq5?embed=true',
+    );
+    expect(inlineEmbedUrl('https://embed.streamyard.com/ey6dvnxpnz52')).toBe('https://embed.streamyard.com/ey6dvnxpnz52');
+  });
+
+  it('refuses a StreamYard watch page that is not the embed, and look-alikes', () => {
+    expect(inlineEmbedUrl('https://streamyard.com/watch/JBaF5N9QfRq5')).toBeNull();
+    expect(inlineEmbedUrl('https://streamyard.com/watch/JBaF5N9QfRq5?embed=true"><script>')).toBeNull();
+    expect(inlineEmbedUrl('https://streamyard.com.evil.example/watch/JBaF5N9QfRq5?embed=true')).toBeNull();
+    expect(inlineEmbedUrl('https://embed.streamyard.com/ey6dvnxpnz52/../x')).toBeNull();
+  });
+
   it('refuses anything else, Zoom and javascript: included', () => {
     expect(inlineEmbedUrl('https://zoom.us/j/123456789')).toBeNull();
     expect(inlineEmbedUrl('javascript:alert(1)')).toBeNull();
