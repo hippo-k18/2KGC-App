@@ -15,7 +15,17 @@ import {
   uidForEmail,
   withdrawOrderEntitlements,
 } from '@/lib/app-account-core';
-import { incrementSold, tierFulfilment } from '@/lib/catalogue';
+import { incrementSold, overCapacity, tierFulfilment } from '@/lib/catalogue';
+import {
+  disputeAlreadyClosed,
+  disputeScope,
+  recordDisputeHold,
+  restoreEntitlements,
+  restoreWonDispute,
+  snapshotScope,
+  type DisputeScope,
+  type DisputeSnapshot,
+} from '@/lib/dispute-hold';
 import {
   sendPurchaseConfirmation,
   sendRefundConfirmation,
@@ -460,6 +470,24 @@ export async function POST(req: NextRequest) {
         }
         return NextResponse.json({ received: true, eventId: event.id, orderId: orderIdFor(sessionId), merchOnly: true, ...(merch ?? { missing: true }) });
       }
+      /**
+       * Closed already (won before this delivery, or a replay arriving after
+       * the win put the tickets back): withdrawing now would undo the win.
+       */
+      const closed = await disputeAlreadyClosed(db(), dispute.id);
+      if (closed) {
+        return NextResponse.json({ received: true, eventId: event.id, orderId: orderIdFor(sessionId), skipped: `dispute ${closed}` });
+      }
+      // What the dispute is about to change, read first so a win can put it
+      // back exactly (T599). Best effort: without it a win is raised by hand.
+      let scope: DisputeScope | null = null;
+      let before: DisputeSnapshot | null = null;
+      try {
+        scope = await disputeScope(db(), orderIdFor(sessionId));
+        before = await snapshotScope(db(), scope);
+      } catch (err) {
+        await recordError('dispute.snapshot', err, { path: 'orders', id: orderIdFor(sessionId) });
+      }
       const outcome = await cancelRegistrationByOrder({
         externalId: sessionId,
         reason: 'disputed',
@@ -484,6 +512,22 @@ export async function POST(req: NextRequest) {
       // HubSpot (T333), as for a refund. Never throws.
       if (outcome.newlyRefunded) {
         await kickHubspotForOrder(outcome.orderId, [outcome.registrationId, ...seatsCancelled], 'refund');
+      }
+      // Written by the delivery that withdrew the tickets, and only by it.
+      if (outcome.newlyRefunded && scope && before) {
+        try {
+          await recordDisputeHold(db(), {
+            disputeId: dispute.id,
+            orderId: outcome.orderId,
+            before,
+            after: await snapshotScope(db(), scope),
+            seatsReturned: outcome.lines,
+            appAccessEnded,
+            cancelled: [outcome.registrationId, ...seatsCancelled].filter((id): id is string => Boolean(id)),
+          });
+        } catch (err) {
+          await recordError('dispute.record', err, { path: 'orders', id: outcome.orderId });
+        }
       }
 
       /**
@@ -524,15 +568,21 @@ export async function POST(req: NextRequest) {
 
     case 'charge.dispute.closed': {
       /**
-       * A dispute settled in our favour leaves the order `cancelled` and the
-       * attendee without a badge, because `dispute.created` withdrew them and
-       * nothing put them back (T257 #7). Putting them back is a decision for a
-       * person: the buyer may have been refunded meanwhile, or the seat sold
-       * on. So this raises it in `auditLog` and changes nothing itself.
+       * A dispute settled in our favour gives the tickets back (T599 #4).
+       *
+       * `dispute.created` withdrew them and wrote down exactly what it changed
+       * in `disputeHolds/{disputeId}`; `restoreWonDispute` puts that back in
+       * one transaction, once, and only if nothing has touched it since. A
+       * refund, an organizer's cancel or a transfer after the dispute opened
+       * blocks the whole restore and asks a person instead, because the
+       * dispute is then no longer the only reason for what the ticket is.
        *
        * `warning_closed` is an inquiry that closed without becoming a
        * chargeback, which is the same outcome for the tickets. A lost dispute
        * needs nothing: the tickets are already withdrawn.
+       *
+       * No email: the buyer was not told when the tickets were withdrawn
+       * either, and their order link and badge work again as they were.
        */
       const dispute = event.data.object;
       if (dispute.status !== 'won' && dispute.status !== 'warning_closed') {
@@ -542,22 +592,86 @@ export async function POST(req: NextRequest) {
       if (!target?.ours) return NextResponse.json({ received: true, ignored: 'not a ticketing payment' });
       if (target.merchOnly) return NextResponse.json({ received: true, noted: `merch-only dispute ${dispute.status}` });
       const oid = orderIdFor(target.externalId);
+      const restore = await restoreWonDispute(db(), { disputeId: dispute.id, orderId: oid });
       const order = (await db().collection(COLLECTIONS.orders).doc(oid).get()).data() as OrderDoc | undefined;
-      await recordWarning(
-        'dispute.won',
-        {
-          disputeId: dispute.id,
-          amountCents: dispute.amount,
-          currency: dispute.currency,
-          buyer: order?.email ?? '',
-          orderStatus: order?.status ?? 'missing',
-          note:
-            'A chargeback was settled in our favour, so the money stays. Its tickets were withdrawn when it was opened: ' +
-            'reinstate them on the dashboard, and mark the order paid, unless the buyer was refunded since.',
-        },
-        { path: 'orders', id: oid },
-      );
-      return NextResponse.json({ received: true, eventId: event.id, orderId: oid, reinstate: 'raised in auditLog' });
+      const money = { disputeId: dispute.id, amountCents: dispute.amount, currency: dispute.currency, buyer: order?.email ?? '' };
+
+      if (restore.outcome === 'unrecorded') {
+        await recordWarning(
+          'dispute.won',
+          {
+            ...money,
+            orderStatus: restore.orderStatus,
+            note:
+              'A chargeback was settled in our favour, so the money stays. It was opened before tickets could be ' +
+              'given back automatically: reinstate them on the dashboard and mark the order paid, unless the buyer was refunded since.',
+          },
+          { path: 'orders', id: oid },
+        );
+      } else if (restore.outcome === 'blocked') {
+        await recordWarning(
+          'dispute.won',
+          {
+            ...money,
+            orderStatus: order?.status ?? 'missing',
+            changedSince: restore.because,
+            note:
+              'A chargeback was settled in our favour, so the money stays. The order or its tickets changed after the ' +
+              'dispute opened, so nothing was given back automatically. Check the order and reinstate tickets by hand if they should stand.',
+          },
+          { path: 'orders', id: oid },
+        );
+      } else if (restore.outcome === 'restored') {
+        // The seats the dispute put back on sale are sold again. A tier that
+        // has since sold those seats to someone else goes over its cap: the
+        // buyer paid and won, so they keep the ticket, and a person decides.
+        for (const line of restore.seatsReturned) await incrementSold(line.ticketTypeId, line.quantity);
+        let oversold: string[] = [];
+        try {
+          oversold = (await overCapacity(restore.seatsReturned.map((l) => l.ticketTypeId))).map(
+            (t) => `${t.name}: ${t.sold} sold of ${t.total}`,
+          );
+        } catch (err) {
+          await recordError('dispute.oversoldCheck', err, { path: 'orders', id: oid });
+        }
+        let entitlementsRestored = 0;
+        try {
+          entitlementsRestored = await restoreEntitlements(db(), oid, restore.entitlements);
+        } catch (err) {
+          await recordError('entitlement.grant', err, { path: 'orders', id: oid });
+        }
+        // App access the dispute ended. Stamps the claim only if it is missing.
+        for (const email of restore.appAccessEnded) {
+          await provisionPurchaserAccount({ email, name: email === order?.email ? (order.buyerName ?? '') : '' });
+        }
+        await kickHubspotForOrder(oid, restore.registrationIds, 'change');
+        await recordWarning(
+          'dispute.won',
+          {
+            ...money,
+            ticketsRestored: restore.registrationIds.length,
+            ...(entitlementsRestored ? { entitlementsRestored } : {}),
+            ...(restore.appAccessEnded.length ? { appAccessRestored: restore.appAccessEnded.length } : {}),
+            ...(oversold.length ? { oversold } : {}),
+            ...(restore.unrecorded.length ? { notRestored: restore.unrecorded } : {}),
+            note: [
+              'A chargeback was settled in our favour. The order is paid again and its tickets are back as they were before the dispute.',
+              oversold.length ? 'This put a ticket over its cap: raise the cap or refund a seat.' : '',
+              restore.unrecorded.length ? 'Some tickets on this older order were not recorded and are still cancelled: reinstate them by hand.' : '',
+            ]
+              .filter(Boolean)
+              .join(' '),
+          },
+          { path: 'orders', id: oid },
+        );
+      }
+      return NextResponse.json({
+        received: true,
+        eventId: event.id,
+        orderId: oid,
+        restore: restore.outcome,
+        ...(restore.outcome === 'restored' ? { ticketsRestored: restore.registrationIds } : {}),
+      });
     }
 
     case 'invoice.paid': {

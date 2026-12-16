@@ -114,6 +114,15 @@ function digestSecret(): string {
   return s;
 }
 
+/**
+ * HMAC over `parts` with the dashboard's secret. Shared by every bulk send that
+ * previews first (T448, T599), each with its own first part so a digest from
+ * one can never be posted to another.
+ */
+export function signParts(parts: readonly string[]): string {
+  return createHmac('sha256', digestSecret()).update(parts.join('\u0000')).digest('hex');
+}
+
 /** What the preview signs and the send checks: this sender, this list, these words. */
 export function previewDigest(input: {
   actor: string;
@@ -123,22 +132,18 @@ export function previewDigest(input: {
   subject: string;
   text: string;
 }): string {
-  return createHmac('sha256', digestSecret())
-    .update(
-      [
-        'speaker-email-v1',
-        input.actor.toLowerCase(),
-        input.callId,
-        input.key,
-        [...input.submissionIds].sort().join(','),
-        input.subject,
-        input.text,
-      ].join('\u0000'),
-    )
-    .digest('hex');
+  return signParts([
+    'speaker-email-v1',
+    input.actor.toLowerCase(),
+    input.callId,
+    input.key,
+    [...input.submissionIds].sort().join(','),
+    input.subject,
+    input.text,
+  ]);
 }
 
-function sameDigest(a: string, b: string): boolean {
+export function sameDigest(a: string, b: string): boolean {
   const x = Buffer.from(a, 'utf8');
   const y = Buffer.from(b, 'utf8');
   return x.length === y.length && timingSafeEqual(x, y);
@@ -175,43 +180,61 @@ export async function previewSpeakerEmail(input: {
 // The limit: 3 in 10 minutes, 10 in 24 hours, per sender
 // ---------------------------------------------------------------------------
 
-const limitRef = (actor: string) =>
+/** Which bulk send a limit counts. Each has its own counter per sender. */
+export interface BroadcastKind {
+  /** The `rateLimits` id prefix and the document's `kind`. */
+  kind: string;
+  /** Finishes "You have already …": "emailed a track", "sent a reminder". */
+  did: string;
+}
+
+export const SPEAKER_EMAIL_KIND: BroadcastKind = { kind: 'speakerEmail', did: 'emailed a track' };
+
+const limitRef = (actor: string, kind: string) =>
   db()
     .collection(COLLECTIONS.rateLimits)
-    .doc(`speakerEmail_${createHash('sha256').update(actor.toLowerCase()).digest('hex').slice(0, 40)}`);
+    .doc(`${kind}_${createHash('sha256').update(actor.toLowerCase()).digest('hex').slice(0, 40)}`);
 
 const etTime = (ms: number) =>
   new Date(ms).toLocaleTimeString('en-US', { timeZone: TIME_ZONE, hour: 'numeric', minute: '2-digit' });
 
 /** Pure: whether one more is allowed now, given the earlier starts. */
-export function broadcastAllowed(startsMs: readonly number[], now: number): { ok: true } | { ok: false; error: string } {
+export function broadcastAllowed(
+  startsMs: readonly number[],
+  now: number,
+  did: string = SPEAKER_EMAIL_KIND.did,
+): { ok: true } | { ok: false; error: string } {
   const recent = startsMs.filter((t) => now - t < RATE.shortMs).sort((a, b) => a - b);
   const today = startsMs.filter((t) => now - t < RATE.dayMs).sort((a, b) => a - b);
   if (recent.length >= RATE.shortMax) {
     return {
       ok: false,
-      error: `You have already emailed a track ${RATE.shortMax} times in the last 10 minutes. Nothing was sent. You can send again at ${etTime(recent[recent.length - RATE.shortMax] + RATE.shortMs)} Eastern.`,
+      error: `You have already ${did} ${RATE.shortMax} times in the last 10 minutes. Nothing was sent. You can send again at ${etTime(recent[recent.length - RATE.shortMax] + RATE.shortMs)} Eastern.`,
     };
   }
   if (today.length >= RATE.dayMax) {
     return {
       ok: false,
-      error: `You have already emailed a track ${RATE.dayMax} times in the last 24 hours, which is the limit. Nothing was sent. You can send again at ${etTime(today[today.length - RATE.dayMax] + RATE.dayMs)} Eastern.`,
+      error: `You have already ${did} ${RATE.dayMax} times in the last 24 hours, which is the limit. Nothing was sent. You can send again at ${etTime(today[today.length - RATE.dayMax] + RATE.dayMs)} Eastern.`,
     };
   }
   return { ok: true };
 }
 
 /** Takes one place in the sender's limit, or refuses. One transaction, so two tabs cannot both slip under. */
-async function takeBroadcastPlace(actor: string, now: number): Promise<{ ok: true } | { ok: false; error: string }> {
-  const ref = limitRef(actor);
+export async function takeBroadcastPlace(
+  actor: string,
+  now: number,
+  kind: BroadcastKind = SPEAKER_EMAIL_KIND,
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const ref = limitRef(actor, kind.kind);
   return db().runTransaction(async (tx) => {
     const snap = await tx.get(ref);
     const starts = ((snap.get('startsMs') as number[] | undefined) ?? []).filter((t) => now - t < RATE.dayMs);
-    const allowed = broadcastAllowed(starts, now);
+    const allowed = broadcastAllowed(starts, now, kind.did);
     if (!allowed.ok) return allowed;
     tx.set(ref, {
-      kind: 'speakerEmail',
+      kind: kind.kind,
       startsMs: [...starts, now],
       updatedAt: new Date(now),
       // For the collection's TTL sweep: a day after the last start nothing here counts.
@@ -236,13 +259,20 @@ let lastBroadcastMailAt = 0;
 
 /** One broadcast at a time in this process; the next waits for the one before. */
 let lane: Promise<unknown> = Promise.resolve();
-function inLane<T>(run: () => Promise<T>): Promise<T> {
+export function inLane<T>(run: () => Promise<T>): Promise<T> {
   const next = lane.then(run, run);
   lane = next.catch(() => undefined);
   return next;
 }
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** Waits for this mail's turn at the broadcast pace, shared by every bulk send in this process. */
+export async function paceBroadcastMail(): Promise<void> {
+  const wait = lastBroadcastMailAt + broadcastGapMs() - Date.now();
+  if (wait > 0) await sleep(wait);
+  lastBroadcastMailAt = Date.now();
+}
 
 // ---------------------------------------------------------------------------
 // The send
@@ -303,7 +333,6 @@ export async function sendSpeakerEmail(input: {
 
     const message = cfpPlainMessage(words.subject, words.text);
     const at = Timestamp.fromMillis(now);
-    const gap = broadcastGapMs();
     let sent = 0;
     let already = 0;
     let skipped = 0;
@@ -331,9 +360,7 @@ export async function sendSpeakerEmail(input: {
         already++;
         continue;
       }
-      const wait = lastBroadcastMailAt + gap - Date.now();
-      if (wait > 0) await sleep(wait);
-      lastBroadcastMailAt = Date.now();
+      await paceBroadcastMail();
       const outcome = await sendCfpMessage(db(), {
         to: r.email,
         template: 'cfp-contact',

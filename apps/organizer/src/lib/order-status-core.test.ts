@@ -43,8 +43,8 @@ describe('orderStatusLabel', () => {
   });
 
   it('ignores disputedAt on any status but cancelled', () => {
-    // A dispute won back leaves the order cancelled; nothing else carries the
-    // stamp today, but a paid order must not turn into a chargeback if it did.
+    // A won dispute removes the stamp when it restores the order (T599), but a
+    // paid order must not turn into a chargeback if one were ever left behind.
     expect(orderStatusLabel({ status: 'paid', disputedAt: '2026-10-01' }).label).toBe('paid');
   });
 

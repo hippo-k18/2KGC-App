@@ -17,6 +17,7 @@ import {
   cfpCloseAcceptedMessage,
   cfpCloseDeclinedMessage,
   cfpContactDraft,
+  cfpDraftReminderMessage,
   cfpPlainMessage,
   cfpNudgeMessage,
   cfpReceivedMessage,
@@ -299,6 +300,19 @@ export const EMAIL_FORMATS: EmailFormat[] = [
         const draft = cfpContactDraft({ name: SPEAKER, title: TITLE });
         return cfpPlainMessage(draft.subject, draft.text.replace('\n\n\n\n', '\n\nCould you send us a shorter abstract?\n\n'));
       }),
+    ],
+  },
+  {
+    id: 'cfp-draft-reminder',
+    name: 'Reminder to finish a draft',
+    template: 'cfp-draft-reminder',
+    sender: 'sendCfpMessage',
+    when: 'When an organizer presses Send on a reminder date of the call, on the Call For Speakers/Abstracts screen. Once per draft per reminder date.',
+    to: 'The person who started a submission and has not submitted it',
+    variants: [
+      v('default', 'With a close date', () =>
+        cfpDraftReminderMessage({ name: SPEAKER, callTitle: 'Sample Call for Speakers', title: TITLE, closesOn: DECISION_DAY, link: site('/submit/token/SAMPLE') }),
+      ),
     ],
   },
   {

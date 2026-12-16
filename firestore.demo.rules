@@ -164,6 +164,24 @@ service cloud.firestore {
       return appAccessValues().get('messagingEnabled', true) == true;
     }
 
+    /**
+     * Admin Settings › "Attendees can browse the attendee list" (T599).
+     * Absent means on. Off refuses a LIST of `directory`, never a get by id:
+     * see the directory block for why that is the boundary.
+     */
+    function attendeeListOn() {
+      return appAccessValues().get('attendeeListVisible', true) == true;
+    }
+
+    /**
+     * Admin Settings › "Attendees can share contact details with each other"
+     * (T599). Absent means on. Off refuses a new connect code, a new request
+     * and an acceptance; contacts already made stay readable and removable.
+     */
+    function contactSharingOn() {
+      return appAccessValues().get('contactSharingEnabled', true) == true;
+    }
+
     // Being signed in is not enough — anyone can create a Firebase account.
     // `registered` is set only by trusted server code: ticket provisioning, and
     // since T477 (owner, 2026-12-01) every app sign-in through the website's
@@ -759,7 +777,16 @@ service cloud.firestore {
     // constrained so it cannot become a channel for arbitrary data: the uid must
     // match both the path and the caller, and the field set is closed.
     match /directory/{uid} {
-      allow read: if isRegistered();
+      // T599: the organizer's attendee-list switch is enforced on `list` only.
+      // Browsing is a query; every other legitimate read is a `get` by a uid
+      // the reader already holds (a thread, a session chat author, a
+      // connection, a community post), and uids are random, so without a list
+      // there is nothing to browse. Off overrules everyone's own
+      // `visibleInDirectory` for browsing; on, that choice applies as before,
+      // because an opted-out attendee has no document here at all.
+      // Organizers still list it.
+      allow get: if isRegistered();
+      allow list: if isRegistered() && (attendeeListOn() || isOrganizer());
       // `hasOnly` closes the key set but validates no VALUES — every field below
       // is bounded deliberately. This document is fetched whole by all ~1,000
       // attendees, so an unvalidated write here is not self-harm:
@@ -1502,7 +1529,7 @@ service cloud.firestore {
       // may list, so the codes cannot be enumerated.
       allow get: if isRegistered();
       allow list: if isRegistered() && resource.data.uid == request.auth.uid;
-      allow create: if isRegistered() && !isDemo()
+      allow create: if isRegistered() && !isDemo() && contactSharingOn()
         && code.matches('^[A-Za-z0-9_-]{32}$')
         && request.resource.data.keys().hasOnly(['uid', 'eventId', 'createdAt'])
         && request.resource.data.uid == request.auth.uid
@@ -1542,8 +1569,9 @@ service cloud.firestore {
       // `where('users', 'array-contains', me)`.
       allow get, list: if isRegistered() && request.auth.uid in resource.data.users;
 
-      // A request: from me, to the person whose code I scanned.
-      allow create: if isRegistered() && appTakesWrites()
+      // A request: from me, to the person whose code I scanned. Refused while
+      // the organizer has contact sharing off (T599).
+      allow create: if isRegistered() && appTakesWrites() && contactSharingOn()
         && request.resource.data.keys().hasAll(['eventId', 'users', 'requestedBy', 'viaCode', 'status', 'cards', 'createdAt'])
         && request.resource.data.keys().hasOnly(['eventId', 'users', 'requestedBy', 'viaCode', 'status', 'cards', 'createdAt'])
         && newUsers() is list && newUsers().size() == 2
@@ -1565,7 +1593,7 @@ service cloud.firestore {
 
       // Accepting: only the person asked, only once, adding only their own
       // card. The requester's card is left exactly as it was.
-      allow update: if isRegistered() && appTakesWrites()
+      allow update: if isRegistered() && appTakesWrites() && contactSharingOn()
         && request.auth.uid in resource.data.users
         && request.auth.uid != resource.data.requestedBy
         && resource.data.status == 'pending'

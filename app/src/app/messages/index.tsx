@@ -21,6 +21,7 @@ import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { useAppAccess } from '@/lib/data/app-access';
 import { useDirectory } from '@/lib/data/directory';
+import { useDirectoryLookup } from '@/lib/data/directory-lookup';
 import { otherParticipant, totalUnread, useThreads, type Thread } from '@/lib/data/messages';
 import { useSampleLocal } from '@/lib/data/sample-local';
 import { sampleConversations } from '@/lib/data/sample-local-core';
@@ -112,7 +113,9 @@ export default function MessagesScreen() {
     return [...(real ?? []), ...sample].sort((a, b) => ms(b) - ms(a));
   }, [allThreads, blocked, user, local.state]);
   const { messagingEnabled } = useAppAccess();
-  const { people, error: peopleError, retry: retryPeople } = useDirectory();
+  const { people, error: peopleError, retry: retryPeople, hidden: listHidden } = useDirectory();
+  // With the attendee list switched off (T599), names are read by id.
+  const lookup = useDirectoryLookup(listHidden);
   const { refreshControl } = usePullToRefresh([retry, retryPeople]);
   // Session-scoped, not persisted: a preference this small is not worth a
   // storage round trip on launch, and the strip is one line of standing fact
@@ -121,7 +124,7 @@ export default function MessagesScreen() {
 
   const unread = totalUnread(threads, user?.uid, blocked);
   const personFor = (uid: string) =>
-    people?.find((p) => p.uid === uid) ?? FIXTURE_COMMUNITY_PEOPLE.find((p) => p.uid === uid);
+    people?.find((p) => p.uid === uid) ?? lookup(uid) ?? FIXTURE_COMMUNITY_PEOPLE.find((p) => p.uid === uid);
   const nameFor = (uid: string) =>
     uid === DELETED_USER_ID ? DELETED_USER_NAME : (personFor(uid)?.name ?? 'Attendee');
   const origin = TABS[from as keyof typeof TABS] ?? TABS.people;

@@ -23,6 +23,7 @@ import { useAuth } from '@/lib/auth/auth-provider';
 import { useAndroidKeyboardInset } from '@/hooks/use-android-keyboard-inset';
 import { useKeyboardAvoidingOffset } from '@/hooks/use-keyboard-avoiding-offset';
 import { useDirectory } from '@/lib/data/directory';
+import { useDirectoryLookup } from '@/lib/data/directory-lookup';
 import { useAppAccess } from '@/lib/data/app-access';
 import {
   markThreadRead,
@@ -74,7 +75,9 @@ export default function ThreadScreen() {
   const avoid = useKeyboardAvoidingOffset(keyboard.ref);
   const insets = useSafeAreaInsets();
   const { user, isDemo } = useAuth();
-  const { people, error: peopleError } = useDirectory();
+  const { people, error: peopleError, hidden: listHidden } = useDirectory();
+  // With the attendee list switched off (T599), the other person is read by id.
+  const lookup = useDirectoryLookup(listHidden);
   const { threads } = useThreads(user?.uid);
   // Derive the other participant from the id when it was not passed in.
   const other = to ?? otherFromThreadId(threadId, user?.uid);
@@ -112,6 +115,7 @@ export default function ThreadScreen() {
   );
   const person =
     people?.find((p) => p.uid === other) ??
+    lookup(other) ??
     (sample ? FIXTURE_COMMUNITY_PEOPLE.find((p) => p.uid === other) : undefined);
   const role = otherDeleted ? '' : [person?.title, person?.company].filter(Boolean).join(', ');
   const name = otherDeleted

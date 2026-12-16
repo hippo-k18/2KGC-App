@@ -16,7 +16,7 @@
  *
  * Run with: npm run test:webhook
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   fulfilOrder: vi.fn(),
@@ -39,6 +39,13 @@ const mocks = vi.hoisted(() => ({
   queueAndKickHubspot: vi.fn(),
   fulfilMerchSession: vi.fn(),
   settleMerchOrder: vi.fn(),
+  overCapacity: vi.fn(async () => [] as { id: string; name: string; sold: number; total: number }[]),
+  disputeAlreadyClosed: vi.fn(async () => null as string | null),
+  disputeScope: vi.fn(async () => ({ orderId: '', registrationIds: [], otherOrderIds: [], entitlementPaths: [] })),
+  snapshotScope: vi.fn(async () => ({ order: null, registrations: new Map(), otherOrders: new Map(), entitlements: new Map() })),
+  recordDisputeHold: vi.fn(async () => undefined),
+  restoreWonDispute: vi.fn(),
+  restoreEntitlements: vi.fn(async () => 0),
 }));
 
 vi.mock('@/lib/stripe', () => ({
@@ -83,7 +90,18 @@ vi.mock('@/lib/app-account-core', () => ({
 }));
 vi.mock('@/lib/catalogue', () => ({
   incrementSold: mocks.incrementSold,
+  overCapacity: mocks.overCapacity,
   tierFulfilment: mocks.tierFulfilment,
+}));
+// A won dispute (T599). Mocked here for what the route does with each outcome;
+// the module itself runs against the emulator in the last block of this file.
+vi.mock('@/lib/dispute-hold', () => ({
+  disputeAlreadyClosed: mocks.disputeAlreadyClosed,
+  disputeScope: mocks.disputeScope,
+  snapshotScope: mocks.snapshotScope,
+  recordDisputeHold: mocks.recordDisputeHold,
+  restoreWonDispute: mocks.restoreWonDispute,
+  restoreEntitlements: mocks.restoreEntitlements,
 }));
 vi.mock('@/lib/email', () => ({
   sendPurchaseConfirmation: mocks.sendPurchaseConfirmation,
@@ -743,5 +761,308 @@ describe('merch (T380)', () => {
     expect(mocks.fulfilMerchSession).toHaveBeenCalledTimes(1);
     expect(mocks.fulfilOrder).not.toHaveBeenCalled();
     expect(mocks.fulfilPurchase).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * A won Stripe dispute gives the tickets back (T599 #4): what the route does
+ * with each answer from `restoreWonDispute`, and the guards around it.
+ */
+describe('a won dispute (T599)', () => {
+  const marked = { data: [{ id: 'cs_live_test', metadata: { source: CHECKOUT_SOURCE, tier: 'main-conference', ticketType: 'Main Conference' } }] };
+  const disputeObj = (status?: string) => ({
+    id: 'dp_1',
+    payment_intent: 'pi_1',
+    amount: 79900,
+    currency: 'usd',
+    reason: 'fraudulent',
+    ...(status ? { status } : {}),
+  });
+  const closed = (status: string) =>
+    deliver({ id: 'evt_dc', type: 'charge.dispute.closed', data: { object: disputeObj(status) } });
+  const restored = {
+    outcome: 'restored',
+    registrationIds: ['reg_buyer'],
+    seatsReturned: [{ ticketTypeId: 'main-conference', quantity: 1 }],
+    appAccessEnded: ['buyer@example.com'],
+    entitlements: [],
+    unrecorded: [],
+  };
+
+  beforeEach(() => {
+    mocks.sessionsList.mockResolvedValue(marked);
+    mocks.restoreWonDispute.mockResolvedValue(restored);
+  });
+
+  it('restores the order and tickets, sells the seat again, and logs it', async () => {
+    const res = await closed('won');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ restore: 'restored', ticketsRestored: ['reg_buyer'] });
+    expect(mocks.restoreWonDispute).toHaveBeenCalledWith(expect.anything(), { disputeId: 'dp_1', orderId: 'ord_cs_live_test' });
+    expect(mocks.incrementSold).toHaveBeenCalledWith('main-conference', 1);
+    expect(mocks.provisionPurchaserAccount).toHaveBeenCalledWith(expect.objectContaining({ email: 'buyer@example.com' }));
+    expect(mocks.recordWarning).toHaveBeenCalledWith('dispute.won', expect.objectContaining({ ticketsRestored: 1 }), {
+      path: 'orders',
+      id: 'ord_cs_live_test',
+    });
+    expect(mocks.sendPurchaseConfirmation).not.toHaveBeenCalled();
+  });
+
+  it('flags a tier the restore pushed over its cap, and still restores', async () => {
+    mocks.overCapacity.mockResolvedValueOnce([{ id: 'main-conference', name: 'Main Conference', sold: 101, total: 100 }]);
+    await closed('won');
+    expect(mocks.incrementSold).toHaveBeenCalledWith('main-conference', 1);
+    expect(mocks.recordWarning).toHaveBeenCalledWith(
+      'dispute.won',
+      expect.objectContaining({ oversold: ['Main Conference: 101 sold of 100'] }),
+      expect.anything(),
+    );
+  });
+
+  it('a replayed win changes nothing', async () => {
+    mocks.restoreWonDispute.mockResolvedValue({ outcome: 'already', state: 'restored' });
+    const res = await closed('won');
+    expect(await res.json()).toMatchObject({ restore: 'already' });
+    expect(mocks.incrementSold).not.toHaveBeenCalled();
+    expect(mocks.provisionPurchaserAccount).not.toHaveBeenCalled();
+    expect(mocks.recordWarning).not.toHaveBeenCalled();
+  });
+
+  it('a win blocked by a later change restores nothing and asks a person', async () => {
+    mocks.restoreWonDispute.mockResolvedValue({ outcome: 'blocked', because: ['the order is now refunded'] });
+    await closed('won');
+    expect(mocks.incrementSold).not.toHaveBeenCalled();
+    expect(mocks.recordWarning).toHaveBeenCalledWith(
+      'dispute.won',
+      expect.objectContaining({ changedSince: ['the order is now refunded'] }),
+      expect.anything(),
+    );
+  });
+
+  it('a lost dispute leaves the tickets withdrawn', async () => {
+    const res = await closed('lost');
+    expect(await res.json()).toMatchObject({ noted: 'dispute lost' });
+    expect(mocks.restoreWonDispute).not.toHaveBeenCalled();
+    expect(mocks.incrementSold).not.toHaveBeenCalled();
+  });
+
+  it('a won dispute on a payment that is not ticketing is ignored', async () => {
+    mocks.sessionsList.mockResolvedValue({ data: [{ id: 'cs_other', metadata: {} }] });
+    const res = await closed('won');
+    expect(await res.json()).toMatchObject({ ignored: 'not a ticketing payment' });
+    expect(mocks.restoreWonDispute).not.toHaveBeenCalled();
+  });
+
+  it('an unmarked dispute opening records no hold and withdraws nothing', async () => {
+    mocks.sessionsList.mockResolvedValue({ data: [{ id: 'cs_other', metadata: {} }] });
+    await deliver({ id: 'evt_do', type: 'charge.dispute.created', data: { object: disputeObj() } });
+    expect(mocks.cancelRegistrationByOrder).not.toHaveBeenCalled();
+    expect(mocks.disputeScope).not.toHaveBeenCalled();
+    expect(mocks.recordDisputeHold).not.toHaveBeenCalled();
+    expect(mocks.noteIgnoredStripe).toHaveBeenCalledTimes(1);
+  });
+
+  it('the opening that withdraws the tickets records what it changed', async () => {
+    mocks.cancelRegistrationByOrder.mockResolvedValue({
+      registrationId: 'reg_buyer',
+      orderId: 'ord_cs_live_test',
+      email: 'buyer@example.com',
+      refundedCents: 79900,
+      currency: 'usd',
+      fullyRefunded: true,
+      newlyRefunded: true,
+      lines: [{ ticketTypeId: 'main-conference', quantity: 1 }],
+    });
+    await deliver({ id: 'evt_do', type: 'charge.dispute.created', data: { object: disputeObj() } });
+    expect(mocks.incrementSold).toHaveBeenCalledWith('main-conference', -1);
+    expect(mocks.recordDisputeHold).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        disputeId: 'dp_1',
+        orderId: 'ord_cs_live_test',
+        seatsReturned: [{ ticketTypeId: 'main-conference', quantity: 1 }],
+        cancelled: ['reg_buyer'],
+      }),
+    );
+    // Read before the cancel, again after.
+    expect(mocks.snapshotScope.mock.invocationCallOrder[0]).toBeLessThan(mocks.cancelRegistrationByOrder.mock.invocationCallOrder[0]!);
+    expect(mocks.snapshotScope).toHaveBeenCalledTimes(2);
+  });
+
+  it('a replay of the opening does not record again', async () => {
+    mocks.cancelRegistrationByOrder.mockResolvedValue({
+      registrationId: null,
+      orderId: 'ord_cs_live_test',
+      email: 'buyer@example.com',
+      refundedCents: 79900,
+      currency: 'usd',
+      fullyRefunded: true,
+      newlyRefunded: false,
+      lines: [{ ticketTypeId: 'main-conference', quantity: 1 }],
+    });
+    await deliver({ id: 'evt_do', type: 'charge.dispute.created', data: { object: disputeObj() } });
+    expect(mocks.recordDisputeHold).not.toHaveBeenCalled();
+    expect(mocks.incrementSold).not.toHaveBeenCalled();
+  });
+
+  it('an opening that arrives after the win withdraws nothing', async () => {
+    mocks.disputeAlreadyClosed.mockResolvedValueOnce('restored');
+    const res = await deliver({ id: 'evt_do', type: 'charge.dispute.created', data: { object: disputeObj() } });
+    expect(await res.json()).toMatchObject({ skipped: 'dispute restored' });
+    expect(mocks.cancelRegistrationByOrder).not.toHaveBeenCalled();
+    expect(mocks.incrementSold).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * `dispute-hold.ts` itself, against the Firestore emulator: the documents a
+ * dispute changed come back exactly, once, and never over a later change.
+ * Skipped without `FIRESTORE_EMULATOR_HOST`, so `npm run test:webhook` still
+ * runs without one. The store comes from `apps/web`'s own firebase-admin, the
+ * copy the module's `FieldValue` belongs to.
+ */
+describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('dispute holds on the emulator (T599)', async () => {
+  type Store = import('firebase-admin/firestore').Firestore;
+  const real = await vi.importActual<typeof import('../../apps/web/src/lib/dispute-hold')>('@/lib/dispute-hold');
+  const { COLLECTIONS, EVENT_ID } = await import('@kgc/shared');
+  const { releaseAdmission } = await import('../../scripts/src/lib/fulfilment');
+  const adminApp = (await import('../../apps/web/node_modules/firebase-admin/lib/app/index.js')) as typeof import('firebase-admin/app');
+  const adminFs = (await import('../../apps/web/node_modules/firebase-admin/lib/firestore/index.js')) as typeof import('firebase-admin/firestore');
+
+  let store: Store;
+  const purchasedAt = new Date('2026-11-01T10:00:00Z');
+  let n = 0;
+  let ids: { oid: string; rid: string; uid: string; dp: string; oid2: string };
+
+  const order = (id: string) => store.collection(COLLECTIONS.orders).doc(id);
+  const reg = (id: string) => store.collection(COLLECTIONS.registrations).doc(id);
+  const ent = (uid: string) => store.collection(COLLECTIONS.users).doc(uid).collection('entitlements').doc('video');
+
+  beforeAll(() => {
+    const app = adminApp.getApps().find((a) => a.name === 't599-dispute') ?? adminApp.initializeApp({ projectId: 'demo-kgc-t599' }, 't599-dispute');
+    store = adminFs.getFirestore(app);
+  });
+
+  beforeEach(async () => {
+    n += 1;
+    ids = { oid: `ord_dp_${n}`, rid: `reg_dp_${n}`, uid: `reg_dp_${n}`, dp: `dp_test_${n}_${Date.now()}`, oid2: `ord_dp2_${n}` };
+    await order(ids.oid).set({
+      eventId: EVENT_ID,
+      externalId: `cs_${n}`,
+      provider: 'stripe',
+      email: `buyer${n}@example.com`,
+      status: 'paid',
+      totalCents: 79900,
+      refundedCents: 0,
+      currency: 'usd',
+      purchasedAt,
+      registrationIds: [ids.rid],
+      items: [{ ticketTypeId: 'main-conference', ticketTypeName: 'Main Conference', quantity: 1 }],
+    });
+    await reg(ids.rid).set({
+      eventId: EVENT_ID,
+      email: `buyer${n}@example.com`,
+      name: 'Ada',
+      status: 'active',
+      ticketType: 'Main Conference',
+      orderId: ids.oid,
+      seat: 0,
+    });
+    // The real uid is sha256 of the address; the snapshot finds it the same way.
+    const { registrationId } = await import('../../scripts/src/lib/ids');
+    ids.uid = registrationId(`buyer${n}@example.com`);
+    await ent(ids.uid).set({ eventId: EVENT_ID, kind: 'video', source: 'order', grantedAt: purchasedAt, orders: [ids.oid] });
+  });
+
+  /** What `dispute.created` does to this order, recorded as the route records it. */
+  async function openDispute(mutate?: () => Promise<void>) {
+    const scope = await real.disputeScope(store, ids.oid);
+    const before = await real.snapshotScope(store, scope);
+    await order(ids.oid).update({ status: 'cancelled', disputedAt: adminFs.Timestamp.now() });
+    if (mutate) await mutate();
+    else await reg(ids.rid).update({ status: 'cancelled' });
+    await ent(ids.uid).delete();
+    await real.recordDisputeHold(store, {
+      disputeId: ids.dp,
+      orderId: ids.oid,
+      before,
+      after: await real.snapshotScope(store, scope),
+      seatsReturned: [{ ticketTypeId: 'main-conference', quantity: 1 }],
+      appAccessEnded: [`buyer${n}@example.com`],
+      cancelled: mutate ? [] : [ids.rid],
+    });
+  }
+
+  it('a win puts the order, the ticket and the grant back as they were', async () => {
+    await openDispute();
+    const r = await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid });
+    expect(r).toMatchObject({ outcome: 'restored', registrationIds: [ids.rid], seatsReturned: [{ ticketTypeId: 'main-conference', quantity: 1 }] });
+    if (r.outcome !== 'restored') throw new Error('not restored');
+    await real.restoreEntitlements(store, ids.oid, r.entitlements);
+
+    const o = (await order(ids.oid).get()).data()!;
+    expect(o.status).toBe('paid');
+    expect(o.disputedAt).toBeUndefined();
+    expect(o.purchasedAt.toDate().toISOString()).toBe(purchasedAt.toISOString());
+    expect((await reg(ids.rid).get()).data()).toMatchObject({ status: 'active', ticketType: 'Main Conference', orderId: ids.oid });
+    expect((await ent(ids.uid).get()).data()).toMatchObject({ source: 'order', orders: [ids.oid] });
+  });
+
+  it('a replayed win, and a replayed opening, change nothing', async () => {
+    await openDispute();
+    await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid });
+    const after = (await order(ids.oid).get()).updateTime;
+    expect(await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid })).toEqual({ outcome: 'already', state: 'restored' });
+    expect((await order(ids.oid).get()).updateTime?.isEqual(after!)).toBe(true);
+    expect(await real.disputeAlreadyClosed(store, ids.dp)).toBe('restored');
+  });
+
+  it('a refund after the dispute opened is not resurrected', async () => {
+    await openDispute();
+    await order(ids.oid).update({ status: 'refunded', refundedCents: 79900 });
+    const r = await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid });
+    expect(r).toEqual({ outcome: 'blocked', because: ['the order is now refunded'] });
+    expect((await order(ids.oid).get()).data()!.status).toBe('refunded');
+    expect((await reg(ids.rid).get()).data()!.status).toBe('cancelled');
+    expect(await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid })).toEqual({ outcome: 'already', state: 'blocked' });
+  });
+
+  it('a ticket an organizer changed since blocks the whole restore', async () => {
+    await openDispute();
+    await reg(ids.rid).update({ ticketType: 'Workshops' });
+    const r = await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid });
+    expect(r.outcome).toBe('blocked');
+    expect((await order(ids.oid).get()).data()!.status).toBe('cancelled');
+  });
+
+  it('a badge kept for Workshops goes back to its full ticket, and the other order with it', async () => {
+    const addedAt = new Date('2026-11-02T10:00:00Z');
+    await order(ids.oid2).set({ eventId: EVENT_ID, email: 'buyer@example.com', status: 'paid', totalCents: 10000, extraRegistrationIds: [ids.rid] });
+    await reg(ids.rid).update({
+      extras: [{ tierId: 'workshops', name: 'Workshops', orderId: ids.oid2, seat: 0, addedAt }],
+      extraNames: ['Workshops'],
+    });
+    await openDispute(async () => {
+      const kept = await releaseAdmission(store as never, ids.rid, ids.oid);
+      expect(kept.kept).toBe(true);
+    });
+    expect((await reg(ids.rid).get()).data()!.ticketType).toBe('Workshops');
+
+    expect((await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid })).outcome).toBe('restored');
+    const r = (await reg(ids.rid).get()).data()!;
+    expect(r).toMatchObject({ status: 'active', ticketType: 'Main Conference', orderId: ids.oid, seat: 0, extraNames: ['Workshops'] });
+    expect(r.extras).toHaveLength(1);
+    expect(r.releasedAdmissions).toBeUndefined();
+    expect((await order(ids.oid2).get()).data()!.extraRegistrationIds).toEqual([ids.rid]);
+  });
+
+  it('a win that arrives first blocks the late opening', async () => {
+    expect(await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid })).toEqual({ outcome: 'nothing' });
+    expect(await real.disputeAlreadyClosed(store, ids.dp)).toBe('closed_before_open');
+  });
+
+  it('a dispute opened before holds existed is raised by hand', async () => {
+    await order(ids.oid).update({ status: 'cancelled', disputedAt: adminFs.Timestamp.now() });
+    expect(await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid })).toEqual({ outcome: 'unrecorded', orderStatus: 'cancelled' });
   });
 });

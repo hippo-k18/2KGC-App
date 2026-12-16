@@ -2,8 +2,9 @@ import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { money, salesSummary } from '@/lib/commerce';
 import { ROUTES } from '@/lib/nav';
-import { Banner, GapPanel, PageHeader, Panel, StatTiles, Table, Tag } from '../../ui';
-import { stripeDashboardUrl, stripeEnabled, stripeIsLive } from '@/lib/stripe';
+import { Banner, GapPanel, PageHeader, Panel, StatTiles, Table } from '../../ui';
+import { StripeModeTag } from '../../stripe-mode-tag';
+import { stripeDashboardUrl, stripeStatus } from '@/lib/stripe';
 
 export const dynamic = 'force-dynamic';
 
@@ -46,20 +47,12 @@ export default async function BalancePage() {
               Orders placed through the KGC website, not Stripe&rsquo;s ledger. The fee line is an
               estimate. The real rate varies by card type and country.
             </p>
-            {stripeEnabled() ? null : (
+            {stripeStatus().mode === 'none' ? (
               <p>Stripe is not connected yet, so nothing has been charged.</p>
-            )}
+            ) : null}
           </>
         }
-        tags={
-          stripeEnabled() ? (
-            <Tag color={stripeIsLive() ? 'green' : 'orange'} fill="outline">
-              {stripeIsLive() ? 'Stripe live' : 'Stripe test mode'}
-            </Tag>
-          ) : (
-            <Tag color="grey">Stripe not connected</Tag>
-          )
-        }
+        tags={<StripeModeTag />}
         actions={
           <a
             href={stripeDashboardUrl('balance')}

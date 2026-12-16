@@ -10,6 +10,7 @@ import {
 import { useLocalSearchParams } from 'expo-router';
 
 import { Button } from '@/components/button';
+import { useAppAccess } from '@/lib/data/app-access';
 import { ConnectCard } from '@/components/connect-card';
 import { SegmentedControl } from '@/components/segmented-control';
 import { PushedHeader } from '@/components/pushed-header';
@@ -69,10 +70,14 @@ export default function BadgeScreen() {
   // T563: the connect QR is a second, separate code on its own tab, so a
   // reader at the door never sees it and a contact scanner never sees the badge.
   const { show } = useLocalSearchParams<{ show?: string }>();
-  const [tab, setTab] = useState(show === 'connect' ? 1 : 0);
+  const [pickedTab, setTab] = useState(show === 'connect' ? 1 : 0);
   useEffect(() => {
     if (show === 'connect') setTab(1);
   }, [show]);
+  // T599: with contact sharing off there is no Connect code to show, so the
+  // screen is the check-in badge alone, whatever link opened it.
+  const { contactSharingEnabled } = useAppAccess();
+  const tab = contactSharingEnabled ? pickedTab : 0;
 
   const brightness = useMaxBrightness(badges.length > 0 || tab === 1);
   useKeepScreenAwake(badges.length > 0 || tab === 1);
@@ -103,12 +108,14 @@ export default function BadgeScreen() {
           style={{ paddingHorizontal: Layout.titleGutter - Layout.cardGutter }}>
           My badge
         </Text>
-        <SegmentedControl
-          options={['Check in', 'Connect']}
-          value={tab}
-          onChange={setTab}
-          label="Which code"
-        />
+        {contactSharingEnabled ? (
+          <SegmentedControl
+            options={['Check in', 'Connect']}
+            value={tab}
+            onChange={setTab}
+            label="Which code"
+          />
+        ) : null}
         {tab === 1 ? (
           <ConnectCard plate={plate} />
         ) : loading ? (

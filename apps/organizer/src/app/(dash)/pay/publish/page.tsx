@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { money, salesSummary } from '@/lib/commerce';
 import { ROUTES } from '@/lib/nav';
-import { stripeDashboardUrl, stripeEnabled, stripeIsLive } from '@/lib/stripe';
+import { stripeDashboardUrl, stripeIsLive, stripeStatus } from '@/lib/stripe';
 import { Banner, GapPanel, PageHeader, Panel, StatTiles, Tag } from '../../ui';
 
 export const dynamic = 'force-dynamic';
@@ -67,9 +67,9 @@ export default async function PublishTaxPage() {
           <>
             <strong>Sales tax</strong>
             <p>Stripe computes and collects the tax, so there are no rates to type here.</p>
-            {stripeEnabled() ? null : (
+            {stripeStatus().mode === 'none' ? (
               <p>Stripe is not connected yet, so nothing has been taxed.</p>
-            )}
+            ) : null}
           </>
         }
         actions={

@@ -9,6 +9,7 @@ import {
   EVENT_ID,
   appAccessState,
   appWritesOpen,
+  canBrowseAttendees,
   resolveAppAccess,
   resolveJoinCode,
   type AppAccessProjection,
@@ -24,8 +25,9 @@ import { getDb, isFirebaseConfigured } from '@/lib/firebase/client';
  *
  * One document listener, mounted once inside `AuthProvider` because the rule
  * needs a signed-in reader. `settings/appAccess` is a projection written by the
- * dashboard — the access window resolved into two instants, the messaging
- * switch and whether the code is asked for — and it carries nothing else from
+ * dashboard — the access window resolved into two instants, the messaging,
+ * attendee list and contact sharing switches and whether the code is asked
+ * for — and it carries nothing else from
  * `settings/access`, which also holds a note written for the check-in desk.
  * The code itself is a second document behind the ticket claim; `useJoinCode`
  * below is the only thing that reads it.
@@ -53,6 +55,14 @@ export interface AppAccessValue {
   writesOpen: boolean;
   /** The event-wide switch. False hides every messaging affordance. */
   messagingEnabled: boolean;
+  /**
+   * Whether this person may browse the attendee list (T599): the organizers'
+   * switch, or the organizer role. The rules refuse the list query otherwise,
+   * so nothing should open one when this is false.
+   */
+  attendeeListOpen: boolean;
+  /** The organizers' contact-sharing switch (T599). False hides the connect code and scanner. */
+  contactSharingEnabled: boolean;
 }
 
 const FALLBACK: AppAccessValue = {
@@ -60,6 +70,8 @@ const FALLBACK: AppAccessValue = {
   state: 'open',
   writesOpen: true,
   messagingEnabled: true,
+  attendeeListOpen: true,
+  contactSharingEnabled: true,
 };
 
 const AppAccessContext = createContext<AppAccessValue>(FALLBACK);
@@ -83,7 +95,7 @@ export function AppAccessProvider({ children }: { children: ReactNode }) {
    * `user` rather than `uid`: signing out has to tear the listener down too,
    * or it takes a `permission-denied` the moment the credential dies.
    */
-  const { user } = useAuth();
+  const { user, isOrganizer } = useAuth();
   const { data } = useDocument<AppAccessProjection>(
     // A build with no Firebase config falls through to the open state rather
     // than throwing out of the root.
@@ -111,8 +123,10 @@ export function AppAccessProvider({ children }: { children: ReactNode }) {
       state: appAccessState(access, now),
       writesOpen: appWritesOpen(access, now),
       messagingEnabled: access.messagingEnabled,
+      attendeeListOpen: canBrowseAttendees(access, { organizer: isOrganizer }),
+      contactSharingEnabled: access.contactSharingEnabled,
     }),
-    [access, now],
+    [access, now, isOrganizer],
   );
 
   return <AppAccessContext.Provider value={value}>{children}</AppAccessContext.Provider>;

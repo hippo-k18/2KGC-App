@@ -287,6 +287,12 @@ export const COLLECTIONS = {
    * `StripeIgnoredDoc`.
    */
   stripeIgnored: "stripeIgnored",
+  /**
+   * Server-only, no rules match block. What a chargeback withdrew, one
+   * document per Stripe dispute, so a won dispute can put it back exactly
+   * (T599). See `apps/web/src/lib/dispute-hold.ts`.
+   */
+  disputeHolds: "disputeHolds",
   /** Seat counters for capped or ticket-restricted sessions. See `SessionSeatsDoc`. */
   sessionSeats: "sessionSeats",
   /**

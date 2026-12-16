@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { listOrders, listTicketTypes, money } from '@/lib/commerce';
 import { getForm } from '@/lib/question-forms';
-import { stripeEnabled, stripeIsLive } from '@/lib/stripe';
+import { stripeStatus } from '@/lib/stripe';
 import { SETTINGS_KEYS, readSettings } from '@/lib/settings';
 import { publicUrl } from '@/lib/webpages';
 import { setSiteVisibilityAction } from '../../marketing/event-website/actions';
@@ -53,6 +53,7 @@ export default async function PublishTicketsPage() {
     readSettings(SETTINGS_KEYS.branding),
   ]);
   const salesOpen = branding.showTickets;
+  const stripe = stripeStatus();
 
   const attendee = tickets.filter((t) => t.audience === 'attendee');
   const listed = attendee.filter((t) => t.visible);
@@ -90,8 +91,11 @@ export default async function PublishTicketsPage() {
     },
     {
       label: 'A payment processor is configured',
-      state: stripeEnabled() ? (stripeIsLive() ? 'pass' : 'warn') : 'fail',
-      detail: !stripeEnabled() ? (
+      // From whichever Stripe key the dashboard holds (T599). Production holds
+      // only the restricted discounts key, and the secret-key check failed
+      // this row while live sales went through.
+      state: stripe.mode === 'live' ? 'pass' : stripe.mode === 'test' ? 'warn' : 'fail',
+      detail: stripe.mode === 'none' ? (
         /*
           This check used to say purchases "complete as clearly-labelled demos
           taking no money". That branch was deleted on 2026-08-31 and the claim
@@ -100,10 +104,10 @@ export default async function PublishTicketsPage() {
           every one of them. It fails closed now, and this says so.
         */
         <>
-          No payment processor is connected, so nothing can be bought. The pay button on the
-          ticket page is disabled.
+          The dashboard holds no Stripe key, so no payment processor is connected and nothing
+          can be bought. The pay button on the ticket page is disabled.
         </>
-      ) : stripeIsLive() ? (
+      ) : stripe.mode === 'live' ? (
         <>Live key. Cards will be charged.</>
       ) : (
         <>

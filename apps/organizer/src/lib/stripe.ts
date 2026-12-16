@@ -1,7 +1,7 @@
 import 'server-only';
 
 import Stripe from 'stripe';
-import { isLiveStripeKey, stripeDashboardLink, stripeModeKey } from './stripe-core';
+import { isLiveStripeKey, stripeConnection, stripeDashboardLink, stripeModeKey, type StripeConnection } from './stripe-core';
 
 export { isLiveStripeKey } from './stripe-core';
 
@@ -103,6 +103,15 @@ export function discountsAreLive(): boolean {
  */
 export function stripeIsLive(): boolean {
   return isLiveStripeKey(stripeModeKey(process.env));
+}
+
+/**
+ * Whether the dashboard has any Stripe key and in which mode (T599). Use this,
+ * not `stripeEnabled()`, to decide what a screen says about Stripe: live sales
+ * work with only the discounts key on the dashboard.
+ */
+export function stripeStatus(): StripeConnection {
+  return stripeConnection(process.env);
 }
 
 /** A page of the Stripe dashboard, in live or test mode to match the key. */

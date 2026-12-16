@@ -22,6 +22,7 @@ import { getDb } from '@/lib/firebase/client';
 import { useSourceModes } from '@/lib/data/app-content';
 import { withFallback } from '@/lib/data/fixture-fallback-core';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useAppAccess } from '@/lib/data/app-access';
 import { useEventSettings } from '@/lib/data/event-settings';
 import { useCollection } from '@/lib/data/use-collection';
 import { runWrite, type WriteResult } from '@/lib/data/write';
@@ -52,9 +53,20 @@ export type Sponsor = WithId<SponsorDoc>;
  */
 export function useDirectory() {
   const modes = useSourceModes();
+  /*
+   * T599: with the organizers' attendee-list switch off, the rules refuse this
+   * query for everyone but organizers, so it is not opened at all, and the
+   * copy kept on this phone is not shown either (the snapshot is read only
+   * after a query is built). `hidden` tells the screens; names of people the
+   * screen already knows of come from `useDirectoryLookup` instead.
+   */
+  const { attendeeListOpen } = useAppAccess();
   const { data, error, loading, status, retry } = useCollection<DirectoryEntry>(
-    () => query(collection(getDb(), COLLECTIONS.directory), where('eventId', '==', EVENT_ID)),
-    [],
+    () =>
+      attendeeListOpen
+        ? query(collection(getDb(), COLLECTIONS.directory), where('eventId', '==', EVENT_ID))
+        : null,
+    [attendeeListOpen],
     // Interests in today's labels (T498): a listing saved before the list
     // changed still files under the right filter.
     (id, d) => {
@@ -75,12 +87,16 @@ export function useDirectory() {
       ),
     [data, status, modes],
   );
+  if (!attendeeListOpen) {
+    return { people: [] as DirectoryEntry[], isFixture: false, error: null, loading: false, retry, hidden: true };
+  }
   return {
     people: chosen.data,
     isFixture: chosen.isFixture,
     error,
     loading: loading && !chosen.isFixture,
     retry,
+    hidden: false,
   };
 }
 

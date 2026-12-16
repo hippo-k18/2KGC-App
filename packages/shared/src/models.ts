@@ -2526,6 +2526,12 @@ export interface EmailLogDoc {
      */
     | "cfp-contact"
     /**
+     * The reminder to finish a draft, sent from the call's dashboard screen on
+     * one of its "Nudge incomplete submitters at" dates (T599). Once per
+     * submission per reminder date; a copy is kept in `contactMessages`.
+     */
+    | "cfp-draft-reminder"
+    /**
      * The one reminder to somebody who reached the payment page and left
      * without paying (T363). Carries an unsubscribe link, unlike the receipts.
      */
@@ -4623,6 +4629,8 @@ export interface SubmissionContactMessageDoc {
   outcome: "sent" | "skipped" | "failed" | "sending";
   /** Set when it was one of a message to every speaker of a track (T446). */
   broadcast?: { key: string; scope: string };
+  /** Set when it was the reminder to finish a draft (T599): the reminder date it was for. */
+  reminder?: { date: string; daysBefore: number };
 }
 
 export type FeedbackStatus = "new" | "done";

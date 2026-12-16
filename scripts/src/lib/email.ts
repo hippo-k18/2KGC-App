@@ -3556,6 +3556,29 @@ export function cfpWeeklyReminderMessage(input: {
 }
 
 /**
+ * The reminder to finish a draft (T599), sent from the call's dashboard screen
+ * on one of its reminder dates. `link` is the author's own way back to the
+ * draft; the dashboard's preview and stored copy pass a placeholder instead,
+ * so no working link is kept anywhere.
+ */
+export function cfpDraftReminderMessage(input: {
+  name?: string;
+  callTitle: string;
+  title: string;
+  /** "Friday 15 January 2027", or empty when the call has no close date. */
+  closesOn: string;
+  link: string;
+}): CfpMessage {
+  const title = input.title.trim() || 'Untitled';
+  return cfpMessage(`Your submission to ${input.callTitle} is not finished`, input.name, [
+    { p: `Your submission "${title}" to ${input.callTitle} is still a draft. We can only review it once you submit it.` },
+    ...when(closesLabel(input.closesOn), (day) => ({ p: `The call closes on ${day}.` })),
+    { link: { href: input.link, label: 'Finish your submission' } },
+    { p: 'Please do not forward this email. Anyone with the link can read and edit your draft.' },
+  ]);
+}
+
+/**
  * Plain text an organizer typed, as an email (T378): the edited acceptance
  * email and the message to an author. Blank lines split paragraphs, "•"
  * lines become a list, and a web address becomes a link. Everything is

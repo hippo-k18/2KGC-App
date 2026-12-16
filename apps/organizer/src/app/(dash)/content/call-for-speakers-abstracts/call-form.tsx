@@ -201,7 +201,7 @@ export function CallForm({
           name="reminderDaysBefore"
           defaultValue={(existing?.reminderDaysBefore ?? [14, 7, 3]).join(', ')}
           placeholder="14, 7, 3"
-          hint="Days before the deadline. Reminders are not sent on their own. On these days the dashboard offers you a send button."
+          hint="Days before the deadline. Reminders are not sent on their own. From each of these days, this screen offers a button that emails everyone with an unsubmitted draft."
           width="lg"
         />
       </FormGrid>

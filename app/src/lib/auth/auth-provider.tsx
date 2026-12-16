@@ -47,6 +47,12 @@ interface AuthState {
    */
   isDemo: boolean;
   /**
+   * The `organizer` role on the ID token, the same claim `isOrganizer()` in
+   * firestore.rules reads. Only for showing what the rules already allow an
+   * organizer (the attendee list with the switch off, T599); never a gate.
+   */
+  isOrganizer: boolean;
+  /**
    * `mustChangePassword` as the server last confirmed it, never the
    * optimistic local copy (`lib/auth/password-gate.ts`). The password gate
    * reads this and nothing else.
@@ -68,6 +74,7 @@ const AuthContext = createContext<AuthState>({
   profileError: null,
   retryProfile: () => {},
   isDemo: false,
+  isOrganizer: false,
   mustChangePassword: undefined,
   loading: true,
   configured: false,
@@ -91,17 +98,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Claims live on the ID token, not the user object.
   const [isDemo, setIsDemo] = useState(false);
+  const [isOrganizer, setIsOrganizer] = useState(false);
   useEffect(() => {
     const user = auth.user;
     if (!user) {
       setIsDemo(false);
+      setIsOrganizer(false);
       return;
     }
     let live = true;
     user
       .getIdTokenResult()
       .then((token) => {
-        if (live) setIsDemo(token.claims.demo === true);
+        if (!live) return;
+        setIsDemo(token.claims.demo === true);
+        const roles = token.claims.roles;
+        setIsOrganizer(token.claims.registered === true && Array.isArray(roles) && roles.includes('organizer'));
       })
       .catch(() => {});
     return () => {
@@ -171,11 +183,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       profileError: profileError ?? createError,
       retryProfile: retry,
       isDemo,
+      isOrganizer,
       mustChangePassword,
       loading: auth.loading,
       configured,
     }),
-    [auth.user, auth.loading, profile, profileError, createError, retry, configured, isDemo, mustChangePassword],
+    [auth.user, auth.loading, profile, profileError, createError, retry, configured, isDemo, isOrganizer, mustChangePassword],
   );
 
   return (

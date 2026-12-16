@@ -580,6 +580,7 @@ function MessagesSent({ messages, timeZone }: { messages: ContactMessage[]; time
             <div className="muted" style={{ fontSize: 12 }}>
               {when(m.atMs)} · {m.by} to {m.to}
               {m.broadcast ? ' · to every speaker in the track' : ''}
+              {m.reminder ? ' · reminder to finish the draft' : ''}
               {m.outcome !== 'sent' ? (
                 <>
                   {' '}

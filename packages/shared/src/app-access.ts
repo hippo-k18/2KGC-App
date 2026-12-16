@@ -1,5 +1,5 @@
 /**
- * `settings/appAccess` — the three organizer settings a phone has to obey.
+ * `settings/appAccess` — the organizer settings a phone has to obey.
  *
  * ── Why a second document, when `settings/access` already holds these ───────
  *
@@ -64,6 +64,19 @@ export interface AppAccessProjection {
   /** Event-wide switch for attendee-to-attendee messages. */
   messagingEnabled: boolean;
   /**
+   * Whether attendees may browse the attendee list. Off overrules everyone's
+   * own "show me in the directory" choice for browsing; on leaves that choice
+   * as it is. Organizers still see the list. A single profile opened from a
+   * message, a session or a contact still loads: the rules refuse the list
+   * query, not a read by id.
+   */
+  attendeeListVisible: boolean;
+  /**
+   * Whether attendees may swap contact details (the connect code, requests
+   * and accepting them). Off refuses new exchanges; contacts already made stay.
+   */
+  contactSharingEnabled: boolean;
+  /**
    * Whether the app asks for the code before letting an attendee in.
    *
    * Stays here rather than moving with the code, because the *question* "will
@@ -78,6 +91,8 @@ export const APP_ACCESS_DEFAULTS: AppAccessProjection = {
   closesAtMs: 0,
   readOnlyFromMs: 0,
   messagingEnabled: true,
+  attendeeListVisible: true,
+  contactSharingEnabled: true,
   joinCodeRequired: false,
 };
 
@@ -135,6 +150,14 @@ export function appAccessState(access: AppAccessProjection, nowMs: number): AppA
   if (access.closesAtMs > 0 && nowMs >= access.closesAtMs) return "closed";
   if (access.readOnlyFromMs > 0 && nowMs >= access.readOnlyFromMs) return "read-only";
   return "open";
+}
+
+/**
+ * Whether this person may browse the attendee list. An organizer always may,
+ * as the rules allow; everyone else follows the switch.
+ */
+export function canBrowseAttendees(access: AppAccessProjection, viewer: { organizer: boolean }): boolean {
+  return viewer.organizer || access.attendeeListVisible;
 }
 
 /** Whether an attendee may write anything at all right now. */

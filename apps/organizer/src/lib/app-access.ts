@@ -87,6 +87,10 @@ export async function writeAppAccessProjection(
       closesAtMs: instant(closesAt),
       readOnlyFromMs: instant(readOnlyFrom),
       messagingEnabled: access.attendeeMessagingEnabled,
+      // T599. `readSettings` fills a missing key with its default, which is
+      // true for both, so an access bag saved before these existed projects on.
+      attendeeListVisible: access.attendeeListVisible,
+      contactSharingEnabled: access.contactSharingEnabled,
       joinCodeRequired: access.codeRequired && joinCode.length > 0,
     };
 

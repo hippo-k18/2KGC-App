@@ -28,6 +28,28 @@ export function stripeModeKey(env: Readonly<Record<string, string | undefined>>)
   return discounts || undefined;
 }
 
+/**
+ * What the money screens say about Stripe (T599).
+ *
+ * `none` only when the dashboard holds no Stripe key at all. Production holds
+ * just the restricted discounts key, and live sales run through the website,
+ * so the screens must say "live" there, not "not connected". `fullKey` says
+ * whether `STRIPE_SECRET_KEY` is present: refunds, the balance and payouts
+ * need it, and a screen that cannot do one of those says so plainly.
+ */
+export interface StripeConnection {
+  mode: 'none' | 'live' | 'test';
+  fullKey: boolean;
+}
+
+export function stripeConnection(env: Readonly<Record<string, string | undefined>>): StripeConnection {
+  const key = stripeModeKey(env);
+  return {
+    mode: !key ? 'none' : isLiveStripeKey(key) ? 'live' : 'test',
+    fullKey: Boolean(env.STRIPE_SECRET_KEY?.trim()),
+  };
+}
+
 /** `https://dashboard.stripe.com/` in live mode, `…/test/` otherwise, for any path after it. */
 export function stripeDashboardLink(path: string, live: boolean): string {
   return `https://dashboard.stripe.com/${live ? '' : 'test/'}${path.replace(/^\//, '')}`;

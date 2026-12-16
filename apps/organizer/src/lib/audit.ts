@@ -515,6 +515,8 @@ export interface AuditEntry {
     | 'call.cfpCloseDecisions'
     | 'call.cfpStillOpen'
     | 'call.cfpSpeakersEmail'
+    /** The reminder to finish a draft, sent for one reminder date (T599). */
+    | 'call.cfpDraftReminder'
     | 'submission.undoDecision'
     | 'submission.moveTrack'
     /**
@@ -550,6 +552,9 @@ export interface AuditEntry {
     | 'team.newLink'
     | 'team.resendInvitation'
     | 'team.acceptInvitation'
+    /** Organizer or Speaker in the mobile app, granted or taken away on Admin Settings (T599). */
+    | 'appRole.grant'
+    | 'appRole.revoke'
     | 'blog.invite'
     | 'blog.role'
     | 'blog.remove'

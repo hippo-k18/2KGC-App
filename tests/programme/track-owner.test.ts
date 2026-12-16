@@ -210,10 +210,11 @@ const serverFiles = files.filter((f) => /^\s*['"]use server['"]/.test(readFileSy
 const GUARD = /await (requireSubmissionActor\(|requireCfpAdmin\(\)|requireTrackMover\(\)|requireCfpAccess\(\))/;
 
 describe('every call-for-papers server action checks the track or the role', () => {
-  it('finds the seven action files', () => {
+  it('finds the eight action files', () => {
     expect(serverFiles.map((f) => path.relative(ROOT, f)).sort()).toEqual([
       'actions.ts',
       'form-builder/actions.ts',
+      'reminder-actions.ts',
       'review/actions.ts',
       'reviewers/actions.ts',
       'rolling-review/actions.ts',
