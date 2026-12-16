@@ -46,8 +46,15 @@ export async function createDiscountCodeAction(
     return { error: 'Use 3–40 letters, digits, hyphens or underscores, no spaces.' };
   }
 
-  const value = Number(valueRaw);
-  if (!Number.isFinite(value) || value <= 0) return { error: 'Enter a discount amount.' };
+  // One free merch item per order (T582): no amount to type, and a cap is required.
+  const freeItemId = kind === 'free-item' ? String(formData.get('freeItem') ?? '').trim() : '';
+  if (kind === 'free-item' && !freeItemId) return { error: 'Choose the merch item this code gives away.' };
+  if (kind === 'free-item' && maxRaw === '') {
+    return { error: 'Set a redemption limit: how many free items this code can give away in total.' };
+  }
+
+  const value = freeItemId ? 0 : Number(valueRaw);
+  if (!freeItemId && (!Number.isFinite(value) || value <= 0)) return { error: 'Enter a discount amount.' };
 
   if (kind === 'percent' && (value > 100 || !Number.isInteger(value))) {
     return { error: 'A percentage must be a whole number up to 100.' };
@@ -77,7 +84,8 @@ export async function createDiscountCodeAction(
       currency: 'usd',
       maxRedemptions,
       expiresAt,
-      tierIds,
+      tierIds: freeItemId ? [] : tierIds,
+      ...(freeItemId ? { freeItemId } : {}),
     });
 
     await appendAudit({
@@ -92,7 +100,7 @@ export async function createDiscountCodeAction(
         value,
         maxRedemptions,
         expiresAt: expiresRaw || null,
-        tierIds,
+        ...(freeItemId ? { freeItemId } : { tierIds }),
       },
     });
 

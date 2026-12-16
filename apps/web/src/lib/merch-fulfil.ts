@@ -2,7 +2,7 @@ import 'server-only';
 
 import type Stripe from 'stripe';
 import { FieldValue } from 'firebase-admin/firestore';
-import { COLLECTIONS, EVENT_ID, merchTotalCents, type OrderDoc } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, applyMerchDiscount, merchTotalCents, type MerchLine, type OrderDoc } from '@kgc/shared';
 import { normaliseEmail } from '@kgc/scripts/src/lib/ids';
 import { isSettledOrder } from '@kgc/scripts/src/lib/order-claims';
 import { sendMerchConfirmation } from '@/lib/email';
@@ -11,6 +11,20 @@ import { merchFromMetadata } from '@/lib/merch';
 import { claimConfirmation, confirmationsOutstanding, sendClaimed } from '@/lib/fulfil-order';
 import { mintOrderToken } from '@/lib/order-token';
 import { orderIdFor } from '@/lib/registrations';
+
+/**
+ * The cart at the prices charged (T582). A merch-page session with a promo
+ * code says which item it gives away in `promoItem`; Stripe's discount is
+ * the only one on the session, and it came off that item.
+ */
+export function merchAsCharged(
+  merch: MerchLine[],
+  session: Pick<Stripe.Checkout.Session, 'metadata' | 'total_details'>,
+): MerchLine[] {
+  const item = session.metadata?.promoItem;
+  if (!item) return merch;
+  return applyMerchDiscount(merch, item, session.total_details?.amount_discount ?? 0, session.metadata?.promoCode ?? '');
+}
 
 /** The confirmation key for a merch-only order's one email. */
 export const MERCH_CONFIRMATION = 'merch';
@@ -38,7 +52,8 @@ export async function fulfilMerchSession(input: {
   const { session, holderRegistrationId, origin } = input;
   const oid = orderIdFor(session.id);
   const ref = db().collection(COLLECTIONS.orders).doc(oid);
-  const merch = await merchFromMetadata(session.metadata);
+  const merch = merchAsCharged(await merchFromMetadata(session.metadata), session);
+  const promotionCode = session.metadata?.promoCode || undefined;
   const email = normaliseEmail(input.email);
   const pi = session.payment_intent;
   const customer = session.customer;
@@ -63,6 +78,7 @@ export async function fulfilMerchSession(input: {
       subtotalCents: session.amount_subtotal ?? merchTotalCents(merch),
       taxCents: session.total_details?.amount_tax ?? 0,
       discountCents: session.total_details?.amount_discount ?? 0,
+      ...(promotionCode ? { promotionCode } : {}),
       totalCents: session.amount_total ?? 0,
       refundedCents: 0,
       currency: session.currency ?? 'usd',
@@ -121,6 +137,8 @@ export async function settleMerchOrder(input: {
       return { status: 'cancelled' as const, newly: true };
     }
     const refunded = Math.max(order.refundedCents ?? 0, input.refundedCents ?? 0);
+    // Nothing has gone back: a $0 order (a free shirt, T582) is not "refunded" by an event naming no money.
+    if (refunded === 0) return { status: order.status, newly: false };
     const status: OrderDoc['status'] = refunded >= order.totalCents ? 'refunded' : 'partially_refunded';
     if (refunded === (order.refundedCents ?? 0) && status === order.status) return { status, newly: false };
     tx.update(ref, {

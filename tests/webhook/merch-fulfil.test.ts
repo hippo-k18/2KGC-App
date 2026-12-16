@@ -40,6 +40,8 @@ vi.mock('@/lib/merch', async () => {
   const carts: Record<string, unknown[]> = { mc_test: [
   { itemId: 'socks', name: 'KGC socks', quantity: 2, unitPriceCents: 1500 },
   { itemId: 'tshirt', name: 'T-shirt', optionId: 'et-al', optionLabel: 'Et al.', size: 'L', quantity: 1, unitPriceCents: 3500 },
+], mc_shirt: [
+  { itemId: 'tshirt', name: 'T-shirt', optionId: 'et-al', optionLabel: 'Et al.', size: 'M', quantity: 1, unitPriceCents: 3500 },
 ] };
   return { merchFromMetadata: async (md: Record<string, string> | null) => carts[md?.merchRef ?? ''] ?? [] };
 });
@@ -58,7 +60,7 @@ vi.mock('@/lib/fulfil-order', () => ({
   confirmationsOutstanding: async () => [],
 }));
 
-import { fulfilMerchSession, settleMerchOrder } from '../../apps/web/src/lib/merch-fulfil';
+import { fulfilMerchSession, merchAsCharged, settleMerchOrder } from '../../apps/web/src/lib/merch-fulfil';
 
 const session = {
   id: 'cs_merch',
@@ -132,6 +134,70 @@ describe('fulfilMerchSession', () => {
     expect(out.settled).toBe('refunded');
     expect(mocks.sendMerchConfirmation).not.toHaveBeenCalled();
     expect(mocks.docs.get('orders/ord_cs_merch')).toEqual({ status: 'refunded', totalCents: 6500 });
+  });
+});
+
+describe('a free T-shirt from a promo code on the merch page (T582)', () => {
+  // Socks x2 and one shirt, the shirt free with ALUMNI: Stripe charged $30.
+  const free = {
+    ...(session as object),
+    id: 'cs_free',
+    amount_total: 3000,
+    amount_subtotal: 6500,
+    total_details: { amount_tax: 0, amount_discount: 3500 },
+    metadata: { ...(session as { metadata: object }).metadata, promoCode: 'ALUMNI', promoItem: 'tshirt' },
+  } as never;
+  const runFree = () =>
+    fulfilMerchSession({ session: free, holderRegistrationId: 'reg_holder', email: 'Ada@Example.com', origin: 'https://www.knowledgegraph.tech' });
+
+  it('records the shirt at $0 with its code, so the order adds up to what was charged', async () => {
+    await runFree();
+    const order = mocks.docs.get('orders/ord_cs_free')!;
+    expect(order).toMatchObject({
+      totalCents: 3000,
+      discountCents: 3500,
+      promotionCode: 'ALUMNI',
+      merchCents: 3000,
+      merch: [
+        { itemId: 'socks', name: 'KGC socks', quantity: 2, unitPriceCents: 1500 },
+        { itemId: 'tshirt', name: 'T-shirt', optionId: 'et-al', optionLabel: 'Et al.', size: 'L', quantity: 1, unitPriceCents: 0, promotionCode: 'ALUMNI' },
+      ],
+    });
+    expect(mocks.sendMerchConfirmation.mock.calls[0]![0]).toMatchObject({ amountCents: 3000 });
+  });
+
+  it('writes the same lines and one receipt on a replay', async () => {
+    await runFree();
+    const first = JSON.stringify(mocks.docs.get('orders/ord_cs_free'));
+    await runFree();
+    expect(JSON.stringify(mocks.docs.get('orders/ord_cs_free'))).toBe(first);
+    expect(mocks.sendMerchConfirmation).toHaveBeenCalledTimes(1);
+  });
+
+  it('a shirt-only order that came to $0 is paid, and a refund event for it cannot under-count', async () => {
+    const zero = {
+      ...(free as object),
+      id: 'cs_zero',
+      payment_intent: null,
+      amount_total: 0,
+      amount_subtotal: 3500,
+      total_details: { amount_tax: 0, amount_discount: 3500 },
+      metadata: { ...(free as { metadata: object }).metadata, merchRef: 'mc_shirt' },
+    } as never;
+    await fulfilMerchSession({ session: zero, holderRegistrationId: 'reg_holder', email: 'a@b.co', origin: 'https://x.test' });
+    const order = mocks.docs.get('orders/ord_cs_zero')!;
+    expect(order).toMatchObject({ status: 'paid', totalCents: 0, merchCents: 0 });
+    // No payment intent, so the dashboard offers no refund (`refundable` needs one) and
+    // no `charge.refunded` can name it. A stray $0 settle does not mark it refunded.
+    expect(order).not.toHaveProperty('stripePaymentIntentId');
+    expect(await settleMerchOrder({ orderId: 'ord_cs_zero', reason: 'refunded', refundedCents: 0 })).toEqual({ status: 'paid', newly: false });
+    expect(mocks.docs.get('orders/ord_cs_zero')).toMatchObject({ status: 'paid', refundedCents: 0 });
+  });
+
+  it('a session with no promo leaves every line at its price', () => {
+    expect(merchAsCharged([{ itemId: 'tshirt', name: 'T-shirt', quantity: 1, unitPriceCents: 3500 }], session as never)).toEqual([
+      { itemId: 'tshirt', name: 'T-shirt', quantity: 1, unitPriceCents: 3500 },
+    ]);
   });
 });
 

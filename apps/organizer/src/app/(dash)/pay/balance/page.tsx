@@ -3,7 +3,7 @@ import { requireOrganizer } from '@/lib/auth';
 import { money, salesSummary } from '@/lib/commerce';
 import { ROUTES } from '@/lib/nav';
 import { Banner, GapPanel, PageHeader, Panel, StatTiles, Table, Tag } from '../../ui';
-import { stripeEnabled, stripeIsLive } from '@/lib/stripe';
+import { stripeDashboardUrl, stripeEnabled, stripeIsLive } from '@/lib/stripe';
 
 export const dynamic = 'force-dynamic';
 
@@ -62,7 +62,7 @@ export default async function BalancePage() {
         }
         actions={
           <a
-            href={`https://dashboard.stripe.com/${stripeIsLive() ? '' : 'test/'}balance`}
+            href={stripeDashboardUrl('balance')}
             target="_blank"
             rel="noreferrer"
             className="whova-btn-main secondary"

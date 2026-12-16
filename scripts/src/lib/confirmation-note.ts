@@ -93,6 +93,46 @@ export function noteButtonHref(url: string, origin: string): string | null {
   return parsed.href;
 }
 
+/** The merch page. A button that points at it is made the buyer's own (T582). */
+export const MERCH_PAGE_PATH = '/tickets/merch';
+
+/**
+ * The ticket holder's own merch page, when `href` is our plain merch page.
+ *
+ * The merch page only sells against a ticket, and it knows the ticket from the
+ * `/order/{token}` capability token in `?t=`. An organizer's button that says
+ * `/tickets/merch` would land every buyer on the page with no ticket attached,
+ * so in a confirmation it is rewritten to carry this buyer's token, read from
+ * their own ticket link. Anything else (another page, another site, a link
+ * that already names a token, or no ticket link to read one from) is left as
+ * it was.
+ */
+export function personalMerchHref(href: string, orderUrl: string | undefined): string {
+  if (!orderUrl) return href;
+  let target: URL;
+  let order: URL;
+  try {
+    target = new URL(href);
+    order = new URL(orderUrl);
+  } catch {
+    return href;
+  }
+  const ours = (host: string) => host === order.host || host === 'knowledgegraph.tech' || host.endsWith('.knowledgegraph.tech');
+  if (!ours(target.host)) return href;
+  if (target.pathname.replace(/\/+$/, '') !== MERCH_PAGE_PATH || target.searchParams.has('t')) return href;
+  const m = /^\/order\/([^/]+)\/?$/.exec(order.pathname);
+  if (!m) return href;
+  let token: string;
+  try {
+    token = decodeURIComponent(m[1]!);
+  } catch {
+    return href;
+  }
+  if (!token) return href;
+  target.searchParams.set('t', token);
+  return target.href;
+}
+
 /** True when the link would be accepted. The origin only matters for paths. */
 export function isAllowedButtonUrl(url: string): boolean {
   return noteButtonHref(url, 'https://www.knowledgegraph.tech') !== null;

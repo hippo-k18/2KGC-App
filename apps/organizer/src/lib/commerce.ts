@@ -167,7 +167,9 @@ function toRow(id: string, o: OrderDoc): OrderRow {
     registrationIds: o.registrationIds ?? [],
     markedPaidBy: o.markedPaidBy,
     merch: o.merch ?? [],
-    merchLabel: (o.merch ?? []).map((l) => `${merchLineLabel(l)} × ${l.quantity}`).join('; '),
+    merchLabel: (o.merch ?? [])
+      .map((l) => `${merchLineLabel(l)} × ${l.quantity}${l.promotionCode ? ` (${l.promotionCode})` : ''}`)
+      .join('; '),
     merchOnly: o.kind === 'merch',
     /**
      * Refundable means all four of these at once, and each exclusion is a

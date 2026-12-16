@@ -19,6 +19,7 @@ import {
   CONFIRMATION_NOTE_DOC,
   activeConfirmationNote,
   noteButtonHref,
+  personalMerchHref,
   usableNote,
   type ConfirmationNote,
 } from './confirmation-note.js';
@@ -876,11 +877,17 @@ function noteOrigin(orderUrl: string): string {
   }
 }
 
+/** The note's button link, absolute, and the buyer's own when it is the merch page (T582). */
+function noteHref(n: ConfirmationNote, orderUrl: string): string | null {
+  const href = n.buttonLabel ? noteButtonHref(n.buttonUrl, noteOrigin(orderUrl)) : null;
+  return href ? personalMerchHref(href, orderUrl) : null;
+}
+
 /** The note as HTML: a tinted block of escaped paragraphs and an optional button. Empty for none. */
 function organizerNoteHtml(note: ConfirmationNote | null, orderUrl: string): string {
   const n = note ? usableNote(note) : null;
   if (!n) return '';
-  const href = n.buttonLabel ? noteButtonHref(n.buttonUrl, noteOrigin(orderUrl)) : null;
+  const href = noteHref(n, orderUrl);
   const paras = n.message
     .split(/\n\s*\n/)
     .map((para) => para.trim())
@@ -903,7 +910,7 @@ function organizerNoteHtml(note: ConfirmationNote | null, orderUrl: string): str
 function organizerNoteText(note: ConfirmationNote | null, orderUrl: string): string {
   const n = note ? usableNote(note) : null;
   if (!n) return '';
-  const href = n.buttonLabel ? noteButtonHref(n.buttonUrl, noteOrigin(orderUrl)) : null;
+  const href = noteHref(n, orderUrl);
   const parts = [n.message, href ? `${n.buttonLabel}: ${href}` : ''].filter(Boolean);
   if (!parts.length) return '';
   return `\n${parts.join('\n\n')}\n`;
@@ -911,7 +918,8 @@ function organizerNoteText(note: ConfirmationNote | null, orderUrl: string): str
 
 /** "KGC socks × 2, T-shirt (Et al., L) × 1", one per line. */
 function merchList(merch: readonly MerchLine[]): string[] {
-  return merch.map((l) => `${merchLineLabel(l)} × ${l.quantity}`);
+  // A line a promo code paid for says so (T582), so the receipt adds up.
+  return merch.map((l) => `${merchLineLabel(l)} × ${l.quantity}${l.promotionCode && l.unitPriceCents === 0 ? `, free with code ${l.promotionCode}` : ''}`);
 }
 
 /** The merch rows of a receipt table, and the pickup line under it. Empty with no merch. */
@@ -1030,8 +1038,8 @@ export function purchaseConfirmationMessage(
         .join('\n     ')
     : `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} you're registered. Here are the details.</p>`;
   // The optional button (T534), under the intro and nowhere else.
-  const ctaHtml = wordingButtonHtml(w);
-  const ctaText = wordingButtonText(w);
+  const ctaHtml = wordingButtonHtml(w, input.orderUrl);
+  const ctaText = wordingButtonText(w, input.orderUrl);
   const signOffHtml = signOffParas.length
     ? `
      <p style="margin:24px 0 0;font-size:15px;line-height:1.6;">${signOffParas.join('<br><br>')}</p>`
@@ -1221,6 +1229,50 @@ View your ticket: ${input.orderUrl}
 ${REPLY_LINE_TEXT}`;
 
   return { subject: 'Your KGC merch order', html, text };
+}
+
+export interface MerchLinkEmailInput {
+  to: string;
+  name: string;
+  /** The holder's own `/tickets/merch?t=…` page. */
+  merchUrl: string;
+  registrationId?: string;
+}
+
+/**
+ * "Find my ticket" on the merch page (T582): a ticket holder who opened
+ * `/tickets/merch` without their link asks for it, and this mails it to the
+ * address on the ticket. Sent only when that address holds a ticket; the page
+ * says the same thing either way.
+ */
+export async function sendMerchLink(store: Firestore, input: MerchLinkEmailInput): Promise<SendOutcome> {
+  return send(store, {
+    to: input.to,
+    ...merchLinkMessage(input),
+    template: 'merch-link',
+    registrationId: input.registrationId,
+  });
+}
+
+/** The merch-page link mail, built and not sent. */
+export function merchLinkMessage(input: Pick<MerchLinkEmailInput, 'to' | 'name' | 'merchUrl'>): EmailMessage {
+  const greeting = firstNameOf(input.name) ? `Hi ${esc(firstNameOf(input.name))},` : 'Hi,';
+  const textGreeting = firstNameOf(input.name) ? `Hi ${firstNameOf(input.name)},` : 'Hi,';
+  const html = shell(
+    'Your KGC merch link',
+    `<p style="margin:0 0 14px;font-size:15px;line-height:1.6;">${greeting} here is the link to buy KGC merch with your ticket. It is yours, so please keep it to yourself.</p>
+     ${button(input.merchUrl, 'Shop KGC merch')}
+     <p style="margin:14px 0 0;font-size:13px;color:#6b7280;line-height:1.6;">${esc(MERCH_PICKUP_NOTE)} If you did not ask for this, you can ignore it.</p>`,
+  );
+  const text = `${textGreeting} here is the link to buy KGC merch with your ticket. It is yours, so please keep it to yourself.
+
+Shop KGC merch: ${input.merchUrl}
+
+${MERCH_PICKUP_NOTE} If you did not ask for this, you can ignore it.
+
+3-7 May 2027, Jay Conference Bryant Park, New York.
+${REPLY_LINE_TEXT}`;
+  return { subject: 'Your KGC merch link', html, text };
 }
 
 export interface InvoiceEmailInput {

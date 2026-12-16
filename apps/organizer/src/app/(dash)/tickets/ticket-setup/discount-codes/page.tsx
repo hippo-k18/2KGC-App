@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
-import { listDiscountCodes, type DiscountCodeRow } from '@/lib/discount-codes';
+import { listDiscountCodes, merchTargets, type DiscountCodeRow } from '@/lib/discount-codes';
 import { ROUTES } from '@/lib/nav';
 import { listTicketTypes } from '@/lib/commerce';
 import { discountsAreLive, discountsEnabled } from '@/lib/stripe';
@@ -74,8 +74,9 @@ export default async function DiscountCodesPage() {
   // extra in it was retired when Workshops became its own ticket (2026-10-06)
   // and sells nothing, so a code limited to it could never apply.
   // Both reads at once: the page waited for Firestore before it asked Stripe.
-  const [ticketRows, listed] = await Promise.all([
+  const [ticketRows, merch, listed] = await Promise.all([
     listTicketTypes(),
+    merchTargets().catch(() => []),
     listDiscountCodes().then(
       (rows) => ({ rows }),
       (err: unknown) => ({ err }),
@@ -132,7 +133,16 @@ export default async function DiscountCodesPage() {
 
       <Panel>
         <h2 style={{ fontSize: 15, marginTop: 0 }}>Create a code</h2>
-        <CodeForm tickets={tickets} />
+        <CodeForm
+          tickets={tickets}
+          merchItems={merch
+            .filter((m) => m.priceCents > 0)
+            .map((m) => ({
+              id: m.id,
+              name: m.name,
+              price: new Intl.NumberFormat('en-US', { style: 'currency', currency: m.currency.toUpperCase() }).format(m.priceCents / 100),
+            }))}
+        />
       </Panel>
 
       <Panel style={{ marginTop: 16 }}>
@@ -162,6 +172,11 @@ export default async function DiscountCodesPage() {
             <span key="d">{c.discount}</span>,
             <span key="t" style={{ fontSize: 12 }}>
               {c.appliesTo.length ? c.appliesTo.join(', ') : 'All tickets'}
+              {c.warning && (
+                <div style={{ color: 'var(--warn, #b45309)', fontSize: 11 }} role="note">
+                  {c.warning}
+                </div>
+              )}
             </span>,
             <span key="u">
               {c.timesRedeemed}

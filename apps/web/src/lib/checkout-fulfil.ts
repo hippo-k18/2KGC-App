@@ -6,6 +6,35 @@ import { fulfilOrder, type FulfilOrderResult } from '@/lib/fulfil-order';
 import { referralFromMetadata } from '@/lib/referral-capture';
 import { stripe } from '@/lib/stripe';
 import { merchFromMetadata } from '@/lib/merch';
+import { EVENT_ID, applyMerchDiscount, merchPromoItem, type MerchLine } from '@kgc/shared';
+
+interface SessionDetail {
+  chargeId?: string;
+  promotionCode?: string;
+  /** The merch item the session's promo code gives away (T582), when it is a merch code. */
+  merchPromoItem?: string;
+}
+
+/**
+ * The merch lines at the prices actually charged (T582). When the session's
+ * code is a merch code (the alumni T-shirt), Stripe's discount came off that
+ * item and nothing else, so it is recorded on the shirt line it bought. The
+ * ticket's share of the payment, the receipt and the merch totals then all
+ * add up. Any other code leaves the lines as priced.
+ */
+export function chargedMerch(
+  merch: MerchLine[],
+  session: Pick<Stripe.Checkout.Session, 'total_details'>,
+  detail: Pick<SessionDetail, 'promotionCode' | 'merchPromoItem'>,
+): MerchLine[] {
+  if (!detail.merchPromoItem || merch.length === 0) return merch;
+  return applyMerchDiscount(
+    merch,
+    detail.merchPromoItem,
+    session.total_details?.amount_discount ?? 0,
+    detail.promotionCode ?? '',
+  );
+}
 
 /**
  * Fulfil a paid Checkout session that the tickets page started.
@@ -90,7 +119,7 @@ export async function fulfilCheckoutSession(input: {
     stripePaymentIntentId:
       typeof paymentIntent === 'string' ? paymentIntent : (paymentIntent?.id ?? undefined),
     stripeChargeId: detail.chargeId,
-    merch: await merchFromMetadata(session.metadata),
+    merch: chargedMerch(await merchFromMetadata(session.metadata), session, detail),
     waitlistId: session.metadata?.waitlistId || undefined,
   });
 }
@@ -105,10 +134,7 @@ export async function fulfilCheckoutSession(input: {
  * retrieve with an expansion beats three round trips, and a failure here is
  * survivable: the order simply records less.
  */
-async function sessionDetail(session: Stripe.Checkout.Session): Promise<{
-  chargeId?: string;
-  promotionCode?: string;
-}> {
+async function sessionDetail(session: Stripe.Checkout.Session): Promise<SessionDetail> {
   try {
     const full = await stripe().checkout.sessions.retrieve(session.id, {
       expand: ['payment_intent', 'discounts.promotion_code'],
@@ -116,10 +142,12 @@ async function sessionDetail(session: Stripe.Checkout.Session): Promise<{
     const pi = full.payment_intent;
     const latest = typeof pi === 'string' ? undefined : pi?.latest_charge;
     const promo = full.discounts?.[0]?.promotion_code;
+    const freeItem = promo && typeof promo !== 'string' ? merchPromoItem(promo.metadata, EVENT_ID) : null;
 
     return {
       chargeId: typeof latest === 'string' ? latest : latest?.id,
       promotionCode: typeof promo === 'string' ? promo : (promo?.code ?? undefined),
+      ...(freeItem ? { merchPromoItem: freeItem } : {}),
     };
   } catch (err) {
     console.error('[checkout] could not expand session', session.id, err);

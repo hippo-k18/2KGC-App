@@ -4,11 +4,13 @@ import {
   emailEnabled as sharedEmailEnabled,
   sendInvoiceRaised as sharedSendInvoiceRaised,
   sendMerchConfirmation as sharedSendMerchConfirmation,
+  sendMerchLink as sharedSendMerchLink,
   sendPurchaseConfirmation as sharedSendPurchaseConfirmation,
   sendRefundConfirmation as sharedSendRefundConfirmation,
   sendTicketWithdrawn as sharedSendTicketWithdrawn,
   type InvoiceEmailInput,
   type MerchEmailInput,
+  type MerchLinkEmailInput,
   type PurchaseEmailInput,
   type RefundEmailInput,
   type SendOutcome,
@@ -70,4 +72,8 @@ export function sendTicketWithdrawn(input: TicketWithdrawnInput): Promise<SendOu
 
 export function sendMerchConfirmation(input: MerchEmailInput): Promise<SendOutcome> {
   return sharedSendMerchConfirmation(db(), input);
+}
+
+export function sendMerchLink(input: MerchLinkEmailInput): Promise<SendOutcome> {
+  return sharedSendMerchLink(db(), input);
 }
