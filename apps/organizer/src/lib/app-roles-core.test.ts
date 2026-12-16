@@ -4,6 +4,7 @@ import { describeAction } from './audit-action';
 import {
   appRolesIn,
   changeMessage,
+  loadHoldersForPanel,
   matchesQuery,
   nextClaims,
   normaliseQuery,
@@ -12,6 +13,7 @@ import {
   rolesOf,
   sameRoles,
   withRole,
+  type AppPerson,
 } from './app-roles-core';
 
 describe('withRole', () => {
@@ -128,5 +130,24 @@ describe('helpers', () => {
   it('reads the audit entries in words', () => {
     expect(describeAction('appRole.grant')).toBe('Gave a role in the app');
     expect(describeAction('appRole.revoke')).toBe('Took away a role in the app');
+  });
+});
+
+describe('loadHoldersForPanel (T604 #4)', () => {
+  it('passes the list through when Auth answers', async () => {
+    const person = { uid: 'u1', name: 'Ada', email: 'ada@example.com' } as unknown as AppPerson;
+    expect(await loadHoldersForPanel(async () => [person])).toEqual({ people: [person], failed: false });
+  });
+
+  it('turns an Auth failure into a flag for the panel instead of throwing', async () => {
+    const seen: unknown[] = [];
+    const r = await loadHoldersForPanel(
+      async () => {
+        throw new Error('auth/internal-error');
+      },
+      (err) => seen.push(err),
+    );
+    expect(r).toEqual({ people: [], failed: true });
+    expect(seen).toHaveLength(1);
   });
 });

@@ -784,6 +784,7 @@ describe('a won dispute (T599)', () => {
     outcome: 'restored',
     registrationIds: ['reg_buyer'],
     seatsReturned: [{ ticketTypeId: 'main-conference', quantity: 1 }],
+    seatsUncounted: [],
     appAccessEnded: ['buyer@example.com'],
     entitlements: [],
     unrecorded: [],
@@ -794,12 +795,12 @@ describe('a won dispute (T599)', () => {
     mocks.restoreWonDispute.mockResolvedValue(restored);
   });
 
-  it('restores the order and tickets, sells the seat again, and logs it', async () => {
+  it('restores the order and tickets and logs it; the seat is counted inside the restore, not after', async () => {
     const res = await closed('won');
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ restore: 'restored', ticketsRestored: ['reg_buyer'] });
     expect(mocks.restoreWonDispute).toHaveBeenCalledWith(expect.anything(), { disputeId: 'dp_1', orderId: 'ord_cs_live_test' });
-    expect(mocks.incrementSold).toHaveBeenCalledWith('main-conference', 1);
+    expect(mocks.incrementSold).not.toHaveBeenCalled();
     expect(mocks.provisionPurchaserAccount).toHaveBeenCalledWith(expect.objectContaining({ email: 'buyer@example.com' }));
     expect(mocks.recordWarning).toHaveBeenCalledWith('dispute.won', expect.objectContaining({ ticketsRestored: 1 }), {
       path: 'orders',
@@ -811,7 +812,6 @@ describe('a won dispute (T599)', () => {
   it('flags a tier the restore pushed over its cap, and still restores', async () => {
     mocks.overCapacity.mockResolvedValueOnce([{ id: 'main-conference', name: 'Main Conference', sold: 101, total: 100 }]);
     await closed('won');
-    expect(mocks.incrementSold).toHaveBeenCalledWith('main-conference', 1);
     expect(mocks.recordWarning).toHaveBeenCalledWith(
       'dispute.won',
       expect.objectContaining({ oversold: ['Main Conference: 101 sold of 100'] }),
@@ -1006,6 +1006,29 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)('dispute holds on the emul
     expect(o.purchasedAt.toDate().toISOString()).toBe(purchasedAt.toISOString());
     expect((await reg(ids.rid).get()).data()).toMatchObject({ status: 'active', ticketType: 'Main Conference', orderId: ids.oid });
     expect((await ent(ids.uid).get()).data()).toMatchObject({ source: 'order', orders: [ids.oid] });
+  });
+
+  it('a win counts the seat again in the same transaction that closes the hold (T604 #1)', async () => {
+    const tier = store.collection(COLLECTIONS.ticketTypes).doc('main-conference');
+    await tier.set({ eventId: EVENT_ID, name: 'Main Conference', quantitySold: 10 });
+    await openDispute();
+    const r = await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid });
+    expect(r).toMatchObject({ outcome: 'restored', seatsUncounted: [] });
+    expect((await tier.get()).data()!.quantitySold).toBe(11);
+    // The hold is closed by the same commit, so a retry sees it done and the count is not doubled.
+    expect(await real.disputeAlreadyClosed(store, ids.dp)).toBe('restored');
+    expect(await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid })).toEqual({ outcome: 'already', state: 'restored' });
+    expect((await tier.get()).data()!.quantitySold).toBe(11);
+    await tier.delete();
+  });
+
+  it('a tier deleted since the sale is skipped and named, and the restore still goes through', async () => {
+    await store.collection(COLLECTIONS.ticketTypes).doc('main-conference').delete();
+    await openDispute();
+    const r = await real.restoreWonDispute(store, { disputeId: ids.dp, orderId: ids.oid });
+    expect(r).toMatchObject({ outcome: 'restored', seatsUncounted: ['main-conference'] });
+    expect((await store.collection(COLLECTIONS.ticketTypes).doc('main-conference').get()).exists).toBe(false);
+    expect((await order(ids.oid).get()).data()!.status).toBe('paid');
   });
 
   it('a replayed win, and a replayed opening, change nothing', async () => {

@@ -125,3 +125,22 @@ export function changeMessage(who: string, role: AppRole, grant: boolean): strin
     ? `${who} is now ${role === 'organizer' ? 'an' : 'a'} ${APP_ROLE_LABEL[role]} in the app.`
     : `${who} is no longer ${role === 'organizer' ? 'an' : 'a'} ${APP_ROLE_LABEL[role]} in the app.`;
 }
+
+/**
+ * The holders list for the Admin Settings panel, or an error flag (T604 #4).
+ *
+ * The list reads Firebase Auth. A failure there used to reject the page's
+ * `Promise.all` and take the whole Admin Settings screen down; now only this
+ * panel says it could not load.
+ */
+export async function loadHoldersForPanel(
+  load: () => Promise<AppPerson[]>,
+  onError: (err: unknown) => void = (err) => console.error('[app-roles] could not list holders', err),
+): Promise<{ people: AppPerson[]; failed: boolean }> {
+  try {
+    return { people: await load(), failed: false };
+  } catch (err) {
+    onError(err);
+    return { people: [], failed: true };
+  }
+}

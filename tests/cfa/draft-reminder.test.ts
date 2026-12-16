@@ -154,6 +154,19 @@ describe('the reminder to finish a draft', () => {
     expect(audit.docs[0].get('after')).toMatchObject({ reminderDate: DATE, daysBefore: 7, sent: 2 });
   });
 
+  it('a person with two drafts in the call gets both emails, each under its own Resend key (T604 #2)', async () => {
+    await addSubmission('d4', 'draft', 'd1@authors.test');
+    const { preview, send } = await previewThenSend();
+    expect(preview.recipients.map((r) => r.submissionId).sort()).toEqual(['d1', 'd2', 'd4']);
+    expect(await send()).toMatchObject({ ok: true });
+    const toD1 = captured().filter((m) => m.to === 'd1@authors.test') as { submissionId?: string; idempotencyKey?: string }[];
+    expect(toD1.map((m) => m.submissionId).sort()).toEqual(['d1', 'd4']);
+    const keys = toD1.map((m) => m.idempotencyKey);
+    expect(keys.every(Boolean)).toBe(true);
+    expect(new Set(keys).size).toBe(2);
+    for (const id of ['d1', 'd4']) expect((await listContactMessages(id))[0]).toMatchObject({ outcome: 'sent' });
+  });
+
   it('sends once per person per reminder: a second press, or two at once, sends nothing again', async () => {
     const { send } = await previewThenSend();
     const [a, b] = await Promise.all([send(), send()]);

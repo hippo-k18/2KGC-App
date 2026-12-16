@@ -25,6 +25,17 @@ export interface ReminderDate {
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 
 /** `2027-01-15` minus `days`, as a calendar date. */
+/**
+ * Resend's idempotency key for one reminder email (T604 #2).
+ *
+ * It names the submission, not just the call and date: Resend also keys on the
+ * address, so one person with two drafts in the same call would otherwise get
+ * the same key twice, and the second mail would be dropped or refused with a 409.
+ */
+export function draftReminderIdempotencyKey(callId: string, date: string, submissionId: string): string {
+  return `reminder-${callId}-${date}-${submissionId}`;
+}
+
 export function daysBeforeDate(isoDate: string, days: number): string {
   const d = new Date(`${isoDate}T12:00:00Z`);
   d.setUTCDate(d.getUTCDate() - days);

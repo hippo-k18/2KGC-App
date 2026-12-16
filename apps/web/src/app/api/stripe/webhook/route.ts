@@ -622,10 +622,10 @@ export async function POST(req: NextRequest) {
           { path: 'orders', id: oid },
         );
       } else if (restore.outcome === 'restored') {
-        // The seats the dispute put back on sale are sold again. A tier that
-        // has since sold those seats to someone else goes over its cap: the
-        // buyer paid and won, so they keep the ticket, and a person decides.
-        for (const line of restore.seatsReturned) await incrementSold(line.ticketTypeId, line.quantity);
+        // The seats the dispute put back on sale were counted as sold again
+        // inside the restore transaction (T604 #1). A tier that has since sold
+        // those seats to someone else goes over its cap: the buyer paid and
+        // won, so they keep the ticket, and a person decides.
         let oversold: string[] = [];
         try {
           oversold = (await overCapacity(restore.seatsReturned.map((l) => l.ticketTypeId))).map(
@@ -654,6 +654,7 @@ export async function POST(req: NextRequest) {
             ...(restore.appAccessEnded.length ? { appAccessRestored: restore.appAccessEnded.length } : {}),
             ...(oversold.length ? { oversold } : {}),
             ...(restore.unrecorded.length ? { notRestored: restore.unrecorded } : {}),
+            ...(restore.seatsUncounted.length ? { seatsNotCounted: restore.seatsUncounted } : {}),
             note: [
               'A chargeback was settled in our favour. The order is paid again and its tickets are back as they were before the dispute.',
               oversold.length ? 'This put a ticket over its cap: raise the cap or refund a seat.' : '',

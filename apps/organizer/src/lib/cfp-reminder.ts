@@ -5,7 +5,14 @@ import { COLLECTIONS, EVENT_ID, SUBCOLLECTIONS, type SubmissionContactMessageDoc
 import { cfpDraftReminderMessage, sendCfpMessage } from '@kgc/scripts/src/lib/email';
 import { appendAudit } from './audit';
 import { getCall, windowOf, type CallRow } from './calls';
-import { LINK_PLACEHOLDER, closesOnLabel, currentReminder, reminderDates, type ReminderDate } from './cfp-reminder-core';
+import {
+  LINK_PLACEHOLDER,
+  closesOnLabel,
+  currentReminder,
+  draftReminderIdempotencyKey,
+  reminderDates,
+  type ReminderDate,
+} from './cfp-reminder-core';
 import { db } from './firestore';
 import {
   inLane,
@@ -247,7 +254,7 @@ export async function sendDraftReminder(input: {
           closesOn,
           link: submissionLink(r.submissionId),
         }),
-        idempotencyKey: `reminder-${input.callId}-${input.date}`,
+        idempotencyKey: draftReminderIdempotencyKey(input.callId, input.date, r.submissionId),
       });
       await ref.update({ outcome });
       if (outcome === 'sent') sent++;

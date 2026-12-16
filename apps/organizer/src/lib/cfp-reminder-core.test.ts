@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { closesOnLabel, currentReminder, daysBeforeDate, reminderDates } from './cfp-reminder-core';
+import { closesOnLabel, currentReminder, daysBeforeDate, draftReminderIdempotencyKey, reminderDates } from './cfp-reminder-core';
 
 const call = { reminderDaysBefore: [3, 14, 7], closesAtLocal: '2027-01-15T23:59', timeZone: 'America/New_York' };
 const at = (iso: string) => Date.parse(iso);
@@ -37,5 +37,15 @@ describe('reminder dates (T599)', () => {
   it('prints the close day, or nothing', () => {
     expect(closesOnLabel('2027-01-15T23:59')).toBe('Friday 15 January 2027');
     expect(closesOnLabel('')).toBe('');
+  });
+});
+
+describe('draftReminderIdempotencyKey (T604 #2)', () => {
+  it('differs per submission, so one person with two drafts gets both emails', () => {
+    const a = draftReminderIdempotencyKey('call', '2027-01-08', 'd1');
+    const b = draftReminderIdempotencyKey('call', '2027-01-08', 'd2');
+    expect(a).not.toBe(b);
+    expect(a).toBe(draftReminderIdempotencyKey('call', '2027-01-08', 'd1'));
+    expect(draftReminderIdempotencyKey('call', '2027-01-01', 'd1')).not.toBe(a);
   });
 });

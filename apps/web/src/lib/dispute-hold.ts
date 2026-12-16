@@ -255,6 +255,8 @@ export type RestoreOutcome =
       outcome: 'restored';
       registrationIds: string[];
       seatsReturned: { ticketTypeId: string; quantity: number }[];
+      /** Tiers in `seatsReturned` that no longer exist, so no seat was counted on them. */
+      seatsUncounted: string[];
       appAccessEnded: string[];
       entitlements: EntitlementChange[];
       unrecorded: string[];
@@ -276,7 +278,11 @@ function revert(before: Fields, fields: string[]): Fields {
 
 /**
  * Put back what the dispute took, once, and only if nothing else has touched
- * it since. Seats, app access and grants are the caller's, from the result.
+ * it since. The seats the dispute gave back are counted as sold again in the
+ * same transaction that closes the hold (T604 #1): a crash between the two
+ * used to leave the hold `restored` and the counts low, and a Stripe retry
+ * then saw `already` and never fixed them, so a tier could oversell. App
+ * access and grants are the caller's, from the result; both are idempotent.
  */
 export async function restoreWonDispute(
   store: Firestore,
@@ -311,6 +317,15 @@ export async function restoreWonDispute(
     const otherNow = await Promise.all(
       others.map(async (c) => (await tx.get(store.collection(COLLECTIONS.orders).doc(c.id))).data() as Fields | undefined),
     );
+    // Read before any write, as a transaction requires. A tier deleted since
+    // the sale is skipped rather than failing the restore.
+    const seats = hold.seatsReturned ?? [];
+    const tierIds = [...new Set(seats.map((l) => l.ticketTypeId))];
+    const tierExists = new Map(
+      await Promise.all(
+        tierIds.map(async (id) => [id, (await tx.get(store.collection(COLLECTIONS.ticketTypes).doc(id))).exists] as const),
+      ),
+    );
 
     const because: string[] = [];
     if (!order) because.push('the order no longer exists');
@@ -337,12 +352,20 @@ export async function restoreWonDispute(
     for (const c of others) {
       tx.update(store.collection(COLLECTIONS.orders).doc(c.id), { ...revert(c.before, OTHER_ORDER_FIELDS), updatedAt: now });
     }
+    for (const line of seats) {
+      if (!tierExists.get(line.ticketTypeId) || !(line.quantity > 0)) continue;
+      tx.update(store.collection(COLLECTIONS.ticketTypes).doc(line.ticketTypeId), {
+        quantitySold: FieldValue.increment(line.quantity),
+        updatedAt: now,
+      });
+    }
     tx.update(holdRef, { state: 'restored', closedAt: now });
 
     return {
       outcome: 'restored',
       registrationIds: regs.map((c) => c.id),
-      seatsReturned: hold.seatsReturned ?? [],
+      seatsReturned: seats,
+      seatsUncounted: tierIds.filter((id) => !tierExists.get(id)),
       appAccessEnded: hold.appAccessEnded ?? [],
       entitlements: hold.entitlements ?? [],
       unrecorded: hold.unrecorded ?? [],

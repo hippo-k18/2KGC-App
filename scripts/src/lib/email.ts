@@ -649,6 +649,7 @@ function capture(input: SendInput): string | null {
           subject: input.subject,
           template: input.template,
           submissionId: input.submissionId,
+          ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
           // Names only: the content is other people's details (T563).
           ...(input.attachments?.length ? { attachments: input.attachments.map((a) => a.filename) } : {}),
           text: input.text,

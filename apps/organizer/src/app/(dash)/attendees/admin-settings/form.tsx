@@ -76,7 +76,9 @@ export function AdminSettingsForm({
           directory choice for browsing; organizers still see the list.
         */}
         <p className="muted" style={{ fontSize: 12 }}>
-          All three take effect in the app straight away. With the attendee list off, attendees
+          Messaging applies in every version of the app. The attendee list and contact sharing
+          switches apply on the newest app version only, so make sure attendees have updated
+          before turning either off. With the attendee list off, attendees
           can still open a profile from a message or a session, and organizers still see the
           list. With contact sharing off, nobody can swap details, and contacts already made
           stay. Lead scanning at sponsor booths is not affected.
