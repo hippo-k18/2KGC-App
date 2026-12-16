@@ -102,6 +102,10 @@ export interface CfpSubmission extends CfpRow {
   organisation?: string;
   declineReason?: string;
   detailsDueAtMs?: number;
+  /** The reviewers' numbers, for the weekly review's score line (T581). */
+  reviewsAssigned: number;
+  reviewsSubmitted: number;
+  scoreAverage?: number;
 }
 
 const ms = (t: unknown): number | undefined => {
@@ -163,6 +167,9 @@ function toCfp(r: SubmissionRow, s: SubmissionDoc | undefined, tracks: Map<strin
     stillOpenSentAtMs: ms(s?.stillOpenSentAt),
     declineReason: s?.declineReason,
     leftAtMs: ms(s?.reviewLeft?.at),
+    reviewsAssigned: r.reviewsAssigned,
+    reviewsSubmitted: r.reviewsSubmitted,
+    scoreAverage: r.scoreAverage,
   };
 }
 

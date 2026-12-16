@@ -79,6 +79,7 @@ export default defineConfig({
             'tests/cfa/weekly-review.test.ts',
             'tests/cfa/move-track.test.ts',
             'tests/cfa/track-scope.test.ts',
+            'tests/cfa/committee-load.test.ts',
           ],
         },
       },

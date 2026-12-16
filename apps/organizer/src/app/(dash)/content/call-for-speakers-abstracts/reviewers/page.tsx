@@ -75,7 +75,18 @@ export default async function ReviewersPage({
   const emailOn = invitationEmailAvailable();
 
   const capacity = active.reduce((n, r) => n + r.maxAssignments, 0);
-  const load = active.reduce((n, r) => n + r.assignedCount, 0);
+  /*
+   * Review documents reviewers still hold on this call's submissions (T581).
+   * It used to add up every non-removed reviewer's `assignedCount`, a counter
+   * kept across every call: it counted assignments on other calls under "this
+   * call", dropped the ones a removed reviewer left on submissions (they stay,
+   * see Remove), and could disagree with the submissions' own counts. Counted
+   * from the documents, it is the sum of each submission's reviewers, which is
+   * what "wanted for this call" is measured against.
+   */
+  const made = progress.assignmentsMade;
+  // Assigned by hand only to somebody still on the committee and not declined.
+  const assignableReviewers = active.filter((r) => r.status !== 'declined');
   const needed = call ? assignable.length * call.reviewsPerSubmission : 0;
 
   return (
@@ -142,7 +153,7 @@ export default async function ReviewersPage({
           },
           {
             label: 'Assignments made',
-            value: load,
+            value: made,
             sub: needed > 0 ? `${needed} wanted for this call` : 'no call selected',
           },
           {
@@ -249,7 +260,7 @@ export default async function ReviewersPage({
                 )}
               </span>,
               <span key="l">
-                {progress.byReviewer.get(r.id)?.submitted ?? 0} of {r.assignedCount}
+                {progress.byReviewer.get(r.id)?.submitted ?? 0} of {progress.byReviewer.get(r.id)?.assigned ?? 0}
                 <span className="muted" style={{ display: 'block', fontSize: 12 }}>
                   will take {r.maxAssignments}
                   {progress.byReviewer.get(r.id)?.conflicts
@@ -288,7 +299,22 @@ export default async function ReviewersPage({
                   <StatusButton id={r.id} status="accepted" label="Mark accepted" />
                 )}
                 {r.status === 'invited' && (
-                  <StatusButton id={r.id} status="declined" label="Mark declined" />
+                  <ConfirmButton
+                    action={setReviewerStatusAction}
+                    hidden={{ id: r.id, status: 'declined' }}
+                    label="Mark declined"
+                    confirmLabel="Mark declined"
+                    width={260}
+                  >
+                    {r.assignedCount > 0 ? (
+                      <>
+                        Their link stops working. Assignments they have not reviewed go back to
+                        the pool for someone else. Reviews they submitted stay.
+                      </>
+                    ) : (
+                      <>Their link stops working. They hold no assignments.</>
+                    )}
+                  </ConfirmButton>
                 )}
                 {r.status !== 'removed' && (
                   <ConfirmButton
@@ -340,7 +366,7 @@ export default async function ReviewersPage({
               <AssignByTrackForm callId={call.id} target={call.reviewsPerSubmission} />
               <h3 className="section-header">Or by hand</h3>
               <AssignForm
-                reviewers={active}
+                reviewers={assignableReviewers}
                 submissions={assignable}
               />
             </>

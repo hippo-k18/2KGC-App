@@ -687,3 +687,34 @@ export const REVIEW_HELP = {
   leave: "Takes it off this week's list. It comes back at the next pass. Status does not change.",
   finish: "Ends this week's review. New submissions after this show as New; talks you left come back.",
 } as const;
+
+// ---------------------------------------------------------------------------
+// The reviewers' scores on the weekly review (T581)
+// ---------------------------------------------------------------------------
+
+/** What the weekly review row needs of a submission's review numbers. */
+export interface ReviewScores {
+  reviewsAssigned: number;
+  reviewsSubmitted: number;
+  /** The mean overall, out of `OVERALL_MAX`. Absent until a review counts. */
+  scoreAverage?: number;
+}
+
+/**
+ * The line under each talk on the weekly review saying what the reviewers
+ * made of it. Min's team scored two of the test talks and the weekly review
+ * showed nothing, because it never read the numbers: this is them, in the
+ * same words the Submissions ranking uses.
+ */
+export function reviewScoreLine(s: ReviewScores, outOf = 10): string {
+  const reviews = (n: number) => `${n} review${n === 1 ? '' : 's'}`;
+  if (s.scoreAverage !== undefined && s.reviewsSubmitted > 0) {
+    const pending = s.reviewsAssigned - s.reviewsSubmitted;
+    return (
+      `Mean score ${s.scoreAverage.toFixed(2)} of ${outOf}, from ${reviews(s.reviewsSubmitted)}` +
+      (pending > 0 ? `. ${pending} still to come.` : '.')
+    );
+  }
+  if (s.reviewsAssigned > 0) return `Not scored yet. ${reviews(s.reviewsAssigned)} assigned, none in.`;
+  return 'No reviewers assigned.';
+}

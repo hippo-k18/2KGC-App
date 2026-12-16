@@ -3,7 +3,15 @@ import { requireCfpAccess } from '@/lib/auth';
 import { ROUTES } from '@/lib/nav';
 import { canOpen, inCfpScope } from '@/lib/team-core';
 import { currentCfpCallId, getCfpCall, listCfpSubmissions } from '@/lib/cfp';
-import { REVIEW_HELP, holdE2ForClose, reviewCounts, reviewQueue, sessionTypeLine } from '@kgc/scripts/src/lib/cfp-core';
+import {
+  REVIEW_HELP,
+  holdE2ForClose,
+  reviewCounts,
+  reviewQueue,
+  reviewScoreLine,
+  sessionTypeLine,
+} from '@kgc/scripts/src/lib/cfp-core';
+import { OVERALL_MAX } from '@kgc/scripts/src/lib/review-core';
 import { NotInputted, PageHeader, Panel, StatTiles, Tag } from '../../../ui';
 import { CfpSettingsWarning, TypeFilter } from '../cfp-ui';
 import { CFA_BASE } from '../routes';
@@ -16,7 +24,8 @@ export const dynamic = 'force-dynamic';
  *
  * One list: every submission nobody has decided and nobody has left this
  * pass, what arrived since the last pass first. Per row only what the plan
- * names: name, organisation, track, type, title, abstract. Per row three
+ * names: name, organisation, track, type, title, abstract, and since T581 the
+ * reviewers' mean score and how many reviews are in. Per row three
  * choices, each with its one line (T378), and a way to write to the author.
  * Three counters. Nothing else, so the pass stays short.
  */
@@ -124,8 +133,19 @@ export default async function ReviewPage({
                 <h3 style={{ fontSize: 16, margin: '0 0 6px' }}>
                   <Link href={`${CFA_BASE}/submissions/${row.id}`}>{row.title || 'Untitled'}</Link>
                 </h3>
-                <p className="body-2" style={{ whiteSpace: 'pre-wrap', margin: '0 0 12px' }}>
+                <p className="body-2" style={{ whiteSpace: 'pre-wrap', margin: '0 0 8px' }}>
                   {row.abstract}
+                </p>
+                {/* The reviewers' scores (T581): the mean, and how many are in. */}
+                <p className="body-2" style={{ margin: '0 0 12px' }} data-review-score>
+                  {row.scoreAverage !== undefined ? (
+                    <strong>{reviewScoreLine(row, OVERALL_MAX)}</strong>
+                  ) : (
+                    <span className="muted">{reviewScoreLine(row, OVERALL_MAX)}</span>
+                  )}{' '}
+                  {row.reviewsAssigned > 0 && (
+                    <Link href={`${CFA_BASE}/submissions/${row.id}`}>See the reviews</Link>
+                  )}
                 </p>
                 <RowDecision submissionId={row.id} e2Held={e2Held} />
               </li>

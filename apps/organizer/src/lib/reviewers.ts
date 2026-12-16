@@ -15,6 +15,13 @@ import {
 import { mintReviewerToken } from '@kgc/scripts/src/lib/reviewer-token';
 import { emailEnabled, sendOutcomeMessage, sendReviewerInvitation } from '@kgc/scripts/src/lib/email';
 import { withdrawReviewer } from '@kgc/scripts/src/lib/reviews';
+import {
+  atAssignmentLimit,
+  foldReviewProgress,
+  overLimitWarning,
+  releasedOnDecline,
+  tallyReviews,
+} from '@kgc/scripts/src/lib/review-core';
 import { normaliseEmail, reviewerId } from '@kgc/scripts/src/lib/ids';
 import { appendAudit } from './audit';
 import { recordError } from './errors';
@@ -114,7 +121,10 @@ export async function listReviewers(): Promise<ReviewerRow[]> {
 // Inviting
 // ---------------------------------------------------------------------------
 
-export type ReviewerResult = { ok: true; message: string } | { ok: false; error: string };
+export type ReviewerResult =
+  | { ok: true; message: string }
+  /** `overLimit` marks the refusal a ticked "Assign past their limit" would get past (T581). */
+  | { ok: false; error: string; overLimit?: true };
 
 /**
  * Invite somebody onto the committee.
@@ -208,7 +218,21 @@ export async function inviteReviewer(input: {
   }
 }
 
-/** Take somebody off the committee without losing the record that they were on it. */
+/**
+ * Take somebody off the committee without losing the record that they were on it.
+ *
+ * ── Declined releases what they had not reviewed (T581) ─────────────────────
+ *
+ * A declined reviewer's link stops opening (`loadReviewer`), so an assignment
+ * they still held could never be reviewed, yet it kept counting toward the
+ * submission's reviewers and assignment by track treated that submission as
+ * covered. Min marked a reviewer declined in her test and their submission kept
+ * them. Now the decline and the release are one transaction: every review of
+ * theirs not yet submitted is deleted, each submission's numbers are recounted,
+ * and their `assignedCount` comes down by the same amount. A submitted review
+ * is finished work and stays counted; a conflict stays as the record it is.
+ * Each released submission gets its own audit entry, as an unassign does.
+ */
 export async function setReviewerStatus(input: {
   id: string;
   status: ReviewerStatus;
@@ -220,32 +244,124 @@ export async function setReviewerStatus(input: {
     if (!snap.exists) return { ok: false, error: 'That reviewer does not exist.' };
     const before = snap.data() as ReviewerDoc;
 
-    await ref.update({
-      status: input.status,
-      respondedAt: FieldValue.serverTimestamp(),
-      updatedAt: FieldValue.serverTimestamp(),
-    });
+    const released = input.status === 'declined' ? await declineAndRelease(input.id) : null;
+    if (!released) {
+      await ref.update({
+        status: input.status,
+        respondedAt: FieldValue.serverTimestamp(),
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+    }
 
     await appendAudit({
       actor: input.actor,
       action: 'reviewer.update',
       targetPath: `${COLLECTIONS.reviewers}/${input.id}`,
       targetId: input.id,
-      before: { status: before.status },
-      after: { status: input.status },
+      before: { status: before.status, ...(released ? { assignedCount: before.assignedCount ?? 0 } : {}) },
+      after: {
+        status: input.status,
+        ...(released
+          ? { released: released.released.length, releasedFrom: released.released, keptSubmitted: released.kept }
+          : {}),
+      },
     });
+    for (const submissionId of released?.released ?? []) {
+      await appendAudit({
+        actor: input.actor,
+        action: 'reviewer.assign',
+        targetPath: `${COLLECTIONS.submissions}/${submissionId}`,
+        targetId: input.id,
+        before: { assigned: true },
+        after: { assigned: false, reason: 'reviewer declined' },
+      });
+    }
 
+    const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
     return {
       ok: true,
       message:
         input.status === 'removed'
           ? `${before.name} is off the committee. Assignments already made stay on the submissions. A review somebody wrote is not deleted by removing them.`
-          : `${before.name} is now ${input.status}.`,
+          : released
+            ? `${before.name} is now declined. ` +
+              (released.released.length
+                ? `${plural(released.released.length, 'assignment they had not reviewed is', 'assignments they had not reviewed are')} back in the pool.`
+                : 'They held no assignments to release.') +
+              (released.kept ? ` ${plural(released.kept, 'review they submitted stays', 'reviews they submitted stay')}.` : '')
+            : `${before.name} is now ${input.status}.`,
     };
   } catch (err) {
     recordError('reviewers.setStatus', err);
     return { ok: false, error: err instanceof Error ? err.message : 'Could not update the reviewer.' };
   }
+}
+
+/**
+ * Mark a reviewer declined and take back every assignment they had not
+ * reviewed, in one transaction (T581). Returns the submissions released and
+ * how many submitted reviews were kept.
+ *
+ * Found with the same collection-group query the reviewer's own queue runs
+ * (`loadQueue`), so it is served by the `(eventId, reviewerId, status,
+ * assignedAt)` index that exists live, then every document is read again
+ * inside the transaction before anything is deleted: a review submitted in
+ * the moment between is kept.
+ */
+async function declineAndRelease(reviewerId: string): Promise<{ released: string[]; kept: number }> {
+  const held = await db()
+    .collectionGroup(SUBCOLLECTIONS.reviews)
+    .where('eventId', '==', EVENT_ID)
+    .where('reviewerId', '==', reviewerId)
+    .where('status', 'in', ['assigned', 'submitted'] satisfies ReviewDoc['status'][])
+    .orderBy('assignedAt', 'asc')
+    .get();
+  const submissionIds = [...new Set(held.docs.map((d) => (d.data() as ReviewDoc).submissionId))];
+  const reviewerRef = db().collection(COLLECTIONS.reviewers).doc(reviewerId);
+
+  return db().runTransaction(async (tx) => {
+    const subRefs = submissionIds.map((id) => db().collection(COLLECTIONS.submissions).doc(id));
+    const [reviewerSnap, subSnaps, reviewSnaps] = await Promise.all([
+      tx.get(reviewerRef),
+      Promise.all(subRefs.map((r) => tx.get(r))),
+      Promise.all(subRefs.map((r) => tx.get(r.collection(SUBCOLLECTIONS.reviews)))),
+    ]);
+    const now = FieldValue.serverTimestamp();
+    const released: string[] = [];
+    let kept = 0;
+
+    subSnaps.forEach((subSnap, i) => {
+      if (!subSnap.exists) return;
+      const reviews = reviewSnaps[i].docs;
+      const own = reviews.find((d) => d.id === reviewerId);
+      if (!own) return;
+      const review = own.data() as ReviewDoc;
+      if (!releasedOnDecline(review)) {
+        if (review.status === 'submitted' && !review.conflict) kept++;
+        return;
+      }
+      tx.delete(own.ref);
+      const tally = tallyReviews(
+        reviews.filter((d) => d.id !== reviewerId).map((d) => d.data() as ReviewDoc),
+      );
+      tx.update(subSnap.ref, {
+        reviewsAssigned: tally.reviewsAssigned,
+        reviewsSubmitted: tally.reviewsSubmitted,
+        scoreAverage: tally.scoreAverage ?? FieldValue.delete(),
+        updatedAt: now,
+      });
+      released.push(subSnap.id);
+    });
+
+    const load = reviewerSnap.exists ? ((reviewerSnap.data() as ReviewerDoc).assignedCount ?? 0) : 0;
+    tx.update(reviewerRef, {
+      status: 'declined' satisfies ReviewerStatus,
+      assignedCount: Math.max(0, load - released.length),
+      respondedAt: now,
+      updatedAt: now,
+    });
+    return { released, kept };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -271,13 +387,17 @@ export interface AssignOutcome {
  * consent register all use — the failure *is* the protection, and there is no
  * read-then-write window to lose.
  *
- * ── `maxAssignments` is respected here, and it was not enforced anywhere ────
+ * ── `maxAssignments` is checked here, in the transaction ────────────────────
  *
- * `ReviewerDoc.maxAssignments` carried a ⚠️ saying nothing enforced it because
- * no assignment action existed. One exists now, and this is it: a reviewer at
- * their ceiling is skipped and named, rather than silently loaded up. Note the
- * ceiling is a *stated willingness*, so it is reported as "passed over" and not
- * as an error.
+ * Assignment by track passes over a reviewer at their ceiling and names them.
+ * By hand, until T581, nothing checked it: Min's test gave a reviewer who said
+ * they would take 2 a third with no word on screen. Now a hand assignment past
+ * the ceiling is refused with a warning naming both numbers, and goes ahead
+ * only with `overLimit`, the "Assign past their limit" box. A refusal with an
+ * override rather than a hard block, because the ceiling is a stated
+ * willingness, and a chair asking one reviewer for a third opinion on a
+ * contested paper is a judgement the screen should let them make knowingly.
+ * The override is in the audit entry as `pastLimit`.
  */
 export async function assignReviewer(input: {
   submissionId: string;
@@ -286,10 +406,20 @@ export async function assignReviewer(input: {
   actor: string;
   /** Only a reviewer who has accepted. Set from the submission page (T446, T448). */
   activeOnly?: boolean;
+  /**
+   * The organizer ticked "Assign past their limit" (T581). Without it a
+   * reviewer already at `maxAssignments` is refused with a warning that says
+   * so, the same limit assignment by track stops at.
+   */
+  overLimit?: boolean;
 }): Promise<ReviewerResult> {
   try {
-    const outcome = await assignOne(input.submissionId, input.reviewerId, input.by, input.activeOnly);
+    const outcome = await assignOne(input.submissionId, input.reviewerId, input.by, {
+      activeOnly: input.activeOnly,
+      overLimit: input.overLimit,
+    });
     if (!outcome.ok) return outcome;
+    if (outcome.message === ALREADY) return outcome;
 
     await appendAudit({
       actor: input.actor,
@@ -297,8 +427,15 @@ export async function assignReviewer(input: {
       targetPath: `${COLLECTIONS.submissions}/${input.submissionId}`,
       targetId: input.reviewerId,
       before: {},
-      after: { assignedBy: input.by },
+      after: { assignedBy: input.by, ...(outcome.pastLimit ? { pastLimit: outcome.pastLimit } : {}) },
     });
+
+    if (outcome.pastLimit) {
+      return {
+        ok: true,
+        message: `Assigned, past their limit: they now have ${outcome.pastLimit.assignedCount} and said they would take ${outcome.pastLimit.maxAssignments}.`,
+      };
+    }
 
     return outcome;
   } catch (err) {
@@ -372,7 +509,12 @@ export async function assignByTrack(input: {
         }
 
         const result = await assignOne(doc.id, reviewer.id, 'topic');
-        if (!result.ok) continue;
+        if (!result.ok) {
+          // The stored count can be higher than the one read at the start, if
+          // somebody assigned by hand meanwhile: the transaction has the last word.
+          if (result.overLimit && !outcome.atCapacity.includes(reviewer.name)) outcome.atCapacity.push(reviewer.name);
+          continue;
+        }
         if (result.message === ALREADY) {
           outcome.alreadyAssigned++;
           continue;
@@ -415,6 +557,9 @@ export async function assignByTrack(input: {
   }
 }
 
+/** Thrown inside the assignment transaction when the reviewer is at their limit. */
+class OverLimit extends Error {}
+
 /** The message `assignOne` returns when the pair already exists. */
 const ALREADY = 'That reviewer already has this submission.';
 const NOT_ON_COMMITTEE = 'That reviewer is no longer on the committee.';
@@ -438,8 +583,12 @@ async function assignOne(
   submissionId: string,
   reviewerId: string,
   by: NonNullable<ReviewDoc['assignedBy']>,
-  activeOnly = false,
-): Promise<ReviewerResult> {
+  opts: { activeOnly?: boolean; overLimit?: boolean } = {},
+): Promise<
+  | { ok: true; message: string; pastLimit?: { assignedCount: number; maxAssignments: number } }
+  | { ok: false; error: string; overLimit?: true }
+> {
+  let pastLimit: { assignedCount: number; maxAssignments: number } | undefined;
   const subRef = db().collection(COLLECTIONS.submissions).doc(submissionId);
   const reviewRef = subRef.collection(SUBCOLLECTIONS.reviews).doc(reviewerId);
   const reviewerRef = db().collection(COLLECTIONS.reviewers).doc(reviewerId);
@@ -454,12 +603,14 @@ async function assignOne(
 
       if (!subSnap.exists) throw new Error('That submission does not exist.');
       if (!reviewerSnap.exists) throw new Error('That reviewer does not exist.');
-      if (activeOnly) {
+      const reviewer = reviewerSnap.data() as ReviewerDoc;
+      // Declined or removed: their link no longer opens, so an assignment would
+      // sit on the submission with nobody able to read it (T581).
+      if (reviewer.status === 'declined' || reviewer.status === 'removed') throw new Error(NOT_ON_COMMITTEE);
+      if (opts.activeOnly && reviewer.status === 'invited') {
         // Only a reviewer who has accepted (opened their link): T448. An
         // invited reviewer has not agreed to review anything yet.
-        const status = (reviewerSnap.data() as ReviewerDoc).status;
-        if (status === 'invited') throw new Error(NOT_ACCEPTED);
-        if (status !== 'accepted') throw new Error(NOT_ON_COMMITTEE);
+        throw new Error(NOT_ACCEPTED);
       }
       if (reviewSnap.exists) {
         // A declined review is a conflict of interest, declared or imposed. It
@@ -469,6 +620,14 @@ async function assignOne(
       }
 
       const sub = subSnap.data() as SubmissionDoc;
+
+      // Their stated limit, read inside the transaction so two quick presses
+      // cannot both slip under it (T581).
+      const load = { assignedCount: reviewer.assignedCount ?? 0, maxAssignments: reviewer.maxAssignments ?? 0 };
+      if (atAssignmentLimit(load)) {
+        if (!opts.overLimit) throw new OverLimit(overLimitWarning({ name: reviewer.name ?? '', ...load }));
+        pastLimit = { assignedCount: load.assignedCount + 1, maxAssignments: load.maxAssignments };
+      }
 
       const review: ReviewDoc = {
         eventId: EVENT_ID,
@@ -500,8 +659,9 @@ async function assignOne(
       });
     });
 
-    return { ok: true, message: 'Assigned.' };
+    return { ok: true, message: 'Assigned.', ...(pastLimit ? { pastLimit } : {}) };
   } catch (err) {
+    if (err instanceof OverLimit) return { ok: false, error: err.message, overLimit: true };
     const message = err instanceof Error ? err.message : 'Could not assign.';
     if (message === ALREADY) return { ok: true, message: ALREADY };
     if (message === EXCLUDED) return { ok: false, error: EXCLUDED };
@@ -856,39 +1016,23 @@ export interface ConflictRow {
 export async function reviewProgress(submissionIds: string[]): Promise<{
   byReviewer: Map<string, ReviewerProgress>;
   conflicts: ConflictRow[];
+  /** Review documents still held on these submissions (T581). */
+  assignmentsMade: number;
 }> {
-  const byReviewer = new Map<string, ReviewerProgress>();
-  const conflicts: ConflictRow[] = [];
-
   try {
     const snaps = await Promise.all(
       submissionIds.map((id) =>
         db().collection(COLLECTIONS.submissions).doc(id).collection(SUBCOLLECTIONS.reviews).get(),
       ),
     );
-    snaps.forEach((snap, i) => {
-      for (const doc of snap.docs) {
-        const r = doc.data() as ReviewDoc;
-        const p = byReviewer.get(doc.id) ?? { assigned: 0, submitted: 0, conflicts: 0 };
-        if (r.status === 'declined' || r.conflict === true) {
-          p.conflicts++;
-          conflicts.push({
-            submissionId: submissionIds[i],
-            reviewerId: doc.id,
-            note: r.conflictNote,
-            excludedBy: r.excludedBy,
-            liftable: Boolean(r.excludedBy) && Object.keys(r.scores ?? {}).length === 0,
-          });
-        } else {
-          p.assigned++;
-          if (r.status === 'submitted') p.submitted++;
-        }
-        byReviewer.set(doc.id, p);
-      }
-    });
+    return foldReviewProgress(
+      snaps.map((snap, i) => ({
+        submissionId: submissionIds[i],
+        reviews: snap.docs.map((doc) => ({ ...(doc.data() as ReviewDoc), reviewerId: doc.id })),
+      })),
+    );
   } catch (err) {
     recordError('reviewers.progress', err);
+    return { byReviewer: new Map(), conflicts: [], assignmentsMade: 0 };
   }
-
-  return { byReviewer, conflicts };
 }
