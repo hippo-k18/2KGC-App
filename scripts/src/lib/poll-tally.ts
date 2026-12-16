@@ -124,6 +124,8 @@ export interface TallyLoopResult {
   failed: number;
   /** The most polls that were live in any one tick. */
   maxLive: number;
+  /** What `onTick` returned, summed over the ticks (T597: questions auto-approved). */
+  extra: number;
 }
 
 /**
@@ -140,6 +142,16 @@ export async function runLiveTallyLoop(
     eventId?: string;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
+    /**
+     * Other work on the same tick (T597: the Q&A auto-approve sweep), so it
+     * shares this timer instead of needing its own. It never holds up the
+     * tally: it is started beside the tick and not awaited, a new one is
+     * started only once the last has finished (a slow one skips ticks rather
+     * than piling up), and the loop waits for the last one only after the
+     * final tick. The hook is expected to bound itself in time (the sweep
+     * stops starting work after its deadline). A throw counts as 0.
+     */
+    onTick?: () => Promise<number>;
   } = {},
 ): Promise<TallyLoopResult> {
   const everyMs = Math.max(1_000, opts.everyMs ?? LIVE_TALLY_EVERY_MS);
@@ -148,9 +160,21 @@ export async function runLiveTallyLoop(
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
   const start = now();
-  const out: TallyLoopResult = { ticks: 0, written: 0, failed: 0, maxLive: 0 };
+  const out: TallyLoopResult = { ticks: 0, written: 0, failed: 0, maxLive: 0, extra: 0 };
+  let inFlight: Promise<void> | null = null;
+  const startHook = () => {
+    if (!opts.onTick || inFlight) return;
+    inFlight = opts
+      .onTick()
+      .catch(() => 0)
+      .then((n) => {
+        out.extra += n;
+        inFlight = null;
+      });
+  };
   for (;;) {
     const tickStart = now();
+    startHook();
     const r = await tallyLivePolls(db, { now: tickStart, eventId: opts.eventId });
     out.ticks++;
     out.written += r.written;
@@ -160,5 +184,6 @@ export async function runLiveTallyLoop(
     if (next - start >= durationMs) break;
     await sleep(Math.max(0, next - now()));
   }
+  if (inFlight) await inFlight;
   return out;
 }

@@ -1,12 +1,13 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
-import { COLLECTIONS, SUBCOLLECTIONS } from '@kgc/shared';
+import { COLLECTIONS, SUBCOLLECTIONS, qaAutoApproveFor, type SessionDoc } from '@kgc/shared';
 import { appendAudit } from '@/lib/audit';
 import { requireOrganizer } from '@/lib/auth';
 import { db } from '@/lib/firestore';
 import { recordError } from '@/lib/errors';
 import { ROUTES } from '@/lib/nav';
+import { isDocId } from '@/lib/team-core';
 
 /**
  * Q&A settings and question moderation.
@@ -79,4 +80,44 @@ export async function moderateQuestionAction(formData: FormData): Promise<void> 
   }
 
   revalidatePath(ROUTES.qaManager);
+}
+
+/**
+ * "Approve questions automatically" for one session (T597). On the Session
+ * Q&A Manager and in the session editor; the same audited action in both.
+ *
+ * Turning it on stamps `qaAutoApproveFrom`, so the server sweep approves only
+ * questions asked from now on and leaves the existing queue to a moderator.
+ * Turning it off leaves the stamp; the switch is what the rules read.
+ */
+export async function setQaAutoApproveAction(formData: FormData): Promise<void> {
+  const actor = await requireOrganizer();
+  const id = String(formData.get('sessionId') ?? '');
+  const on = String(formData.get('on') ?? '') === 'true';
+  if (!isDocId(id)) return;
+
+  try {
+    const ref = db().collection(COLLECTIONS.sessions).doc(id);
+    const snap = await ref.get();
+    if (!snap.exists) return;
+    const was = qaAutoApproveFor(snap.data() as SessionDoc);
+    if (was !== on) {
+      const now = new Date();
+      await ref.update(on ? { qaAutoApprove: true, qaAutoApproveFrom: now, updatedAt: now } : { qaAutoApprove: false, updatedAt: now });
+      await appendAudit({
+        actor,
+        action: on ? 'session.qaAutoApproveOn' : 'session.qaAutoApproveOff',
+        targetPath: ref.path,
+        targetId: id,
+        before: { qaAutoApprove: was },
+        after: { qaAutoApprove: on },
+      });
+    }
+  } catch (err) {
+    recordError('session.qaAutoApprove', err);
+  }
+
+  revalidatePath(ROUTES.qaManager);
+  revalidatePath('/tools/moderator-tools/moderate-session-qanda');
+  revalidatePath(`${ROUTES.sessionManager}/${id}`);
 }

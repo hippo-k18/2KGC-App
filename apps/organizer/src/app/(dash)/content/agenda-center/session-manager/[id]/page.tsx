@@ -13,7 +13,8 @@ import { RecordingForm, StreamForm } from '../watch-form';
 import { conflictsForSession } from '../session-core';
 import { SessionSponsorPicker } from '../sponsor-picker';
 import { ChatSwitch } from '../../../../tools/moderator-tools/session-chats/chat-switch';
-import { chatEnabledFor } from '@kgc/shared';
+import { AutoApproveSwitch } from '../../session-qanda-manager/auto-approve-switch';
+import { chatEnabledFor, qaAutoApproveFor } from '@kgc/shared';
 
 export const dynamic = 'force-dynamic';
 
@@ -192,6 +193,25 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
         <p className="body-2" style={{ marginBottom: 0 }}>
           People who can watch this session can chat beside it in the app.{' '}
           <Link href={`${ROUTES.sessionChats}?session=${session.id}`}>Moderate this chat</Link>
+        </p>
+      </Panel>
+
+      {/* T597: questions go straight onto the board, no moderator step. */}
+      <Panel>
+        <div style={{ alignItems: 'center', display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <h2 className="section-header" style={{ margin: 0 }}>
+            Approve questions automatically
+          </h2>
+          <Tag color={qaAutoApproveFor(session) ? 'green' : 'grey'} small>
+            {qaAutoApproveFor(session) ? 'On' : 'Off'}
+          </Tag>
+          <span style={{ flex: 1 }} />
+          <AutoApproveSwitch sessionId={session.id} on={qaAutoApproveFor(session)} />
+        </div>
+        <p className="body-2" style={{ marginBottom: 0 }}>
+          When this is on, new questions appear in the app right away. Moderators can still hide
+          them.{' '}
+          <Link href={`${ROUTES.qaManager}?session=${session.id}`}>Moderate this session&apos;s questions</Link>
         </p>
       </Panel>
 

@@ -4,6 +4,7 @@ import { listQaSessions, type QaQuestion } from '@/lib/moderation';
 import { ROUTES } from '@/lib/nav';
 import { NotInputted, PageHeader, Panel, StatTiles, Table, Tabs, Tag } from '../../../ui';
 import { moderateQuestionAction, setQaSettingsAction } from './actions';
+import { AutoApproveSwitch } from './auto-approve-switch';
 
 export const dynamic = 'force-dynamic';
 
@@ -124,6 +125,7 @@ export default async function SessionQaManagerPage({
             { key: 'q', label: 'Questions', className: 'cell-sm' },
             { key: 'qa', label: 'Q&A', className: 'cell-xs' },
             { key: 'p', label: 'Polls', className: 'cell-xs' },
+            { key: 'aa', label: 'Approve questions automatically', className: 'cell-sm' },
           ]}
           rows={sessions.map((s) => [
             <span key="t">
@@ -190,6 +192,7 @@ export default async function SessionQaManagerPage({
                 {s.pollsEnabled ? 'On' : 'Off'}
               </button>
             </form>,
+            <AutoApproveSwitch key="aa" sessionId={s.id} on={s.qaAutoApprove} compact />,
           ])}
         />
         )}
