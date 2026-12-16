@@ -195,7 +195,7 @@ export function StreamForm({
             defaultValue={typed?.provider ?? existing?.provider ?? "youtube"}
             width="sm"
             options={PROVIDER_OPTIONS}
-            hint="YouTube and Vimeo play inside the app. Zoom joins inside the app once the Zoom keys are set, and opens Zoom until then."
+            hint="YouTube, Vimeo and StreamYard play inside the app and on the website. Zoom joins inside the app once the Zoom keys are set, and opens Zoom until then."
           />
           <Select
             key={`state-${version}`}
@@ -220,7 +220,7 @@ export function StreamForm({
           error={errors.source}
           placeholder="https://…"
           width="xl"
-          hint="Paste the link to the video or the meeting. It is checked before it is saved. For Zoom you can type the ID below instead."
+          hint="Paste the link to the video or the meeting. It is checked before it is saved. For StreamYard, paste the On-Air watch link or the embed code from Share with viewers. For Zoom you can type the ID below instead."
         />
 
         {/*
@@ -347,7 +347,7 @@ export function RecordingForm({
           error={errors.source}
           placeholder="https://…"
           width="xl"
-          hint="Paste the link to the recording."
+          hint="Paste the link to the recording. For StreamYard, paste the On-Air watch link if it is available on demand, or the embed code from Embed & Share on a past broadcast."
         />
 
         <Field

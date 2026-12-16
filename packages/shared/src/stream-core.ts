@@ -34,7 +34,7 @@
 import { ticketNames, type TicketsHeld } from "./ticket-extras.js";
 import { isZoomHost, parseZoomJoin } from "./zoom-core.js";
 
-export const STREAM_PROVIDERS = ["youtube", "vimeo", "zoom", "embed"] as const;
+export const STREAM_PROVIDERS = ["youtube", "vimeo", "streamyard", "zoom", "embed"] as const;
 export type StreamProvider = (typeof STREAM_PROVIDERS)[number];
 
 export const STREAM_STATES = ["scheduled", "live", "ended"] as const;
@@ -74,6 +74,8 @@ export function providerLabel(provider: StreamProvider): string {
       return "YouTube";
     case "vimeo":
       return "Vimeo";
+    case "streamyard":
+      return "StreamYard";
     case "zoom":
       return "Zoom";
     default:
@@ -148,6 +150,52 @@ function vimeoId(raw: string): string | null {
 }
 
 /**
+ * A StreamYard link, as the two kinds of id it can carry (T598).
+ *
+ * StreamYard gives out three strings, all from its own Share dialogs:
+ *
+ * - an On-Air watch page, `https://streamyard.com/watch/JBaF5N9QfRq5`;
+ * - the On-Air embed code, an `iframe` whose `src` is that page plus
+ *   `?embed=true` (the player and the live chat, made to be framed on other
+ *   sites);
+ * - a past broadcast's recording embed code, whose `src` is
+ *   `https://embed.streamyard.com/ey6dvnxpnz52`.
+ *
+ * Organizers copy whichever the button gave them, and the embed code arrives
+ * as the whole `<div><iframe …></div>` snippet, so the `src` is lifted out of
+ * a pasted snippet first. Nothing else from the snippet is kept.
+ */
+const STREAMYARD_ID = /^[A-Za-z0-9_-]{6,40}$/;
+
+function streamyardIframeSrc(raw: string): string {
+  if (!/<iframe/i.test(raw)) return raw;
+  const m = /\bsrc\s*=\s*["\u201c\u201d']([^"\u201c\u201d']+)["\u201c\u201d']/i.exec(raw);
+  return m ? m[1]! : raw;
+}
+
+function streamyardSource(raw: string): { kind: "onair" | "recording"; id: string } | null {
+  const u = httpsUrl(streamyardIframeSrc(raw.trim()));
+  if (!u) return null;
+  const host = u.hostname.replace(/^www\./, "").toLowerCase();
+  const parts = u.pathname.split("/").filter(Boolean);
+  if (host === "streamyard.com" && parts.length === 2 && parts[0] === "watch") {
+    return STREAMYARD_ID.test(parts[1]!) ? { kind: "onair", id: parts[1]! } : null;
+  }
+  if (host === "embed.streamyard.com" && parts.length === 1) {
+    return STREAMYARD_ID.test(parts[0]!) ? { kind: "recording", id: parts[0]! } : null;
+  }
+  return null;
+}
+
+/** Whether a pasted string points at StreamYard at all, so it can be routed there. */
+function looksLikeStreamyard(raw: string): boolean {
+  const u = httpsUrl(streamyardIframeSrc(raw.trim()));
+  if (!u) return false;
+  const host = u.hostname.toLowerCase();
+  return host === "streamyard.com" || host.endsWith(".streamyard.com");
+}
+
+/**
  * Turn what an organizer pasted into something every reader can use.
  *
  * Returns the error as prose because it is shown on the form: an organizer who
@@ -204,6 +252,40 @@ export function parseStreamSource(
         embedUrl: `https://player.vimeo.com/video/${id}`,
         embeddable: true,
       },
+    };
+  }
+
+  /*
+   * A StreamYard link saved under "Embed link" is routed to the StreamYard
+   * parser, so it is stored in the shape the phone's player accepts rather
+   * than as an opaque address the app can only open in a browser.
+   */
+  if (provider === "streamyard" || (provider === "embed" && looksLikeStreamyard(source))) {
+    const sy = streamyardSource(source);
+    if (!sy) {
+      return {
+        ok: false,
+        error:
+          "That is not a StreamYard link we can play. Paste the On-Air watch link (streamyard.com/watch/…) or the embed code from Share with viewers.",
+      };
+    }
+    if (sy.kind === "onair") {
+      const watchUrl = `https://streamyard.com/watch/${sy.id}`;
+      return {
+        ok: true,
+        value: {
+          provider: "streamyard",
+          videoId: sy.id,
+          watchUrl,
+          embedUrl: `${watchUrl}?embed=true`,
+          embeddable: true,
+        },
+      };
+    }
+    const url = `https://embed.streamyard.com/${sy.id}`;
+    return {
+      ok: true,
+      value: { provider: "streamyard", videoId: sy.id, watchUrl: url, embedUrl: url, embeddable: true },
     };
   }
 

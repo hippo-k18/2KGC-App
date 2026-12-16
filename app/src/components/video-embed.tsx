@@ -23,8 +23,8 @@ import { useRotatableLandscape } from '@/lib/video/rotation';
  * handles none of it.
  *
  * On a phone it plays inline too, since T540, in a `react-native-webview`
- * frame (`NativeVideo` below): YouTube and Vimeo only, both of which Expo Go
- * also carries, so the app still opens there. The phone rotates to full screen
+ * frame (`NativeVideo` below): YouTube, Vimeo and, since T598, StreamYard
+ * On-Air. The app still opens in Expo Go. The phone rotates to full screen
  * while a player is on the page and is portrait everywhere else
  * (`lib/video/rotation.ts`). Zoom is never framed: it gets "Join in app".
  *
@@ -91,7 +91,9 @@ export function VideoEmbed({
         allow: 'accelerometer; encrypted-media; picture-in-picture; fullscreen',
         allowFullScreen: true,
         referrerPolicy: 'strict-origin-when-cross-origin',
-        sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups',
+        // `allow-forms` is for StreamYard's embed, whose chat and optional
+        // registration are forms inside the frame (T598).
+        sandbox: 'allow-scripts allow-same-origin allow-presentation allow-popups allow-forms',
         style: { width: '100%', height: '100%', border: 'none', display: 'block' },
       })}
     </View>

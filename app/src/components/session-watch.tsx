@@ -48,8 +48,8 @@ export function SessionWatch({ session, style }: { session: Session; style?: Vie
  * One panel: a heading, a line, and whatever of a player and a link the state
  * has earned.
  *
- * The player is drawn on the web for any embed, and on a phone for YouTube and
- * Vimeo (T540, `video-embed.tsx`). The "open it elsewhere" button stays under
+ * The player is drawn on the web for any embed, and on a phone for YouTube,
+ * Vimeo and StreamYard (T540, T598, `video-embed.tsx`). The "open it elsewhere" button stays under
  * it, as the second route. A live Zoom stream gets "Join in app" instead,
  * which fetches the passcode from www at the moment of joining.
  */
