@@ -132,7 +132,15 @@ export async function fulfilCheckoutSession(input: {
  * hops away on the payment intent, and it is the id an organizer needs to find
  * the payment in the Stripe dashboard or to issue a refund against it. One
  * retrieve with an expansion beats three round trips, and a failure here is
- * survivable: the order simply records less.
+ * usually survivable: the order simply records less.
+ *
+ * Not when the session has merch and a discount (T594). Only the expanded
+ * promotion code says whether the discount freed a merch item, and without it
+ * the shirt would be recorded at full price and the ticket's share of the
+ * payment would be short by the shirt. So that case throws before anything is
+ * written: the webhook answers 5xx and Stripe redelivers, and the return
+ * redirect sends the buyer to "your ticket follows by email". `fulfilOrder`
+ * is idempotent, so the retry that succeeds is the only fulfilment.
  */
 async function sessionDetail(session: Stripe.Checkout.Session): Promise<SessionDetail> {
   try {
@@ -151,6 +159,12 @@ async function sessionDetail(session: Stripe.Checkout.Session): Promise<SessionD
     };
   } catch (err) {
     console.error('[checkout] could not expand session', session.id, err);
+    if ((session.total_details?.amount_discount ?? 0) > 0 && session.metadata?.merchRef) {
+      throw new Error(
+        `Could not read the discount on checkout session ${session.id}, which has merch; not recording a split that may be wrong`,
+        { cause: err },
+      );
+    }
     return {};
   }
 }

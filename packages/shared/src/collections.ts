@@ -43,6 +43,11 @@ export const COLLECTIONS = {
   /** The priced merch cart a Checkout session points at by `merchRef` (T387). Server-only. */
   merchCarts: "merchCarts",
   /**
+   * One free-item code per ticket on the merch page (T594): a hold per holder
+   * and code, taken before the Stripe session is made. Server-only.
+   */
+  merchPromoHolds: "merchPromoHolds",
+  /**
    * Server-only. Written by the website when it sends a transactional email,
    * read by the dashboard to answer "did the confirmation actually go out?".
    */

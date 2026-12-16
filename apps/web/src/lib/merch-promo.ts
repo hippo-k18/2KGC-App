@@ -26,14 +26,17 @@ export async function promoCandidates(code: string): Promise<PromoCodeView[]> {
       timesRedeemed: p.times_redeemed ?? 0,
       expiresAt: p.expires_at ?? null,
       couponValid,
+      amountOffCents: coupon && typeof coupon !== 'string' && !('deleted' in coupon && coupon.deleted) ? (coupon.amount_off ?? null) : null,
     };
   });
 }
 
 /**
  * Whether this ticket holder already has a paid order with a line this code
- * paid for: one free shirt per ticket on the merch page. Read by the holder's
- * registration and by their address, as `merchBoughtBy` does.
+ * paid for. Read by the holder's registration and by their address, as
+ * `merchBoughtBy` does. Paid orders only: an unpaid session is covered by the
+ * hold in `merch-promo-hold.ts` (T594), and the two together are what make it
+ * one free item per ticket on the merch page.
  */
 export async function promoUsedByHolder(registrationId: string, email: string, code: string): Promise<boolean> {
   const orders = db().collection(COLLECTIONS.orders);

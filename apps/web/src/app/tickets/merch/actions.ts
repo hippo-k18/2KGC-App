@@ -10,7 +10,7 @@ import { activeMerch } from '@/lib/merch';
 import {
   MERCH_SAVE_FAILED,
   merchFromForm,
-  merchLineItem,
+  merchLineItems,
   merchMetadata,
   merchProductIds,
   merchSummary,
@@ -19,6 +19,8 @@ import {
 import { requestMerchLink } from '@/lib/merch-link';
 import type { MerchLinkState } from '@/lib/merch-link-core';
 import { promoCandidates, promoUsedByHolder } from '@/lib/merch-promo';
+import { attachMerchPromoSession, releaseMerchPromo, reserveMerchPromo, type ReserveResult } from '@/lib/merch-promo-hold';
+import { recordWarning } from '@/lib/errors';
 import { checkMerchPromo, typedPromoCode, MERCH_PROMO_SPENT, type MerchPromoCheck } from '@/lib/merch-promo-core';
 import { readOrderToken } from '@/lib/order-token';
 import { getRegistration } from '@/lib/registrations';
@@ -40,7 +42,10 @@ export interface MerchCheckoutState {
  *
  * Promo codes (T582): only this event's merch codes, typed in the page's own
  * field and checked here (`merch-promo-core.ts`), never Stripe's open code
- * box, which would also take a code made for every ticket.
+ * box, which would also take a code made for every ticket. One free item per
+ * ticket: paid orders are checked, and a hold per ticket and code
+ * (`merch-promo-hold.ts`, T594) keeps a second unpaid session from being
+ * paid beside the first.
  */
 export async function startMerchCheckout(_prev: MerchCheckoutState, form: FormData): Promise<MerchCheckoutState> {
   if (!stripeEnabled()) return { error: 'Merch is not on sale yet. Nothing was charged.' };
@@ -81,16 +86,66 @@ export async function startMerchCheckout(_prev: MerchCheckoutState, form: FormDa
       console.error('[merch] could not check a promo code', err);
       return { error: 'We could not check that code just now. Nothing was charged. Please try again.' };
     }
-    if (!check.ok) return { error: check.error };
+    if (!check.ok) {
+      // The item's price rose past the code (T594): the organizers need to remake it.
+      if (check.stale) {
+        await recordWarning('merchPromo.priceChanged', {
+          code: typed,
+          ...check.stale,
+          note: 'A buyer could not use this free-item code because the item now costs more than the code covers. Remake the code on Discount Codes.',
+        }).catch((err) => console.error('[merch] could not record a stale code', err));
+      }
+      return { error: check.error };
+    }
     promo = check;
   }
   const products = merchProductIds(items);
+
+  /*
+   * The hold on the code for this ticket (T594), taken before any session
+   * exists. Starting again expires the ticket's earlier unpaid session, so
+   * only one session with the code can ever be paid.
+   */
+  let holdNonce: string | null = null;
+  if (promo) {
+    let held: ReserveResult;
+    try {
+      held = await reserveMerchPromo({
+        registrationId: reg.registrationId,
+        code: promo.code,
+        sessions: {
+          retrieve: (id) => stripe().checkout.sessions.retrieve(id),
+          expire: (id) => stripe().checkout.sessions.expire(id),
+        },
+      });
+    } catch (err) {
+      console.error('[merch] could not hold a promo code', err);
+      return { error: 'We could not check that code just now. Nothing was charged. Please try again.' };
+    }
+    if (!held.ok) {
+      const name = items.find((i) => i.id === promo!.itemId)?.name ?? 'item';
+      return {
+        error:
+          held.reason === 'used'
+            ? `Your ticket has already had a free ${name} with that code. Nothing was charged.`
+            : 'A checkout with that code is already open for your ticket. Finish that one, or try again later. Nothing was charged.',
+      };
+    }
+    holdNonce = held.nonce;
+  }
+  const releaseHold = async () => {
+    if (!promo || !holdNonce) return;
+    await releaseMerchPromo({ registrationId: reg.registrationId, code: promo.code, nonce: holdNonce }).catch((err) =>
+      console.error('[merch] could not release a promo hold', err),
+    );
+  };
 
   let merchRef: string;
   try {
     merchRef = await recordMerchCart(merch);
   } catch (err) {
     console.error('[merch] could not save the merch cart', err);
+    await releaseHold();
     return { error: MERCH_SAVE_FAILED };
   }
   const metadata = {
@@ -106,6 +161,7 @@ export async function startMerchCheckout(_prev: MerchCheckoutState, form: FormDa
   const problem = metadataProblem(metadata);
   if (problem) {
     console.error('[merch] metadata would be refused by Stripe:', problem);
+    await releaseHold();
     return { error: `The payment processor would not accept this order. Nothing was charged. Email ${SITE.contactEmail}.` };
   }
 
@@ -119,9 +175,7 @@ export async function startMerchCheckout(_prev: MerchCheckoutState, form: FormDa
         customer_email: reg.email,
         payment_method_types: methods,
         expires_at: checkoutExpiresAt(new Date()),
-        line_items: merch.map((line) =>
-          merchLineItem(line, currency, useProducts ? products.get(line.itemId) : undefined),
-        ),
+        line_items: merchLineItems(merch, currency, useProducts ? products : undefined),
         automatic_tax: { enabled: true },
         // The checked code, attached here. Stripe's own code box stays off.
         ...(promo ? { discounts: [{ promotion_code: promo.promoId }] } : { allow_promotion_codes: false }),
@@ -151,9 +205,43 @@ export async function startMerchCheckout(_prev: MerchCheckoutState, form: FormDa
         useProducts = false;
         return create();
       });
+    if (promo && holdNonce) {
+      // The hold names this session from now on. Lost meanwhile: this session must not stay payable.
+      const attached = await attachMerchPromoSession({
+        registrationId: reg.registrationId,
+        code: promo.code,
+        nonce: holdNonce,
+        sessionId: session.id,
+      }).catch((err) => {
+        console.error('[merch] could not record the held session', err);
+        return false;
+      });
+      if (!attached) {
+        /*
+         * Let go of the hold only once this session is dead. If Stripe would
+         * not expire it, the hold stays `starting`, which blocks the code for
+         * this ticket for longer than the session can live.
+         */
+        const expired = await stripe()
+          .checkout.sessions.expire(session.id)
+          .then(() => true)
+          .catch((err) => {
+            console.error('[merch] could not expire an unheld promo session', session.id, err);
+            return false;
+          });
+        if (expired) await releaseHold();
+        return { error: 'We could not start that checkout just now. Nothing was charged. Please try again.' };
+      }
+    }
     url = session.url;
   } catch (err) {
     console.error('[merch] Stripe session creation failed', err);
+    /*
+     * Stripe said no, so no session exists: let the hold go. A dropped
+     * connection may still have made one, so then the hold stays `starting`
+     * and blocks the code for this ticket until such a session has expired.
+     */
+    if ((err as { type?: string }).type === 'StripeInvalidRequestError') await releaseHold();
     // The code was spent or switched off between the check and the session.
     if (promo && String((err as { param?: string }).param ?? '').startsWith('discounts')) {
       return { error: MERCH_PROMO_SPENT };

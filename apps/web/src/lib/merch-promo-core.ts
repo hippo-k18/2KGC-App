@@ -24,14 +24,18 @@ export interface PromoCodeView {
   expiresAt: number | null;
   /** The coupon behind it is still usable. */
   couponValid: boolean;
+  /** The coupon's amount off, in minor units, or null when it is not an amount off. */
+  amountOffCents: number | null;
 }
 
 export type MerchPromoCheck =
   | { ok: true; promoId: string; code: string; itemId: string }
-  | { ok: false; error: string };
+  | { ok: false; error: string; stale?: { promoId: string; itemId: string; amountOffCents: number; priceCents: number } };
 
 export const MERCH_PROMO_UNKNOWN = 'That code does not work for merch. Check it and try again. Nothing was charged.';
 export const MERCH_PROMO_SPENT = 'That code has expired or has been used up. Nothing was charged.';
+export const MERCH_PROMO_STALE =
+  'That code needs updating before it can be used, and we have told the organizers. Nothing was charged. Please try again later.';
 
 /** What a buyer typed, as Stripe stores codes: trimmed and upper case. Empty for none. */
 export function typedPromoCode(raw: unknown): string {
@@ -65,6 +69,22 @@ export function checkMerchPromo(input: {
   const name = input.items.find((i) => i.id === itemId)?.name ?? 'item';
   if (!input.merch.some((l) => l.itemId === itemId && l.quantity > 0)) {
     return { ok: false, error: `That code is for one free ${name}. Add one to your order to use it.` };
+  }
+  /*
+   * The item's price has gone up since the code was made, so the code no
+   * longer covers one (T594). Refused rather than charging the difference for
+   * something the buyer was told is free; the caller tells the organizers,
+   * whose Discount Codes list offers to remake the code. A price that went
+   * down is fine: only one unit sells as the item's product, so the code
+   * frees one item and the rest of its amount goes unused.
+   */
+  const item = input.items.find((i) => i.id === itemId);
+  if (item && usable.amountOffCents !== null && usable.amountOffCents < item.priceCents) {
+    return {
+      ok: false,
+      error: MERCH_PROMO_STALE,
+      stale: { promoId: usable.id, itemId, amountOffCents: usable.amountOffCents, priceCents: item.priceCents },
+    };
   }
   if (input.alreadyUsed) {
     return { ok: false, error: `Your ticket has already had a free ${name} with that code. Nothing was charged.` };

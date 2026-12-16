@@ -5,7 +5,7 @@ import { ROUTES } from '@/lib/nav';
 import { listTicketTypes } from '@/lib/commerce';
 import { discountsAreLive, discountsEnabled } from '@/lib/stripe';
 import { Banner, EmptyState, NotInputted, PageHeader, Panel, Table, Tag } from '../../../ui';
-import { toggleDiscountCodeAction } from './actions';
+import { remakeFreeItemCodeAction, toggleDiscountCodeAction } from './actions';
 import { CodeForm } from './code-form';
 
 export const dynamic = 'force-dynamic';
@@ -176,6 +176,14 @@ export default async function DiscountCodesPage() {
                 <div style={{ color: 'var(--warn, #b45309)', fontSize: 11 }} role="note">
                   {c.warning}
                 </div>
+              )}
+              {c.remake && (
+                <form action={remakeFreeItemCodeAction} style={{ marginTop: 4 }}>
+                  <input type="hidden" name="id" value={c.id} />
+                  <button type="submit" className="whova-btn-main" style={{ fontSize: 12, minHeight: 28, padding: '0 10px' }}>
+                    Remake code at today&rsquo;s price
+                  </button>
+                </form>
               )}
             </span>,
             <span key="u">

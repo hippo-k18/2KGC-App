@@ -1,11 +1,13 @@
 import 'server-only';
 
 import { FieldValue } from 'firebase-admin/firestore';
-import { COLLECTIONS, EVENT_ID, MERCH_PICKUP_NOTE, type MerchItemDoc, type TicketTypeDoc } from '@kgc/shared';
+import { COLLECTIONS, EVENT_ID, MERCH_PICKUP_NOTE, MERCH_PROMO_METADATA_KEY, type MerchItemDoc, type TicketTypeDoc } from '@kgc/shared';
 import {
   describeFreeItemCode,
   freeItemCouponParams,
   freeItemPromoMetadata,
+  remakePlan,
+  remakeWith,
   type FreeItemTarget,
 } from './discount-codes-core';
 import { db } from './firestore';
@@ -63,8 +65,10 @@ export interface DiscountCodeRow {
    */
   appliesTo: string[];
   createdAt: string;
-  /** Set on a free-item code (T582) whose amount no longer covers the item's price. */
+  /** Set on a free-item code (T582) whose amount no longer matches the item's price (T594). */
   warning?: string;
+  /** The row offers "Remake code": a live free-item code that no longer matches its item's price (T594). */
+  remake?: boolean;
 }
 
 function describeCoupon(coupon: {
@@ -107,6 +111,9 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
     merchTargets(),
   ]);
 
+  // Codes already remade (T594): the old one is off and says what replaced it.
+  const remade = new Set(all.map((p) => p.metadata?.kgcRemadeFrom).filter((id): id is string => Boolean(id)));
+
   return all
     .filter(isKgcCode)
     /*
@@ -137,6 +144,7 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
         );
       }
       if (coupon?.duration && coupon.duration !== 'once') restrictions.push(coupon.duration);
+      if (remade.has(p.id)) restrictions.push('remade at the new price');
       // A product whose tier was deleted from the catalogue (the two retired
       // Workshops bundles, T190) still sits on old coupons. A bare `prod_…` id
       // means nothing to an organizer.
@@ -146,19 +154,21 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
         ),
       ];
       // A free T-shirt (T582) reads as one, not as "$35.00 off a deleted ticket".
-      const free = describeFreeItemCode({
+      const described = describeFreeItemCode({
         metadata: p.metadata,
         eventId: EVENT_ID,
         amountOffCents: coupon?.amount_off,
         items: merch,
       });
+      const free = described && remade.has(p.id) ? { discount: described.discount, appliesTo: described.appliesTo } : described;
+      const live = p.active && (coupon?.valid ?? false);
 
       return {
         id: p.id,
         code: p.code,
         // A code is usable only if both it and its coupon are active — an
         // expired coupon leaves an "active" code that fails at checkout.
-        active: p.active && (coupon?.valid ?? false),
+        active: live,
         discount: free ? free.discount : coupon ? describeCoupon(coupon) : 'unknown',
         timesRedeemed: p.times_redeemed ?? 0,
         maxRedemptions: p.max_redemptions ?? undefined,
@@ -167,6 +177,7 @@ export async function listDiscountCodes(): Promise<DiscountCodeRow[]> {
         appliesTo: free ? free.appliesTo : appliesTo,
         createdAt: new Date(p.created * 1000).toISOString(),
         ...(free?.warning ? { warning: free.warning } : {}),
+        ...(free?.remake && live ? { remake: true } : {}),
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -183,8 +194,8 @@ export interface CreateDiscountInput {
   /** `ticketTypes` ids the code is limited to. Empty means every ticket. */
   tierIds: string[];
   /**
-   * A merch item to give away instead (T582): one free per order, at ticket
-   * checkout and on the merch page. The discount fields and tiers are then
+   * A merch item to give away instead (T582): one free per order at ticket
+   * checkout, and one per ticket on the merch page. The discount fields and tiers are then
    * ignored.
    */
   freeItemId?: string;
@@ -343,4 +354,46 @@ export async function setDiscountCodeActive(id: string, active: boolean): Promis
   const promo = await stripe().promotionCodes.retrieve(id);
   if (!isKgcCode(promo)) throw new Error('That code was not made for this event, so it was left alone.');
   await stripe().promotionCodes.update(id, { active });
+}
+
+/**
+ * Remake a free-item code at the item's price now (T594): the same code text,
+ * what is left of its cap, the same expiry. See `remakeWith` for the order of
+ * the Stripe calls and how a failure is undone. Returns the code.
+ */
+export async function remakeFreeItemCode(id: string): Promise<string> {
+  const s = stripe();
+  const p = await s.promotionCodes.retrieve(id, { expand: ['promotion.coupon'] });
+  if (!isKgcCode(p)) throw new Error('That code was not made for this event, so it was left alone.');
+  const raw = p.promotion?.coupon;
+  const coupon = typeof raw === 'string' || !raw || ('deleted' in raw && raw.deleted) ? null : raw;
+  const view = {
+    id: p.id,
+    code: p.code,
+    active: p.active && (coupon?.valid ?? false),
+    metadata: p.metadata ?? null,
+    maxRedemptions: p.max_redemptions ?? null,
+    timesRedeemed: p.times_redeemed ?? 0,
+    expiresAt: p.expires_at ?? null,
+    amountOffCents: coupon?.amount_off ?? null,
+  };
+  const itemId = p.metadata?.[MERCH_PROMO_METADATA_KEY];
+  const item = itemId ? (await merchTargets()).find((m) => m.id === itemId) : undefined;
+  const plan = remakePlan(view, item, EVENT_ID, Date.now());
+  if (!plan.ok) throw new Error(plan.error);
+  const { productId, item: current } = await ensureMerchProduct(plan.itemId);
+  const made = await remakeWith(
+    {
+      createCoupon: (params) => s.coupons.create(params),
+      deleteCoupon: (cid) => s.coupons.del(cid),
+      setPromoActive: (pid, active) => s.promotionCodes.update(pid, { active }),
+      createPromo: (params) => s.promotionCodes.create(params),
+    },
+    view,
+    plan,
+    current,
+    productId,
+    EVENT_ID,
+  );
+  return made.code;
 }

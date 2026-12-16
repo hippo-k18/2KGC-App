@@ -9,7 +9,7 @@ import { buyerFeeCents, merchTotalCents, type MerchLine } from '@kgc/shared';
 import {
   MERCH_SAVE_FAILED,
   merchFromForm,
-  merchLineItem,
+  merchLineItems,
   merchMetadata,
   merchProductIds,
   merchSummary,
@@ -596,9 +596,7 @@ export async function startCheckout(
           };
         }),
         ...(feeCents > 0 ? [feeLine(feeCents, primary)] : []),
-        ...merch.map((line) =>
-          merchLineItem(line, primary.currency, useProducts ? merchProducts.get(line.itemId) : undefined),
-        ),
+        ...merchLineItems(merch, primary.currency, useProducts ? merchProducts : undefined),
       ],
 
       /**

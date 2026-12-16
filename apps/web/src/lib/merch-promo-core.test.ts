@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { MerchItem, MerchLine } from '@kgc/shared';
-import { MERCH_PROMO_SPENT, MERCH_PROMO_UNKNOWN, checkMerchPromo, typedPromoCode, type PromoCodeView } from './merch-promo-core';
+import { MERCH_PROMO_SPENT, MERCH_PROMO_STALE, MERCH_PROMO_UNKNOWN, checkMerchPromo, typedPromoCode, type PromoCodeView } from './merch-promo-core';
 
 const NOW = Date.UTC(2026, 11, 15);
 const items: MerchItem[] = [
@@ -18,6 +18,7 @@ const alumni = (over: Partial<PromoCodeView> = {}): PromoCodeView => ({
   timesRedeemed: 3,
   expiresAt: null,
   couponValid: true,
+  amountOffCents: 3500,
   ...over,
 });
 const check = (over: Partial<Parameters<typeof checkMerchPromo>[0]> = {}) =>
@@ -74,6 +75,22 @@ describe('checkMerchPromo (T582)', () => {
       ok: false,
       error: 'Your ticket has already had a free T-shirt with that code. Nothing was charged.',
     });
+  });
+});
+
+describe('a code made at another price (T594)', () => {
+  it('refuses the code once the item costs more than it covers, and says what to tell the organizers', () => {
+    const out = check({ items: items.map((i) => (i.id === 'tshirt' ? { ...i, priceCents: 4000 } : i)) });
+    expect(out).toEqual({
+      ok: false,
+      error: MERCH_PROMO_STALE,
+      stale: { promoId: 'promo_alumni', itemId: 'tshirt', amountOffCents: 3500, priceCents: 4000 },
+    });
+  });
+
+  it('accepts it after a price drop, because only one unit can match the code', () => {
+    expect(check({ items: items.map((i) => (i.id === 'tshirt' ? { ...i, priceCents: 2500 } : i)) }).ok).toBe(true);
+    expect(check({ candidates: [alumni({ amountOffCents: null })] }).ok).toBe(true);
   });
 });
 

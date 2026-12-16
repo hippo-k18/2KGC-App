@@ -3,7 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import { appendAudit } from '@/lib/audit';
 import { requireOrganizer } from '@/lib/auth';
-import { createDiscountCode, setDiscountCodeActive } from '@/lib/discount-codes';
+import { createDiscountCode, remakeFreeItemCode, setDiscountCodeActive } from '@/lib/discount-codes';
 import { recordError } from '@/lib/errors';
 import { ROUTES } from '@/lib/nav';
 import { discountsEnabled } from '@/lib/stripe';
@@ -46,7 +46,7 @@ export async function createDiscountCodeAction(
     return { error: 'Use 3–40 letters, digits, hyphens or underscores, no spaces.' };
   }
 
-  // One free merch item per order (T582): no amount to type, and a cap is required.
+  // One free merch item (T582): no amount to type, and a cap is required.
   const freeItemId = kind === 'free-item' ? String(formData.get('freeItem') ?? '').trim() : '';
   if (kind === 'free-item' && !freeItemId) return { error: 'Choose the merch item this code gives away.' };
   if (kind === 'free-item' && maxRaw === '') {
@@ -132,6 +132,32 @@ export async function toggleDiscountCodeAction(formData: FormData): Promise<void
     });
   } catch (err) {
     recordError('discountCode.toggle', err);
+  }
+
+  revalidatePath(ROUTES.discountCodes);
+}
+
+/**
+ * "Remake code" on a free-item code whose amount no longer matches the item's
+ * price (T594): same code text, the item's price now, what is left of the cap.
+ */
+export async function remakeFreeItemCodeAction(formData: FormData): Promise<void> {
+  const actor = await requireOrganizer();
+  const id = String(formData.get('id') ?? '').trim();
+  if (!id || !discountsEnabled()) return;
+
+  try {
+    const code = await remakeFreeItemCode(id);
+    await appendAudit({
+      actor,
+      action: 'discountCode.remake',
+      targetPath: `stripe/promotionCodes/${id}`,
+      targetId: id,
+      before: { id },
+      after: { code, remadeFrom: id },
+    });
+  } catch (err) {
+    recordError('discountCode.remake', err);
   }
 
   revalidatePath(ROUTES.discountCodes);
