@@ -5,6 +5,7 @@ import { programmeCounts, shownCall, siteEvent, ticketSalesOpen } from '@/lib/da
 import { speakHref } from '@/lib/speak-link';
 import { ATTENDEES_EXPECTED, SITE } from '@/lib/site';
 import { HCLS_ORGANIZERS, initials, linkLabel } from '@/lib/hcls-organizers';
+import { HclsAttend } from '@/components/hcls-attend';
 
 export const metadata: Metadata = {
   title: 'Healthcare & Life Sciences Symposium',
@@ -166,6 +167,8 @@ export default async function HclsPage() {
             The Healthcare and Life Sciences Symposium is co-located with the{' '}
             {ev.name}.
           </p>
+          {/* Which ticket gets you in (T583): Workshops or All Access. */}
+          <HclsAttend salesOpen={salesOpen} />
         </div>
       </section>
 
