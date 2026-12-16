@@ -3,8 +3,9 @@ import { requirePassphrase, requireOrganizer } from '@/lib/auth';
 import { listOrders, money, purchaseDay, type OrderRow } from '@/lib/commerce';
 import { ROUTES } from '@/lib/nav';
 import { matchesOrderFilter, orderFilterOf, orderStatusLabel } from '@/lib/order-status-core';
-import { stripeEnabled, stripeIsLive, stripeInvoiceUrl, stripePaymentUrl } from '@/lib/stripe';
+import { stripeEnabled, stripeInvoiceUrl, stripeIsLive, stripePaymentUrl } from '@/lib/stripe';
 import { Email, NotInputted, PER_PAGE, PageHeader, Pagination, Panel, SearchInput, Table, Tag, listParams, paginate, sortRows } from '../../../ui';
+import { StripeModeTag } from '../../../stripe-mode-tag';
 import { MarkPaidButton, RefundButton } from './order-actions';
 
 export const dynamic = 'force-dynamic';
@@ -141,7 +142,7 @@ export default async function AttendeeOrdersPage({
               badge or claim codes.
               {stripeEnabled()
                 ? ' A partial refund leaves the ticket valid. A full refund cancels it.'
-                : ' Stripe is not connected, so refunds are issued from the Stripe dashboard.'}
+                : ' Refunds need the full Stripe key, so issue them from the Stripe dashboard.'}
             </p>
           </>
         }
@@ -157,13 +158,10 @@ export default async function AttendeeOrdersPage({
           </a>
         }
         tags={
-          stripeEnabled() ? (
-            <Tag color={stripeIsLive() ? 'green' : 'orange'} fill="outline">
-              {stripeIsLive() ? 'Stripe live' : 'Stripe test mode'}
-            </Tag>
-          ) : (
-            <Tag color="grey">Refunds disabled</Tag>
-          )
+          <>
+            <StripeModeTag />
+            {stripeEnabled() ? null : <Tag color="grey">Refunds need the full Stripe key</Tag>}
+          </>
         }
         links={[
           <Link key="s" href={ROUTES.ordersSummary}>

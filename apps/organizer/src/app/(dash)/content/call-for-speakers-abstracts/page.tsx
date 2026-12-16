@@ -3,9 +3,11 @@ import { requireCfpAdmin } from '@/lib/auth';
 import { callUrl, listCalls, windowOf, type CallRow } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import { countSubmissions, listSubmissions } from '@/lib/submissions';
+import { currentReminder, reminderDates } from '@/lib/cfp-reminder-core';
 import { ROUTES } from '@/lib/nav';
 import { Banner, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../ui';
 import { CallForm } from './call-form';
+import { DraftReminder } from './draft-reminder';
 import { CFA_BASE } from './routes';
 
 export const dynamic = 'force-dynamic';
@@ -42,7 +44,8 @@ export const dynamic = 'force-dynamic';
  * nothing fires on them: scheduled work wants Cloud Tasks and everything in
  * `functions/` is blocked on one IAM grant (`OWNER-ACTIONS.md` §3). A reminder
  * is a button an organizer presses, and the `info` tip says so rather than
- * letting the field imply an automation that is not running.
+ * letting the field imply an automation that is not running. The button is the
+ * "Reminders to finish a draft" panel below (T599, `lib/cfp-reminder.ts`).
  */
 export default async function CallForSpeakersPage({
   searchParams,
@@ -78,6 +81,16 @@ export default async function CallForSpeakersPage({
 
   const openCall = perCall.find(({ call }) => windowOf(call).state === 'open');
 
+  // Reminders are offered only while a call is open: after the close a draft cannot be finished.
+  const nowMs = Date.now();
+  const reminders = perCall
+    .filter(({ call }) => windowOf(call).state === 'open' && call.reminderDaysBefore.length > 0)
+    .map(({ call, counts }) => {
+      const dates = reminderDates(call, nowMs);
+      return { call, drafts: counts.draft, dates, current: currentReminder(dates) };
+    })
+    .filter((r) => r.dates.length > 0);
+
   return (
     <>
       <PageHeader
@@ -86,8 +99,8 @@ export default async function CallForSpeakersPage({
           <>
             <strong>Reminders are a button, not a schedule</strong>
             <p>
-              Reminders are not sent on their own. On each reminder date this screen offers you a
-              send button.
+              Reminders are not sent on their own. While a call is open, this screen offers a send
+              button from each reminder date.
             </p>
           </>
         }
@@ -174,6 +187,38 @@ export default async function CallForSpeakersPage({
               },
             ]}
           />
+
+          {reminders.length > 0 && (
+            <Panel>
+              <h2 className="section-header" style={{ marginTop: 0 }}>
+                Reminders to finish a draft
+              </h2>
+              {reminders.map(({ call, drafts, dates, current }) => (
+                <div key={call.id} data-reminders={call.id} style={{ marginBottom: 16 }}>
+                  <p className="body-2" style={{ margin: '0 0 6px' }}>
+                    <strong>{call.title}</strong>: {drafts} draft{drafts === 1 ? '' : 's'} not submitted.
+                  </p>
+                  <p className="muted" style={{ fontSize: 12, margin: '0 0 8px' }}>
+                    {dates
+                      .map((d) => `${d.label} (${d.daysBefore} day${d.daysBefore === 1 ? '' : 's'} before the close)`)
+                      .join(' · ')}
+                  </p>
+                  {current ? (
+                    <>
+                      <p className="body-2" style={{ margin: '0 0 8px' }}>
+                        Due now: the {current.label} reminder. Each person with a draft gets it once.
+                      </p>
+                      <DraftReminder callId={call.id} date={current.date} />
+                    </>
+                  ) : (
+                    <p className="body-2" style={{ margin: 0 }}>
+                      The first reminder is on {dates[0]?.label}. The send button appears here on that day.
+                    </p>
+                  )}
+                </div>
+              ))}
+            </Panel>
+          )}
 
           {calls.length === 0 ? (
             <Panel>

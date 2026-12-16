@@ -649,6 +649,7 @@ function capture(input: SendInput): string | null {
           subject: input.subject,
           template: input.template,
           submissionId: input.submissionId,
+          ...(input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : {}),
           // Names only: the content is other people's details (T563).
           ...(input.attachments?.length ? { attachments: input.attachments.map((a) => a.filename) } : {}),
           text: input.text,
@@ -3553,6 +3554,29 @@ export function cfpWeeklyReminderMessage(input: {
       { link: { href: input.link, label: 'Open the review list' } },
     ],
   );
+}
+
+/**
+ * The reminder to finish a draft (T599), sent from the call's dashboard screen
+ * on one of its reminder dates. `link` is the author's own way back to the
+ * draft; the dashboard's preview and stored copy pass a placeholder instead,
+ * so no working link is kept anywhere.
+ */
+export function cfpDraftReminderMessage(input: {
+  name?: string;
+  callTitle: string;
+  title: string;
+  /** "Friday 15 January 2027", or empty when the call has no close date. */
+  closesOn: string;
+  link: string;
+}): CfpMessage {
+  const title = input.title.trim() || 'Untitled';
+  return cfpMessage(`Your submission to ${input.callTitle} is not finished`, input.name, [
+    { p: `Your submission "${title}" to ${input.callTitle} is still a draft. We can only review it once you submit it.` },
+    ...when(closesLabel(input.closesOn), (day) => ({ p: `The call closes on ${day}.` })),
+    { link: { href: input.link, label: 'Finish your submission' } },
+    { p: 'Please do not forward this email. Anyone with the link can read and edit your draft.' },
+  ]);
 }
 
 /**

@@ -13,6 +13,7 @@ import { Text } from '@/components/text';
 import { Layout, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { useAuth } from '@/lib/auth/auth-provider';
+import { useAppAccess } from '@/lib/data/app-access';
 import { isDemoConference } from '@/lib/conference/conference';
 import {
   acceptConnection,
@@ -34,6 +35,9 @@ export default function ContactsScreen() {
   const router = useRouter();
   const { profile, isDemo } = useAuth();
   const { contacts, incoming, outgoing, error, retry, loading } = useConnections();
+  // T599: off, nobody can swap details or accept a request. Contacts already
+  // made stay, with their notes and the export.
+  const { contactSharingEnabled: sharing } = useAppAccess();
   const [search, setSearch] = useState('');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -122,23 +126,32 @@ export default function ContactsScreen() {
           My contacts
         </Text>
 
-        <View style={{ flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Layout.cardGutter, paddingTop: Spacing.md }}>
-          <Button
-            label="Scan a code"
-            icon="qrcode.viewfinder"
-            onPress={() => router.push({ pathname: '/scan', params: { mode: 'connect' } })}
-            disabled={isDemo}
-            style={{ flex: 1 }}
-            testID="contacts-scan"
-          />
-          <Button
-            label="My code"
-            icon="qrcode"
-            variant="secondary"
-            onPress={() => router.push({ pathname: '/me/badge', params: { show: 'connect' } })}
-            style={{ flex: 1 }}
-          />
-        </View>
+        {sharing ? (
+          <View style={{ flexDirection: 'row', gap: Spacing.sm, paddingHorizontal: Layout.cardGutter, paddingTop: Spacing.md }}>
+            <Button
+              label="Scan a code"
+              icon="qrcode.viewfinder"
+              onPress={() => router.push({ pathname: '/scan', params: { mode: 'connect' } })}
+              disabled={isDemo}
+              style={{ flex: 1 }}
+              testID="contacts-scan"
+            />
+            <Button
+              label="My code"
+              icon="qrcode"
+              variant="secondary"
+              onPress={() => router.push({ pathname: '/me/badge', params: { show: 'connect' } })}
+              style={{ flex: 1 }}
+            />
+          </View>
+        ) : (
+          <Text
+            variant="callout"
+            tone="secondary"
+            style={{ paddingHorizontal: Layout.titleGutter, paddingTop: Spacing.md }}>
+            The organizers have turned off contact sharing. Contacts you already have stay here.
+          </Text>
+        )}
 
         {notice ? (
           <Text
@@ -161,7 +174,11 @@ export default function ContactsScreen() {
             <EmptyState
               icon="person.2"
               title="No contacts yet"
-              message="Scan the code in someone's KGC app to swap details. They show it from My badge, Connect."
+              message={
+                sharing
+                  ? "Scan the code in someone's KGC app to swap details. They show it from My badge, Connect."
+                  : undefined
+              }
             />
           </View>
         ) : null}
@@ -182,7 +199,9 @@ export default function ContactsScreen() {
                   trailing={
                     <View style={{ flexDirection: 'row', gap: Spacing.xs }}>
                       <Button label="Decline" variant="text" onPress={() => decline(c, false)} disabled={busyId === c.id} />
-                      <Button label="Accept" onPress={() => void accept(c)} busy={busyId === c.id} />
+                      {sharing ? (
+                        <Button label="Accept" onPress={() => void accept(c)} busy={busyId === c.id} />
+                      ) : null}
                     </View>
                   }
                 />

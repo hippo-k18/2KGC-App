@@ -30,6 +30,7 @@
     "test:abuse-limits": "firebase emulators:exec --only firestore --config firebase.abuse-limits-test.json --project demo-abuse-limits \"vitest run --config tests/abuse-limits/vitest.config.mts\"",
     "test:blog-people": "firebase emulators:exec --only firestore \"vitest run --config tests/blog-people/vitest.config.mts\"",
     "test:dashboard-reports": "firebase emulators:exec --only firestore \"vitest run --config tests/dashboard-reports/vitest.config.mts\"",
+    "test:app-roles": "firebase emulators:exec --only firestore,auth \"vitest run --config tests/app-roles-dashboard/vitest.config.mts\"",
     "test:dashboard-orders": "firebase emulators:exec --only firestore,auth \"vitest run --config tests/dashboard-orders/vitest.config.mts\"",
     "test:dashboard-feedback": "firebase emulators:exec --only firestore,storage --config firebase.dashboard-feedback-test.json --project demo-dashboard-feedback \"vitest run --config tests/dashboard-feedback/vitest.config.mts\"",
     "test:cfa": "firebase emulators:exec --only firestore --config firebase.cfa-test.json --project kgc-cfa-test \"vitest run --config vitest.cfa.mts\"",

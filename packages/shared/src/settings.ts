@@ -147,7 +147,9 @@ export interface SponsorTierSettings {
  * in the rules, and the register entry says so per field.
  */
 export interface AccessSettings {
+  /** Off hides the attendee list in the app; organizers still see it. Rules refuse the list query. */
   attendeeListVisible: boolean;
+  /** Off hides contact swapping in the app and the rules refuse new exchanges. */
   contactSharingEnabled: boolean;
   /** Event-wide. Off hides messaging in the app and refuses the writes. */
   attendeeMessagingEnabled: boolean;
@@ -464,30 +466,33 @@ export const SETTINGS_REGISTER: Register = {
   },
   access: {
     attendeeListVisible: {
-      status: "recorded",
-      readers: [],
+      status: "live",
+      readers: ["app"],
       why:
-        "Hiding the People tab on a client is a curtain, not a lock — the data stays " +
-        "readable to anyone with the ticket claim. Directory visibility is already the " +
-        "attendee's own choice (UserDoc.visibleInDirectory); an organizer override that " +
-        "beat it would be a policy decision, and enforcing it means firestore.rules.",
+        "Off, the app's People tab shows a short message in place of the attendee list, " +
+        "suggestions are hidden, and firestore.rules refuses a list query on directory/ " +
+        "for everyone but organizers. It overrules each attendee's own visibleInDirectory " +
+        "for browsing; on, that choice applies as before. One profile read by id still " +
+        "works, so a name in Messages, Community or a session chat still shows.",
     },
     contactSharingEnabled: {
-      status: "recorded",
-      readers: [],
-      why: "Same as attendeeListVisible — enforceable only in firestore.rules.",
+      status: "live",
+      readers: ["app"],
+      why:
+        "Off, the app hides the connect code and the contact scanner and says contact " +
+        "sharing is off, and firestore.rules refuses a new connect code, contact request " +
+        "or acceptance. Contacts already made stay readable and exportable. Lead " +
+        "scanning at sponsor booths is separate and is not affected.",
     },
     attendeeMessagingEnabled: {
       status: "live",
       readers: ["app"],
       /*
-       * The one switch in this bag that is enforceable without deciding a
-       * policy question first, which is why it is `live` while the two above
-       * it are not. Messaging is one collection with one write path, so
-       * "nobody may start a conversation" is a rule about `threads` and
-       * `threads/{id}/messages` and nothing else. Hiding the attendee list,
-       * by contrast, would have to overrule each attendee's own
-       * `visibleInDirectory`, and that is a decision rather than a rule.
+       * Messaging is one collection with one write path, so "nobody may start
+       * a conversation" is a rule about `threads` and `threads/{id}/messages`
+       * and nothing else. The two switches above it went live in T599, with
+       * the policy decided there: the list switch overrules everyone's own
+       * directory choice for browsing only.
        */
       why:
         "Off hides Messages everywhere in the app and firestore.rules refuses a new " +

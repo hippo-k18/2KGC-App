@@ -1,8 +1,9 @@
 import Link from 'next/link';
 import { requireOrganizer } from '@/lib/auth';
 import { ROUTES } from '@/lib/nav';
-import { stripeDashboardUrl, stripeEnabled, stripeIsLive } from '@/lib/stripe';
-import { Banner, PageHeader, Panel, Tag } from '../../ui';
+import { stripeDashboardUrl, stripeIsLive, stripeStatus } from '@/lib/stripe';
+import { Banner, PageHeader, Panel } from '../../ui';
+import { StripeModeTag } from '../../stripe-mode-tag';
 
 export const dynamic = 'force-dynamic';
 
@@ -63,20 +64,12 @@ export default async function BillingInformationPage() {
               Payout and tax details stay behind Stripe&rsquo;s own login and two-factor. Every row
               below opens Stripe.
             </p>
-            {stripeEnabled() ? null : (
+            {stripeStatus().mode === 'none' ? (
               <p>Stripe is not connected yet, so these links open an empty account.</p>
-            )}
+            ) : null}
           </>
         }
-        tags={
-          stripeEnabled() ? (
-            <Tag color={stripeIsLive() ? 'green' : 'orange'} fill="outline">
-              {stripeIsLive() ? 'Stripe live' : 'Stripe test mode'}
-            </Tag>
-          ) : (
-            <Tag color="grey">Stripe not connected</Tag>
-          )
-        }
+        tags={<StripeModeTag />}
         links={[
           <Link key="b" href="/pay/balance">
             Balance

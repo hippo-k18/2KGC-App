@@ -71,16 +71,17 @@ export function AdminSettingsForm({
           <span>Attendees can message each other</span>
         </label>
         {/*
-          The third box is the only one of the three with an effect, and the
-          note says which is which rather than covering all three with one
-          sentence. Hiding the attendee list would have to overrule each
-          attendee's own directory choice, which is a decision nobody has
-          taken; refusing a message is a rule about one collection, so it is
-          one the rules can hold.
+          All three reach the app through `settings/appAccess`, and the rules
+          hold each one (T599). The list switch overrules each attendee's own
+          directory choice for browsing; organizers still see the list.
         */}
         <p className="muted" style={{ fontSize: 12 }}>
-          Messaging takes effect in the app straight away. The first two are saved and do not
-          change what attendees see yet.
+          Messaging applies in every version of the app. The attendee list and contact sharing
+          switches apply on the newest app version only, so make sure attendees have updated
+          before turning either off. With the attendee list off, attendees
+          can still open a profile from a message or a session, and organizers still see the
+          list. With contact sharing off, nobody can swap details, and contacts already made
+          stay. Lead scanning at sponsor booths is not affected.
         </p>
       </div>
 

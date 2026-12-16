@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isLiveStripeKey, stripeDashboardLink, stripeModeKey } from './stripe-core';
+import { isLiveStripeKey, stripeConnection, stripeDashboardLink, stripeModeKey } from './stripe-core';
 
 describe('isLiveStripeKey (T582)', () => {
   it('treats a restricted live key as live, as the dashboard holds one in production', () => {
@@ -68,5 +68,32 @@ describe('stripeModeKey (T590)', () => {
 
   it('does not read unrelated keys such as the publishable key', () => {
     expect(live({ STRIPE_PUBLISHABLE_KEY: 'pk_live_x' })).toBe(false);
+  });
+});
+
+describe('stripeConnection (T599)', () => {
+  it('says live in production, which holds only a restricted live discounts key', () => {
+    expect(stripeConnection({ STRIPE_DISCOUNTS_KEY: 'rk_live_x' })).toEqual({ mode: 'live', fullKey: false });
+  });
+
+  it('says test with only a test discounts key', () => {
+    expect(stripeConnection({ STRIPE_DISCOUNTS_KEY: 'rk_test_x' })).toEqual({ mode: 'test', fullKey: false });
+  });
+
+  it('reports the full key when the secret key is set', () => {
+    expect(stripeConnection({ STRIPE_SECRET_KEY: 'sk_live_x' })).toEqual({ mode: 'live', fullKey: true });
+    expect(stripeConnection({ STRIPE_SECRET_KEY: 'sk_test_x', STRIPE_DISCOUNTS_KEY: 'rk_live_x' })).toEqual({
+      mode: 'test',
+      fullKey: true,
+    });
+  });
+
+  it('says not connected only when there is no Stripe key at all', () => {
+    expect(stripeConnection({})).toEqual({ mode: 'none', fullKey: false });
+    expect(stripeConnection({ STRIPE_SECRET_KEY: '  ', STRIPE_DISCOUNTS_KEY: '' })).toEqual({
+      mode: 'none',
+      fullKey: false,
+    });
+    expect(stripeConnection({ STRIPE_PUBLISHABLE_KEY: 'pk_live_x' })).toEqual({ mode: 'none', fullKey: false });
   });
 });

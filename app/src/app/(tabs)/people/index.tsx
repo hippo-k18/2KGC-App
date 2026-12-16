@@ -157,7 +157,7 @@ export default function PeopleScreen() {
   const { user, profile } = useAuth();
   // The organizers' event-wide switch. Off, every Say Hi goes with it, because
   // the rules refuse the thread it would open.
-  const { messagingEnabled } = useAppAccess();
+  const { messagingEnabled, contactSharingEnabled } = useAppAccess();
   /**
    * Which segment to open on, from `?segment=attendees|speakers|sponsors`
    * (`exhibitors` still works and opens Sponsors).
@@ -204,6 +204,9 @@ export default function PeopleScreen() {
     loading,
     error: peopleError,
     retry: retryPeople,
+    // T599: the organizers turned the attendee list off. Speakers and
+    // sponsors stay; the Attendees segment says so instead of listing.
+    hidden: listHidden,
   } = useDirectory();
   // People I blocked are left out of the list. Their profile still opens from a
   // link, which is where Unblock lives.
@@ -370,11 +373,14 @@ export default function PeopleScreen() {
         trailing={
           // T563: Scan sits beside Messages, as Whova's People tab has it.
           <View style={{ flexDirection: 'row', gap: Spacing.sm }}>
-            <RoundIconButton
-              icon="qrcode.viewfinder"
-              label="Scan a contact code"
-              onPress={() => router.push({ pathname: '/scan', params: { mode: 'connect' } })}
-            />
+            {/* Gone with contact sharing off (T599): it would only refuse. */}
+            {contactSharingEnabled ? (
+              <RoundIconButton
+                icon="qrcode.viewfinder"
+                label="Scan a contact code"
+                onPress={() => router.push({ pathname: '/scan', params: { mode: 'connect' } })}
+              />
+            ) : null}
             {messagingEnabled ? <MessagesButton from="people" /> : null}
           </View>
         }
@@ -396,7 +402,7 @@ export default function PeopleScreen() {
           },
           placeholder: PLACEHOLDERS[segment],
         }}>
-        {segment === 0 ? (
+        {segment === 0 && !listHidden ? (
           // Everyone or Bookmarked, and which interests. Was one sideways row
           // of chips that ran off the right edge (T491).
           <View
@@ -561,7 +567,7 @@ export default function PeopleScreen() {
           ListHeaderComponent={
             // Only on the plain attendee list: under a search or a filter the
             // list is an answer to a question, and suggestions are not.
-            segment === 0 && !search && !picked.length && !bookmarkedOnly ? (
+            segment === 0 && !listHidden && !search && !picked.length && !bookmarkedOnly ? (
               <SuggestedSection
                 suggestions={suggestions}
                 onSeeAll={() => router.push('/people/suggested')}
@@ -574,7 +580,13 @@ export default function PeopleScreen() {
             // here as they join and opt in" is what a `permission-denied` on the
             // directory used to render, which is a confident, false, reassuring
             // account of a thousand-person conference.
-            segmentError ? (
+            segment === 0 && listHidden ? (
+              <EmptyState
+                icon="person.2"
+                title="Attendee list is off"
+                message="The organizers have turned off the attendee list for this event."
+              />
+            ) : segmentError ? (
               <DataError
                 error={segmentError}
                 subject={segmentSubject}

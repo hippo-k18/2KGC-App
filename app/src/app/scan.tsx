@@ -16,6 +16,7 @@ import { useAuth } from '@/lib/auth/auth-provider';
 import { connectWithToken, type ConnectOutcome } from '@/lib/networking/contacts';
 import { saveLead, scanLeadBadge, useStaffSponsors, type LeadScan } from '@/lib/networking/leads';
 import { stampWithCode } from '@/lib/data/passport';
+import { useAppAccess } from '@/lib/data/app-access';
 
 /**
  * The camera scanner (T563), for two jobs that must never be confused.
@@ -54,6 +55,10 @@ export default function ScanScreen() {
   const stands = useStaffSponsors();
   const stand = stands.find((s) => s.id === sponsorId);
   const { profile } = useAuth();
+  // T599: with contact sharing off, a contact code is refused here with a
+  // plain sentence. Booth codes still stamp; lead mode is booth staff
+  // capturing a lead with the attendee's own consent, a separate feature.
+  const { contactSharingEnabled } = useAppAccess();
   const [permission, requestPermission] = useCameraPermissions();
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<Result | null>(null);
@@ -81,7 +86,9 @@ export default function ScanScreen() {
             text: 'That is not a booth code. Look for the passport QR at the stand, or type the 8 letters printed under it.',
           });
         } else if (mode === 'connect') {
-          if (seen.kind === 'connect') {
+          if (seen.kind === 'connect' && !contactSharingEnabled) {
+            setResult({ kind: 'message', tone: 'error', text: 'The organizers have turned off contact sharing.' });
+          } else if (seen.kind === 'connect') {
             const outcome = await connectWithToken(seen.token, profile);
             setResult({ kind: 'connect', outcome });
           } else if (seen.kind === 'badge') {
@@ -119,7 +126,7 @@ export default function ScanScreen() {
         setBusy(false);
       }
     },
-    [mode, profile, sponsorId],
+    [mode, profile, sponsorId, contactSharingEnabled],
   );
 
   const onBarcode = useCallback(
@@ -148,7 +155,7 @@ export default function ScanScreen() {
       ? stand
         ? `Scan a badge · ${stand.name}`
         : 'Scan a badge'
-      : mode === 'booth'
+      : mode === 'booth' || !contactSharingEnabled
         ? 'Stamp my passport'
         : 'Scan a contact';
   const cameraReady = Platform.OS !== 'web' && permission?.granted;
@@ -251,7 +258,9 @@ export default function ScanScreen() {
                   ? 'Point the camera at the QR on the attendee’s badge or in their app.'
                   : mode === 'booth'
                     ? 'Point the camera at the passport QR at the stand, or type the code printed under it.'
-                    : 'Point the camera at the contact code in their KGC app, under My badge, Connect. Booth passport codes work here too.'}
+                    : contactSharingEnabled
+                      ? 'Point the camera at the contact code in their KGC app, under My badge, Connect. Booth passport codes work here too.'
+                      : 'Contact sharing is off. Booth passport codes still work here.'}
               </Text>
               {mode === 'lead' || mode === 'booth' ? (
                 <View style={{ flexDirection: 'row', gap: Spacing.sm, alignItems: 'center' }}>
@@ -277,7 +286,7 @@ export default function ScanScreen() {
                   />
                   <Button label="Look up" variant="secondary" disabled={!typed.trim()} onPress={() => void handle(typed)} />
                 </View>
-              ) : (
+              ) : !contactSharingEnabled ? null : (
                 <Button
                   label="Show my code instead"
                   icon="qrcode"

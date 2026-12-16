@@ -4,6 +4,7 @@ import { FIXTURE_COMMUNITY_PEOPLE } from '@/data/demo/community';
 import { useAuth } from '@/lib/auth/auth-provider';
 import { resolveAuthor, type Author } from '@/lib/data/community-byline-core';
 import { useDirectory, type DirectoryEntry } from '@/lib/data/directory';
+import { useDirectoryLookup } from '@/lib/data/directory-lookup';
 
 /**
  * One way to name a post's or a reply's author on every community screen
@@ -12,7 +13,9 @@ import { useDirectory, type DirectoryEntry } from '@/lib/data/directory';
  */
 export function useCommunityAuthors(): (uid: string | undefined) => Author | undefined {
   const { user, profile } = useAuth();
-  const { people } = useDirectory();
+  const { people, hidden } = useDirectory();
+  // With the attendee list switched off (T599), authors are read one by one.
+  const lookup = useDirectoryLookup(hidden);
   const listed = useMemo(() => {
     const map = new Map<string, DirectoryEntry>();
     for (const p of people ?? []) map.set(p.uid, p);
@@ -22,5 +25,14 @@ export function useCommunityAuthors(): (uid: string | undefined) => Author | und
     return map;
   }, [people]);
   const me = useMemo(() => (user ? { uid: user.uid, profile } : null), [user, profile]);
-  return useCallback((uid: string | undefined) => resolveAuthor(uid, me, listed), [me, listed]);
+  return useCallback(
+    (uid: string | undefined) => {
+      if (uid && !listed.has(uid)) {
+        const entry = lookup(uid);
+        if (entry) return resolveAuthor(uid, me, new Map([[uid, entry]]));
+      }
+      return resolveAuthor(uid, me, listed);
+    },
+    [me, listed, lookup],
+  );
 }

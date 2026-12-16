@@ -71,7 +71,7 @@ const EMPTY = (reason: string): PayoutSummary => ({
 export async function payoutSummary(limit = 10): Promise<PayoutSummary> {
   if (!stripeEnabled()) {
     return EMPTY(
-      'No Stripe key is configured on this deployment, so there is no account to read a balance from.',
+      'Needs the full Stripe key. The balance and payouts can only be read with it.',
     );
   }
 

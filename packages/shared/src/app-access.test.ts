@@ -15,6 +15,7 @@ import {
   addDays,
   appAccessState,
   appWritesOpen,
+  canBrowseAttendees,
   joinCodeMatches,
   joinCodeNeeded,
   normaliseJoinCode,
@@ -173,6 +174,37 @@ describe("resolveAppAccess", () => {
 
   it("ignores fields that are not part of the projection", () => {
     expect(resolveAppAccess({ staffNote: "who is on the desk" })).toEqual(APP_ACCESS_DEFAULTS);
+  });
+
+  /**
+   * T599: a projection written by an older dashboard has neither field, and
+   * that must read as on. Hiding the attendee list or contact swapping because
+   * a field was never written is the fail-closed mistake the rest of this
+   * document avoids.
+   */
+  it("reads the attendee list and contact sharing switches as on when absent", () => {
+    const old = resolveAppAccess({ closesAtMs: 0, readOnlyFromMs: 0, messagingEnabled: true, joinCodeRequired: false });
+    expect(old.attendeeListVisible).toBe(true);
+    expect(old.contactSharingEnabled).toBe(true);
+    expect(resolveAppAccess({ attendeeListVisible: null, contactSharingEnabled: "no" })).toEqual(APP_ACCESS_DEFAULTS);
+  });
+
+  it("carries both switches when the dashboard turned them off", () => {
+    const off = resolveAppAccess({ attendeeListVisible: false, contactSharingEnabled: false });
+    expect(off.attendeeListVisible).toBe(false);
+    expect(off.contactSharingEnabled).toBe(false);
+    expect(off.messagingEnabled).toBe(true);
+  });
+});
+
+describe("canBrowseAttendees", () => {
+  const off = { ...APP_ACCESS_DEFAULTS, attendeeListVisible: false };
+  it("follows the switch for attendees", () => {
+    expect(canBrowseAttendees(APP_ACCESS_DEFAULTS, { organizer: false })).toBe(true);
+    expect(canBrowseAttendees(off, { organizer: false })).toBe(false);
+  });
+  it("always lets an organizer browse, as the rules do", () => {
+    expect(canBrowseAttendees(off, { organizer: true })).toBe(true);
   });
 });
 

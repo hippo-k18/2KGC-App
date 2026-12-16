@@ -14,7 +14,9 @@
  *
  * A chargeback cancels the order when the dispute is opened, not when it is
  * lost (`charge.dispute.created`), so the hint says what happened to the
- * tickets and leaves the outcome to Stripe.
+ * tickets. A won dispute puts the order back to paid and the tickets back as
+ * they were (`charge.dispute.closed`, T599), so a chargeback that stays on the
+ * list is one still open, lost, or blocked for a person to check.
  *
  * Plain TypeScript: no Firestore import, no React. Tested beside it.
  */
@@ -42,7 +44,7 @@ export const INVOICE_NOT_COMPLETED_HINT =
   'The invoice was voided or marked uncollectible in Stripe, so it was never paid. No money was taken.';
 
 export const CHARGEBACK_HINT =
-  'The buyer disputed the payment with their bank, so the tickets were withdrawn. The dispute is handled in Stripe.';
+  'The buyer disputed the payment with their bank, so the tickets were withdrawn. Answer the dispute in Stripe. If we win it, the order and its tickets come back on their own.';
 
 /**
  * The Attendee Orders filter an order falls under. `cancelled` splits in two,

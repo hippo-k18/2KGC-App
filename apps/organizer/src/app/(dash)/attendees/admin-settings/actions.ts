@@ -3,6 +3,7 @@
 import { revalidatePath } from 'next/cache';
 import type { TeamRole } from '@kgc/shared';
 import { writeAppAccessProjection } from '@/lib/app-access';
+import { adminSettingsSavedSentence } from '@/lib/admin-settings-core';
 import { isAllowed, requireOrganizer, requireOwner } from '@/lib/auth';
 import { SETTINGS_KEYS, saveSettings } from '@/lib/settings';
 import { inviteMember, removeMember, resendInvitation, setMemberRoles } from '@/lib/team';
@@ -43,12 +44,14 @@ export async function saveAdminSettingsAction(
   }
 
   const messaging = formData.get('attendeeMessagingEnabled') === 'on';
+  const listVisible = formData.get('attendeeListVisible') === 'on';
+  const contactSharing = formData.get('contactSharingEnabled') === 'on';
 
   const res = await saveSettings(
     SETTINGS_KEYS.access,
     {
-      attendeeListVisible: formData.get('attendeeListVisible') === 'on',
-      contactSharingEnabled: formData.get('contactSharingEnabled') === 'on',
+      attendeeListVisible: listVisible,
+      contactSharingEnabled: contactSharing,
       attendeeMessagingEnabled: messaging,
       staffNote: staffNote || null,
     },
@@ -58,23 +61,17 @@ export async function saveAdminSettingsAction(
   if (!res.ok) return { error: res.error };
 
   /*
-   * Only the messaging switch reaches a phone, and it reaches it through the
-   * projection rather than through this document — so the save is not finished
-   * until the projection is rewritten. The other two are still recorded and
-   * nothing more, which is what the sentence below has to keep saying.
+   * All three switches reach a phone through the projection rather than
+   * through this document (T599), so the save is not finished until the
+   * projection is rewritten.
    */
   const projected = await writeAppAccessProjection();
 
   revalidatePath('/attendees/admin-settings');
   if (!projected.ok) {
-    return { ok: true, message: 'Saved. The app has not picked up the messaging switch yet. Save again in a moment.' };
+    return { ok: true, message: 'Saved. The app has not picked up these switches yet. Save again in a moment.' };
   }
-  return {
-    ok: true,
-    message: messaging
-      ? 'Saved. Attendees can message each other.'
-      : 'Saved. Messaging is off: nobody can start a conversation or send a message, and what people have already said stays readable.',
-  };
+  return { ok: true, message: adminSettingsSavedSentence({ listVisible, contactSharing, messaging }) };
 }
 
 // ---------------------------------------------------------------------------

@@ -14,6 +14,9 @@ import { cfpScopeOptions, scopeLabel, type ScopeOption } from '@/lib/cfp-scope';
 import { BlogInviteForm, BlogRowActions } from './blog';
 import { blogPublicOrigin } from '@kgc/shared';
 import { blogPeopleUrl, listBlogPeople } from '@/lib/blog-access';
+import { listAppRoleHolders } from '@/lib/app-roles';
+import { loadHoldersForPanel } from '@/lib/app-roles-core';
+import { AppPeopleTable, AppRoleSearch } from './app-roles';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,12 +53,13 @@ export const dynamic = 'force-dynamic';
 export default async function AdminSettingsPage() {
   await requireOwner();
 
-  const [s, members, blogPeople, trackOptions, scopeOptions] = await Promise.all([
+  const [s, members, blogPeople, trackOptions, scopeOptions, appRoleHolders] = await Promise.all([
     readSettings(SETTINGS_KEYS.access),
     listMembers(),
     listBlogPeople(),
     listTrackOptions(),
     cfpScopeOptions().catch(() => [] as ScopeOption[]),
+    loadHoldersForPanel(listAppRoleHolders),
   ]);
   // What a track owner can be given (T446): the call's session types first,
   // then tracks when a call asks for one. The key is what is stored.
@@ -289,6 +293,26 @@ export default async function AdminSettingsPage() {
           Add someone to the blog
         </h3>
         <BlogInviteForm />
+      </Panel>
+
+      <Panel>
+        <h2 className="section-header">Organizers and speakers in the app</h2>
+        <p className="body-2">
+          Organizer gives an app account organizer access to the event&rsquo;s data, including every
+          attendee&rsquo;s profile, so give it to staff only. Speaker shows the speaker badge in
+          session chat. Their profile changes at once; the rest reaches their phone within an hour.
+        </p>
+        {appRoleHolders.failed ? (
+          <p className="error" role="alert">
+            Could not load who holds these roles. Reload the page to try again.
+          </p>
+        ) : (
+          <AppPeopleTable people={appRoleHolders.people} empty="Nobody holds either role in the app." />
+        )}
+        <h3 className="section-header" style={{ fontSize: 15, marginTop: 20 }}>
+          Find someone
+        </h3>
+        <AppRoleSearch />
       </Panel>
 
       <Panel>

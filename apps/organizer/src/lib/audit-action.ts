@@ -116,6 +116,9 @@ const WEBSITE_ACTION: Record<string, string> = {
   'refund.notFromWebsite': 'Stripe refund not from ticketing (ignored)',
   // The actor column already names who; "+d" made it "SignOutEverywhered team" (T314).
   'team.signOutEverywhere': 'Signed out on all devices',
+  // Admin Settings (T599): "Stopped the link for app role" otherwise.
+  'appRole.grant': 'Gave a role in the app',
+  'appRole.revoke': 'Took away a role in the app',
   // The HubSpot sync (T333): "Hubspot: sync all" read like a field name.
   'hubspot.connect': 'Connected HubSpot',
   'hubspot.disconnect': 'Disconnected HubSpot',

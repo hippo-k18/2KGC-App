@@ -71,7 +71,7 @@ export async function refundOrderAction(
   if (!stripeEnabled()) {
     return {
       error:
-        'Stripe is not connected, so no refund can be issued from here. Use the Stripe dashboard.',
+        'Needs the full Stripe key, so no refund can be issued from here. Use the Stripe dashboard.',
     };
   }
 
