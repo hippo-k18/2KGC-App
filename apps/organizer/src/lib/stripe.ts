@@ -1,7 +1,7 @@
 import 'server-only';
 
 import Stripe from 'stripe';
-import { isLiveStripeKey, stripeDashboardLink } from './stripe-core';
+import { isLiveStripeKey, stripeDashboardLink, stripeModeKey } from './stripe-core';
 
 export { isLiveStripeKey } from './stripe-core';
 
@@ -56,14 +56,6 @@ export function stripe(): Stripe {
 }
 
 /**
- * True when this dashboard is pointed at a live Stripe account rather than a
- * test one.
- *
- * Used to decide how loudly the refund confirmation shouts. `sk_test_…` keys
- * move no real money, and a dashboard that cries wolf on every test refund
- * trains an organizer to click through the warning on the day it is real.
- */
-/**
  * The discount-code key, separate from `STRIPE_SECRET_KEY` on purpose.
  *
  * The dashboard holds no general Stripe key, so no screen here can refund or
@@ -96,8 +88,21 @@ export function discountsAreLive(): boolean {
   return isLiveStripeKey(process.env.STRIPE_DISCOUNTS_KEY);
 }
 
+/**
+ * True when this dashboard is pointed at a live Stripe account rather than a
+ * test one.
+ *
+ * Used to decide how loudly the refund confirmation shouts. `sk_test_…` keys
+ * move no real money, and a dashboard that cries wolf on every test refund
+ * trains an organizer to click through the warning on the day it is real.
+ *
+ * Live or test, from whichever Stripe key the dashboard holds: the secret key
+ * if there is one, else the discount-code key (T590). Every caller that could
+ * move money checks `stripeEnabled()` first, so with a secret key present this
+ * reads that key and nothing else.
+ */
 export function stripeIsLive(): boolean {
-  return isLiveStripeKey(process.env.STRIPE_SECRET_KEY);
+  return isLiveStripeKey(stripeModeKey(process.env));
 }
 
 /** A page of the Stripe dashboard, in live or test mode to match the key. */
