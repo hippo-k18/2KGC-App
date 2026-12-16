@@ -55,9 +55,7 @@ import { runWrite, type WriteResult } from '@/lib/data/write';
 import { updateSampleLocal, useSampleLocal } from '@/lib/data/sample-local';
 import {
   LOCAL_POST_PREFIX,
-  addSamplePost,
   addSampleReply,
-  addSampleTopic,
   removeSampleTopic,
   samplePostDocs,
   sampleTopicRecords,
@@ -360,24 +358,44 @@ export const SAMPLE_REFUSED: WriteResult = Object.freeze({
 /** Where a new post goes: no topic, a topic that exists, or one this post creates. */
 export type PostTopic =
   | { kind: 'none' }
-  | { kind: 'existing'; topic: Pick<TopicRecord, 'id' | 'sample'> }
+  | { kind: 'existing'; topic: Pick<TopicRecord, 'id' | 'sample' | 'title'> }
   | { kind: 'new'; id: string; title: string };
+
+/**
+ * Where a post the person writes is really filed (T584).
+ *
+ * Whatever somebody creates goes to Firestore, where everyone sees it, in
+ * every Community mode. Until T584 the `sample` mode (the default while
+ * `settings/appContent` is unset, which it is on the live project) kept a new
+ * topic, a post under a newly typed topic and a post in a sample topic on the
+ * phone, so the team created topics and posts nobody else ever saw.
+ *
+ * A sample topic is bundled with the app (or was made on this phone by an
+ * older build) and has no Firestore document, so a post filed in one starts
+ * the real topic of the same name instead. `resolveTopicChoice` already
+ * prefers a real topic of that name when one exists.
+ */
+export function realTopicFor(topic: PostTopic): PostTopic {
+  if (topic.kind !== 'existing' || !topic.topic.sample) return topic;
+  const title = normaliseTopicTitle(topic.topic.title);
+  return { kind: 'new', id: topicKey(title), title };
+}
 
 /**
  * Files a post (T541: under a topic, or none).
  *
  * Returns as soon as the write is queued on this phone, with `done` for the
- * server's answer. The board's listener shows the post at once, marked
- * pending ("Sending"), so the composer closes without waiting on the network;
- * a refused write disappears from the board and `done` says why.
+ * server's answer and `topicId`, the topic it is filed under ('' for none).
+ * The board's listener shows the post at once, marked pending ("Sending"),
+ * so the composer closes without waiting on the network; a refused write
+ * disappears from the board and `done` says why.
  *
  * - An existing topic is moved in the same batch (`postCount`, `lastPostAt`,
  *   `lastPostId`): `firestore.rules` refuses the post without it, which is
  *   what lets a topic's creator be told whether it is empty.
  * - A new topic is created by the same batch, holding this post, with the
  *   caller's quota moved beside it (the daily limit). The quota is read first.
- * - A sample topic (bundled, or made on this phone) keeps the post on the
- *   phone, and a new topic in sample mode is made on the phone too.
+ * - A sample topic becomes a real one of the same name (`realTopicFor`).
  */
 export function createPost(
   input: {
@@ -387,33 +405,9 @@ export function createPost(
     /** Only set when there is a photo: an `undefined` value is refused by Firestore. */
     imageUrl?: string;
   },
-  topic: PostTopic,
-  sampleMode = false,
-): { done: Promise<WriteResult> } {
-  const localTopic =
-    topic.kind === 'existing' && topic.topic.sample
-      ? topic.topic.id
-      : topic.kind === 'new' && sampleMode
-        ? 'new'
-        : null;
-  if (localTopic) {
-    let added: string | null = null;
-    const done = updateSampleLocal(input.authorId, (st) => {
-      let state = st;
-      let topicId = localTopic;
-      if (topic.kind === 'new') {
-        const made = addSampleTopic(state, topic.title, undefined, Date.now());
-        if (!made.id) return st;
-        state = made.state;
-        topicId = made.id;
-      }
-      const r = addSamplePost(state, topicId, input.title, input.body, Date.now());
-      added = r.id;
-      return r.id ? r.state : st;
-    }).then((): WriteResult => (added ? { ok: true, error: null } : SAMPLE_REFUSED));
-    return { done };
-  }
-
+  chosen: PostTopic,
+): { done: Promise<WriteResult>; topicId: string } {
+  const topic = realTopicFor(chosen);
   const db = getDb();
   const ref = doc(collection(db, COLLECTIONS.communityPosts));
   const category = topic.kind === 'existing' ? topic.topic.id : topic.kind === 'new' ? topic.id : '';
@@ -457,7 +451,7 @@ export function createPost(
     });
     await batch.commit();
   };
-  return { done: runWrite('create post', write) };
+  return { done: runWrite('create post', write), topicId: category };
 }
 
 /** Thrown when the quota is already full; `topicWriteProblem` words it. */
@@ -546,36 +540,25 @@ export function useCommunityTopics() {
     ready: visible.status !== 'loading' || mode === 'sample',
     error: mode === 'sample' ? null : visible.error,
     retry: visible.retry,
-    /** Sample mode keeps new topics on this phone. */
-    sampleMode: mode === 'sample',
   };
 }
 
 /**
- * Starts a topic with no post yet (the New topic button, T541). In sample
- * mode it stays on this phone; otherwise it is written with the caller's
- * quota in one batch. Resolves to the new id, or a sentence saying why not.
- * The caller has already checked the name against the topics it lists.
+ * Starts a topic with no post yet (the New topic button, T541), written with
+ * the caller's quota in one batch, so everyone sees it. Since T584 this is so
+ * in every Community mode: a topic kept on one phone is a topic nobody else
+ * can find. Resolves to the new id, or a sentence saying why not. The caller
+ * has already checked the name against the topics it lists.
  */
 export async function createTopic(input: {
   uid: string;
   title: string;
   description?: string;
-  sampleMode: boolean;
 }): Promise<{ id: string; problem: null } | { id: null; problem: string }> {
   const title = normaliseTopicTitle(input.title);
   const description = input.description?.trim() || undefined;
   const problem = topicTitleProblem(title);
   if (problem) return { id: null, problem };
-  if (input.sampleMode) {
-    let out: { id: string | null; problem: string | null } = { id: null, problem: null };
-    await updateSampleLocal(input.uid, (st) => {
-      const r = addSampleTopic(st, title, description, Date.now());
-      out = r;
-      return r.state;
-    });
-    return out.id ? { id: out.id, problem: null } : { id: null, problem: out.problem ?? 'Could not create the topic.' };
-  }
   const db = getDb();
   const id = topicKey(title);
   const result = await runWrite('create topic', async () => {

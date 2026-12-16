@@ -223,6 +223,22 @@ export function resolveTopicChoice(typed: string, topics: readonly TopicRecord[]
   return { kind: "new", id: key, title };
 }
 
+/**
+ * The real topic that has taken a sample topic's place (T584). A sample topic
+ * (bundled, or kept on a phone by an older build) leaves the merged list the
+ * moment a real topic of the same name exists, which is what posting in it
+ * now does. A screen still open on the sample id follows it here rather than
+ * saying the topic was removed. `title` is the sample topic's title.
+ */
+export function realTopicReplacing(
+  title: string | undefined,
+  topics: readonly TopicRecord[],
+): TopicRecord | undefined {
+  const key = title ? topicKey(normaliseTopicTitle(title)) : "";
+  if (!key) return undefined;
+  return topics.find((t) => !t.sample && topicKey(t.title) === key);
+}
+
 /** The quota document after one more topic today. Same arithmetic as the rules. */
 export function nextTopicQuota(
   current: { day?: unknown; count?: unknown } | null | undefined,

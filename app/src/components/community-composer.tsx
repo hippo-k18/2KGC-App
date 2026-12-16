@@ -52,10 +52,11 @@ const EMPTY: Draft = { topic: '', title: '', body: '' };
  */
 export function usePostComposer({
   topics,
-  sampleMode,
+  onFiled,
 }: {
   topics: readonly TopicRecord[];
-  sampleMode: boolean;
+  /** The topic the post went to ('' for none), once the server has it. */
+  onFiled?: (topicId: string) => void;
 }): { open: (topicTitle?: string) => void; element: ReactNode } {
   const { user } = useAuth();
   const [visible, setVisible] = useState(false);
@@ -87,10 +88,11 @@ export function usePostComposer({
     setProblem(null);
     setDraft(EMPTY);
     setVisible(false);
-    const { done } = createPost({ authorId: user.uid, title, body }, topic, sampleMode);
+    const { done, topicId } = createPost({ authorId: user.uid, title, body }, topic);
     void done.then((result) => {
       if (result.ok) {
-        if (!sampleMode) notePoints('post');
+        notePoints('post');
+        onFiled?.(topicId);
         return;
       }
       // Put back what was typed, unless a second draft was started meanwhile.
@@ -409,11 +411,9 @@ function PostComposerSheet({
  */
 export function useTopicComposer({
   topics,
-  sampleMode,
   onCreated,
 }: {
   topics: readonly TopicRecord[];
-  sampleMode: boolean;
   /** The new topic's id, or an existing one the person chose to open. */
   onCreated: (id: string) => void;
 }): { open: () => void; element: ReactNode } {
@@ -430,8 +430,10 @@ export function useTopicComposer({
   const [busy, setBusy] = useState(false);
 
   const name = normaliseTopicTitle(title);
+  // Only a real topic counts: a sample one of the same name has no document,
+  // and creating the real one is what makes it visible to everyone (T584).
   const existing = useMemo(
-    () => (name ? topics.find((t) => topicKey(t.title) === topicKey(name)) : undefined),
+    () => (name ? topics.find((t) => !t.sample && topicKey(t.title) === topicKey(name)) : undefined),
     [topics, name],
   );
   const invalid = name ? topicTitleProblem(name) : null;
@@ -447,7 +449,7 @@ export function useTopicComposer({
     if (findBlockedWord(name) || findBlockedWord(description)) return setProblem(WORD_FILTER_MESSAGE);
     setBusy(true);
     try {
-      const r = await createTopic({ uid: user.uid, title: name, description, sampleMode });
+      const r = await createTopic({ uid: user.uid, title: name, description });
       if (r.problem !== null) return setProblem(r.problem);
       setTitle('');
       setDescription('');
