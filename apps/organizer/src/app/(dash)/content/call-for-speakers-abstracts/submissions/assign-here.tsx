@@ -1,5 +1,6 @@
 'use client';
 
+import { reviewerLoadLabel } from '@kgc/scripts/src/lib/review-core';
 import { useState } from 'react';
 import { ActionForm, FormActions, FormBanner, FormGrid, Select, SubmitButton, useFormAction } from '../../../form';
 import { OverLimitWarning } from '../reviewers/over-limit';
@@ -37,7 +38,7 @@ export function AssignHereForm({
           onChange={(e) => setChosen(e.target.value)}
           options={reviewers.map((r) => ({
             value: r.id,
-            label: `${r.name} (${r.assignedCount}/${r.maxAssignments})`,
+            label: reviewerLoadLabel(r),
           }))}
         />
       </FormGrid>

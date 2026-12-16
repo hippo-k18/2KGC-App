@@ -194,6 +194,63 @@ describe('dashboard sign-in code', () => {
 
 // ── www ticket pass (T263 P1) ───────────────────────────────────────────────
 
+// ── Dashboard Google sign-in: a replayed cookie and token (T579 advisory 1, T595) ──
+
+describe('dashboard Google sign-in', () => {
+  const OWNER = 'owner@example.com';
+  const saved = { ...process.env };
+  beforeEach(() => {
+    process.env.GOOGLE_WEB_CLIENT_ID = 'web-client.apps.googleusercontent.com';
+    process.env.FIREBASE_AUTH_EMULATOR_HOST = '127.0.0.1:1';
+    process.env.GOOGLE_SIGN_IN_ALLOW_FAKE = '1';
+  });
+  afterAll(() => {
+    for (const k of ['GOOGLE_WEB_CLIENT_ID', 'FIREBASE_AUTH_EMULATOR_HOST', 'GOOGLE_SIGN_IN_ALLOW_FAKE']) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+  });
+  const fakeToken = (nonce: string) =>
+    'emulator-google.' +
+    Buffer.from(JSON.stringify({ email: OWNER, email_verified: true, hd: 'example.com', nonce, sub: '1' })).toString(
+      'base64url',
+    );
+
+  it('signs in once, then refuses the same cookie and token sent again', async () => {
+    const nonce = await dash.issueGoogleNonce();
+    const cookie = req.state.jar.get('kgc_google_nonce')!;
+    expect(cookie).toBeTruthy();
+    const token = fakeToken(nonce);
+
+    expect(await dash.signInWithGoogle(token)).toMatchObject({ ok: true });
+    // The server deletes the cookie. A client that ignores the delete sends it again.
+    req.state.jar.set('kgc_google_nonce', cookie);
+    expect(await dash.signInWithGoogle(token)).toEqual({
+      ok: false,
+      error: 'Google sign-in did not work. Try again, or use an emailed code.',
+    });
+
+    const used = await db.collection(COLLECTIONS.rateLimits).where('kind', '==', 'dash-google-nonce').get();
+    expect(used.size).toBe(1);
+    expect(used.docs[0].id).not.toContain(nonce);
+    const expires = used.docs[0].get('expiresAt').toMillis() - Date.now();
+    expect(expires).toBeGreaterThan(9 * 60_000);
+    expect(expires).toBeLessThanOrEqual(10 * 60_000);
+  });
+
+  it('a fresh nonce still works after a used one', async () => {
+    const first = await dash.issueGoogleNonce();
+    expect(await dash.signInWithGoogle(fakeToken(first))).toMatchObject({ ok: true });
+    const second = await dash.issueGoogleNonce();
+    expect(await dash.signInWithGoogle(fakeToken(second))).toMatchObject({ ok: true });
+  });
+
+  it('two tries with one nonce at the same moment: only one gets in', async () => {
+    const results = await Promise.all([dash.claimGoogleNonce('same-nonce'), dash.claimGoogleNonce('same-nonce')]);
+    expect(results.filter(Boolean)).toHaveLength(1);
+  });
+});
+
 describe('ticket pass code', () => {
   const HOLDER = 'holder@example.com';
   beforeEach(async () => {

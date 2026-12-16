@@ -9,6 +9,7 @@ import {
   decideGoogleSignIn,
   mintGoogleNonce,
   readGoogleNonce,
+  usedNonceId,
 } from './google-signin-core';
 import { appendAudit } from './audit';
 import { cache } from 'react';
@@ -267,8 +268,10 @@ export async function issueGoogleNonce(): Promise<string> {
 /**
  * Sign in with the ID token Google Identity Services gave the browser. The
  * token is checked in `decideGoogleSignIn()`, then the session is opened by
- * the same `openSessionFor()` as a correct code. The nonce cookie is used
- * once, whatever the outcome.
+ * the same `openSessionFor()` as a correct code. The nonce cookie is deleted
+ * whatever the outcome, and a nonce that got as far as a valid token is
+ * recorded as used (`claimGoogleNonce`), so sending the cookie again does not
+ * get back in.
  */
 export async function signInWithGoogle(
   credential: unknown,
@@ -281,10 +284,34 @@ export async function signInWithGoogle(
     clientIds: dashboardGoogleClientIds(),
     nonce,
     allowance: googleAttemptAllowed,
+    claimNonce: claimGoogleNonce,
     mayEnter,
   });
   if (!decided.ok) return decided;
   return { ok: true, home: await openSessionFor(decided.email, keep) };
+}
+
+/**
+ * Mark a Google nonce used, with a `create` so two tries with the same nonce
+ * cannot both succeed: the second fails with `already-exists`. `expiresAt` is
+ * for the TTL policy on `rateLimits`; by then the cookie that carried the
+ * nonce has expired too, so the record is no longer needed. Fails closed.
+ */
+export async function claimGoogleNonce(nonce: string, now = Date.now()): Promise<boolean> {
+  try {
+    await db()
+      .collection(COLLECTIONS.rateLimits)
+      .doc(usedNonceId(nonce))
+      .create({
+        kind: 'dash-google-nonce',
+        usedAt: new Date(now),
+        expiresAt: new Date(now + GOOGLE_NONCE_TTL_MS),
+      });
+    return true;
+  } catch (err) {
+    if ((err as { code?: unknown }).code !== 6) console.error('[auth] could not record the Google nonce', err);
+    return false;
+  }
 }
 
 /**

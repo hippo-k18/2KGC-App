@@ -124,7 +124,9 @@ export function IntroPostPrompt({
       }
       imageUrl = up.url;
     }
-    // Real topics only: a bundled sample "Ice breakers" lives on this phone.
+    // Real topics only. A bundled sample "Ice breakers" is not a Firestore
+    // topic, so it is left out and the post creates (or joins) the real one of
+    // that name, the same as a post in a sample topic does since T584.
     const choice = resolveTopicChoice(
       INTRO_TOPIC_TITLE,
       topics.filter((t) => !t.sample),

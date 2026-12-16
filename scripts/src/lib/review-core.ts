@@ -426,6 +426,16 @@ export function atAssignmentLimit(r: { assignedCount: number; maxAssignments: nu
   return r.maxAssignments > 0 && r.assignedCount >= r.maxAssignments;
 }
 
+/**
+ * A reviewer in the hand-assignment dropdowns (T595). The count is
+ * `assignedCount`, kept across every call, which is also what the limit is
+ * checked against, so the label says "all calls": the Reviewers table beside
+ * it counts this call only, and the two can differ.
+ */
+export function reviewerLoadLabel(r: { name: string; assignedCount: number; maxAssignments: number }): string {
+  return `${r.name} (all calls: ${r.assignedCount} of ${r.maxAssignments})`;
+}
+
 /** The sentence shown when a hand assignment would go past the limit. */
 export function overLimitWarning(r: { name: string; assignedCount: number; maxAssignments: number }): string {
   const n = (v: number) => `${v} submission${v === 1 ? '' : 's'}`;

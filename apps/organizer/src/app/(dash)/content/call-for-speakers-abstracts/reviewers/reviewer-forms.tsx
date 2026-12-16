@@ -16,6 +16,7 @@ import {
   ActionForm,
   useFormAction,
 } from '../../../form';
+import { reviewerLoadLabel } from '@kgc/scripts/src/lib/review-core';
 import { useState } from 'react';
 import { assignByTrackAction, assignReviewerAction, inviteReviewerAction } from './actions';
 import { OverLimitWarning } from './over-limit';
@@ -132,7 +133,7 @@ export function AssignForm({
             onChange={(e) => setChosen(e.target.value)}
             options={reviewers.map((r) => ({
               value: r.id,
-              label: `${r.name} (${r.assignedCount}/${r.maxAssignments})`,
+              label: reviewerLoadLabel(r),
             }))}
           />
         </FormGrid>

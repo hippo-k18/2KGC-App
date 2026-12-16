@@ -17,6 +17,7 @@ import {
   type SponsorDoc,
   type SponsorTierDef,
 } from '@kgc/shared';
+import { limitId, perHourAndDay, takeAllowance } from '@kgc/scripts/src/lib/rate-limit';
 import { recordError } from './errors';
 import { db } from './firestore';
 import { BANNER_ID, pickRegistrationBanner, tapTarget, webEventLine } from './sponsor-banner-web-core';
@@ -24,7 +25,8 @@ import { BANNER_ID, pickRegistrationBanner, tapTarget, webEventLine } from './sp
 /**
  * The website's sponsor banner (T566, B4): one on the order confirmation,
  * counted in `sponsorEvents/{day}_web`. The web document has no person behind
- * it, so it is uncapped; the dashboard's roll-up counts its views but no reach.
+ * it, so it has no per-person cap; the dashboard's roll-up counts its views
+ * but no reach. Taps are capped per caller IP instead (`TAP_COUNT_PER_IP`).
  */
 
 export interface WebBanner {
@@ -104,11 +106,26 @@ export async function countImpressionQuietly(banner: Pick<BannerRow, 'id' | 'spo
 }
 
 /**
- * A tap: where to send the visitor, counting it on the way when the banner
- * is real. Only a stored banner's own https URL or its sponsor's https
- * website; every other case is the home page.
+ * Taps counted per caller IP (T595, from T576). The route has no sign-in, so
+ * without this a curl loop could inflate a sponsor's tap count without limit.
+ * Far above what a person tapping one banner on their order page would do.
+ * Over the cap the visitor is still sent on; the tap is just not counted.
  */
-export async function resolveTap(bannerId: string, store: Firestore = db()): Promise<string> {
+export const TAP_COUNT_PER_IP = perHourAndDay(20, 60);
+
+/** Whether this IP may add one more tap to the counts. No IP (local dev): yes. */
+async function tapCountAllowed(store: Firestore, ip: string | undefined): Promise<boolean> {
+  return takeAllowance(store as unknown as Parameters<typeof takeAllowance>[0], [
+    { id: ip ? limitId('banner-tap', 'ip', ip) : undefined, kind: 'banner-tap-ip', caps: TAP_COUNT_PER_IP },
+  ]);
+}
+
+/**
+ * A tap: where to send the visitor, counting it on the way when the banner
+ * is real and this IP is under its cap. Only a stored banner's own https URL
+ * or its sponsor's https website; every other case is the home page.
+ */
+export async function resolveTap(bannerId: string, store: Firestore = db(), ip?: string): Promise<string> {
   if (!BANNER_ID.test(bannerId)) return '/';
   try {
     const snap = await store.collection(COLLECTIONS.sponsorBanners).doc(bannerId).get();
@@ -121,7 +138,7 @@ export async function resolveTap(bannerId: string, store: Firestore = db()): Pro
       website = d && isSponsorListed(d) ? d.website : undefined;
     }
     try {
-      await countWebEvent(banner, 'tap', new Date(), store);
+      if (await tapCountAllowed(store, ip)) await countWebEvent(banner, 'tap', new Date(), store);
     } catch (err) {
       await recordError('sponsorBanner.tap', err);
     }

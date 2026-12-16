@@ -9,6 +9,7 @@ import {
   overallOf,
   rankByTrack,
   reviewRefusal,
+  reviewerLoadLabel,
   tallyReviews,
   validateCriterion,
   type RawReview,
@@ -212,5 +213,13 @@ describe('what a reviewer may see and do', () => {
       expect(reviewRefusal(s, live), s).not.toBeNull();
     }
     expect(reviewRefusal('under-review', { status: 'declined', conflict: true })).not.toBeNull();
+  });
+});
+
+describe('reviewerLoadLabel (T595)', () => {
+  it('names the all-calls scope the limit is checked against', () => {
+    expect(reviewerLoadLabel({ name: 'Rex Review', assignedCount: 3, maxAssignments: 5 })).toBe(
+      'Rex Review (all calls: 3 of 5)',
+    );
   });
 });

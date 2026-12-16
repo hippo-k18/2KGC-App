@@ -8,6 +8,7 @@ import {
   googleOwnsAddress,
   mintGoogleNonce,
   readGoogleNonce,
+  usedNonceId,
   type GoogleSignInDeps,
 } from './google-signin-core';
 
@@ -50,6 +51,7 @@ function deps(over: Partial<GoogleSignInDeps> = {}): GoogleSignInDeps {
     clientIds: [CLIENT],
     nonce: NONCE,
     allowance: async () => true,
+    claimNonce: async () => true,
     mayEnter: async (email) => TEAM.has(email),
     keys,
     now: NOW,
@@ -105,6 +107,33 @@ describe('Continue with Google on the dashboard', () => {
     const r2 = await decideGoogleSignIn(token(claims({ nonce: undefined })), deps());
     expect(r1).toEqual({ ok: false, error: GOOGLE_MESSAGES.failed });
     expect(r2).toEqual({ ok: false, error: GOOGLE_MESSAGES.failed });
+  });
+
+  it('refuses a nonce already used, so a replayed cookie and token get nowhere (T595)', async () => {
+    const used = new Set<string>();
+    const claimNonce = async (n: string) => (used.has(n) ? false : (used.add(n), true));
+    expect(await decideGoogleSignIn(token(claims()), deps({ claimNonce }))).toEqual({ ok: true, email: 'crew@gmail.com' });
+    expect(await decideGoogleSignIn(token(claims()), deps({ claimNonce }))).toEqual({
+      ok: false,
+      error: GOOGLE_MESSAGES.failed,
+    });
+  });
+
+  it('refuses when the used-nonce record cannot be written', async () => {
+    expect(await decideGoogleSignIn(token(claims()), deps({ claimNonce: async () => false }))).toEqual({
+      ok: false,
+      error: GOOGLE_MESSAGES.failed,
+    });
+  });
+
+  it('spends a nonce only for a token that carries it', async () => {
+    const spent: string[] = [];
+    const claimNonce = async (n: string) => (spent.push(n), true);
+    await decideGoogleSignIn(token(claims({ nonce: 'somebody-else' })), deps({ claimNonce }));
+    await decideGoogleSignIn(token(claims({ aud: 'other.apps.googleusercontent.com' })), deps({ claimNonce }));
+    expect(spent).toEqual([]);
+    await decideGoogleSignIn(token(claims()), deps({ claimNonce }));
+    expect(spent).toEqual([NONCE]);
   });
 
   it('refuses when the browser has no live nonce cookie', async () => {
@@ -196,5 +225,15 @@ describe('helpers', () => {
     ]);
     expect(dashboardGoogleClientIds({ GOOGLE_WEB_CLIENT_ID: 'REPLACE_ME' })).toEqual([]);
     expect(dashboardGoogleClientIds({})).toEqual([]);
+  });
+});
+
+describe('the used-nonce record', () => {
+  it('is keyed by a hash, so its id is no use as a nonce', () => {
+    const id = usedNonceId(NONCE);
+    expect(id).toMatch(/^dash-google-nonce__[0-9a-f]{64}$/);
+    expect(id).not.toContain(NONCE);
+    expect(usedNonceId(NONCE)).toBe(id);
+    expect(usedNonceId('other')).not.toBe(id);
   });
 });

@@ -4,7 +4,7 @@ import { EVENT_ID } from '@kgc/shared';
 import type { ContactsExportInput, LeadsExportInput } from '../../../../scripts/src/lib/email';
 import type { AppToken } from './app-auth-core';
 import { exportContacts, type ContactsDeps } from './app-contacts-core';
-import { exportLeads, refreshStaff, saveLead, scanLead, type LeadsDeps } from './app-leads-core';
+import { exportLeads, maskEmail, refreshStaff, saveLead, scanLead, type LeadsDeps } from './app-leads-core';
 
 /**
  * The `/api/app/*` cores (T563) against an in-memory store that does what
@@ -165,17 +165,25 @@ describe('the gate', () => {
 });
 
 describe('scan', () => {
-  it('finds the badge, with company and title from the profile, and writes nothing', async () => {
-    const before = docs.size;
+  it('finds the badge, with company and title from the profile, and writes nothing but its scan count', async () => {
+    const outsideLimits = () => [...docs.keys()].filter((k) => !k.startsWith('rateLimits/')).length;
+    const before = outsideLimits();
     const r = await scanLead(deps(), 'ada', { sponsorId: 'acme', code: BADGE });
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({
       outcome: 'found',
-      attendee: { registrationId: 'reg_1', name: 'Grace Hopper', email: 'grace@navy.test', company: 'US Navy', title: 'Rear Admiral' },
+      attendee: { registrationId: 'reg_1', name: 'Grace Hopper', emailHint: 'g•••@navy.test', company: 'US Navy', title: 'Rear Admiral' },
     });
+    // The address only after "I agree" (T595).
+    expect(JSON.stringify(r.body)).not.toContain('grace@navy.test');
     expect(String(r.body.wording)).toContain('Acme Graph');
     expect(JSON.stringify(r.body)).not.toContain('never read');
-    expect(docs.size).toBe(before);
+    expect(outsideLimits()).toBe(before);
+  });
+
+  it('masks an address to its first letter and domain', () => {
+    expect(maskEmail('grace@navy.test')).toBe('g•••@navy.test');
+    expect(maskEmail('not-an-address')).toBe('');
   });
 
   it('accepts the claim code in any case', async () => {

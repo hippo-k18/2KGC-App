@@ -240,7 +240,7 @@ export default async function ReviewersPage({
             cols={[
               { key: 'n', label: 'Reviewer' },
               { key: 't', label: 'Tracks', className: 'cell-md' },
-              { key: 'l', label: 'Reviews done', className: 'cell-sm' },
+              { key: 'l', label: 'Reviews done, this call', className: 'cell-sm' },
               { key: 's', label: 'Status', className: 'cell-sm' },
               { key: 'x', label: '', className: 'cell-md' },
             ]}
@@ -262,7 +262,7 @@ export default async function ReviewersPage({
               <span key="l">
                 {progress.byReviewer.get(r.id)?.submitted ?? 0} of {progress.byReviewer.get(r.id)?.assigned ?? 0}
                 <span className="muted" style={{ display: 'block', fontSize: 12 }}>
-                  will take {r.maxAssignments}
+                  All calls: {r.assignedCount} assigned, will take {r.maxAssignments}
                   {progress.byReviewer.get(r.id)?.conflicts
                     ? ` · ${progress.byReviewer.get(r.id)?.conflicts} conflict${progress.byReviewer.get(r.id)?.conflicts === 1 ? '' : 's'}`
                     : ''}

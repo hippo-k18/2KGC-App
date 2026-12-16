@@ -244,6 +244,16 @@ export async function setReviewerStatus(input: {
     if (!snap.exists) return { ok: false, error: 'That reviewer does not exist.' };
     const before = snap.data() as ReviewerDoc;
 
+    // Only somebody who has not yet answered can decline (T595). An accepted
+    // reviewer may hold a started draft, and the release below deletes every
+    // unsubmitted review; taking an accepted reviewer off is Remove, which
+    // deletes nothing. The UI only offers "Mark declined" to invited reviewers,
+    // so this refuses a crafted POST. `declineAndRelease` checks it again
+    // inside its transaction.
+    if (input.status === 'declined' && before.status !== 'invited') {
+      return { ok: false, error: notDeclinable(before.name, before.status) };
+    }
+
     const released = input.status === 'declined' ? await declineAndRelease(input.id) : null;
     if (!released) {
       await ref.update({
@@ -304,25 +314,32 @@ export async function setReviewerStatus(input: {
  *
  * Found with the same collection-group query the reviewer's own queue runs
  * (`loadQueue`), so it is served by the `(eventId, reviewerId, status,
- * assignedAt)` index that exists live, then every document is read again
- * inside the transaction before anything is deleted: a review submitted in
- * the moment between is kept.
+ * assignedAt)` index that exists live. The query runs inside the transaction
+ * (T595), and so does the reviewer read: a hand assignment reads and writes
+ * the reviewer document too, so one committed first is found by the query and
+ * released, and one that commits later sees `declined` and is refused. Every
+ * review is then read again before anything is deleted: a review submitted
+ * in the moment between is kept.
  */
 async function declineAndRelease(reviewerId: string): Promise<{ released: string[]; kept: number }> {
-  const held = await db()
+  const reviewerRef = db().collection(COLLECTIONS.reviewers).doc(reviewerId);
+  const heldQuery = db()
     .collectionGroup(SUBCOLLECTIONS.reviews)
     .where('eventId', '==', EVENT_ID)
     .where('reviewerId', '==', reviewerId)
     .where('status', 'in', ['assigned', 'submitted'] satisfies ReviewDoc['status'][])
-    .orderBy('assignedAt', 'asc')
-    .get();
-  const submissionIds = [...new Set(held.docs.map((d) => (d.data() as ReviewDoc).submissionId))];
-  const reviewerRef = db().collection(COLLECTIONS.reviewers).doc(reviewerId);
+    .orderBy('assignedAt', 'asc');
 
   return db().runTransaction(async (tx) => {
+    const [reviewerSnap, held] = await Promise.all([tx.get(reviewerRef), tx.get(heldQuery)]);
+    const current = reviewerSnap.exists ? (reviewerSnap.data() as ReviewerDoc) : undefined;
+    // Re-checked here, so an accept that landed after the first read wins.
+    if (current?.status !== 'invited') {
+      throw new Error(notDeclinable(current?.name ?? '', current?.status));
+    }
+    const submissionIds = [...new Set(held.docs.map((d) => (d.data() as ReviewDoc).submissionId))];
     const subRefs = submissionIds.map((id) => db().collection(COLLECTIONS.submissions).doc(id));
-    const [reviewerSnap, subSnaps, reviewSnaps] = await Promise.all([
-      tx.get(reviewerRef),
+    const [subSnaps, reviewSnaps] = await Promise.all([
       Promise.all(subRefs.map((r) => tx.get(r))),
       Promise.all(subRefs.map((r) => tx.get(r.collection(SUBCOLLECTIONS.reviews)))),
     ]);
@@ -353,7 +370,7 @@ async function declineAndRelease(reviewerId: string): Promise<{ released: string
       released.push(subSnap.id);
     });
 
-    const load = reviewerSnap.exists ? ((reviewerSnap.data() as ReviewerDoc).assignedCount ?? 0) : 0;
+    const load = current.assignedCount ?? 0;
     tx.update(reviewerRef, {
       status: 'declined' satisfies ReviewerStatus,
       assignedCount: Math.max(0, load - released.length),
@@ -555,6 +572,16 @@ export async function assignByTrack(input: {
     recordError('reviewers.assignByTrack', err);
     return { ok: false, error: err instanceof Error ? err.message : 'Could not assign by track.' };
   }
+}
+
+/** The refusal for a decline of somebody who is not still `invited` (T595). */
+function notDeclinable(name: string, status: ReviewerStatus | undefined): string {
+  const who = name || 'This reviewer';
+  if (status === 'declined') return `${who} is already declined.`;
+  if (status === 'accepted') {
+    return `${who} has accepted, so they cannot be marked declined. To take them off the committee, use Remove. Reviews they started are kept.`;
+  }
+  return `${who} is ${status ?? 'missing'}, so they cannot be marked declined.`;
 }
 
 /** Thrown inside the assignment transaction when the reviewer is at their limit. */

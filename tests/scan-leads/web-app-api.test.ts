@@ -20,8 +20,14 @@ import { sendContactsExport, sendLeadsExport } from '@kgc/scripts/src/lib/email'
 import { POST as refreshRoute } from '@/app/api/app/staff/refresh/route';
 import { POST as scanRoute } from '@/app/api/app/leads/scan/route';
 import { POST as saveRoute } from '@/app/api/app/leads/save/route';
+import { POST as pushRoute } from '@/app/api/push/message/route';
+import { POST as requestCodeRoute } from '@/app/api/auth/request-code/route';
+import { POST as verifyCodeRoute } from '@/app/api/auth/verify-code/route';
+import { POST as googleRoute } from '@/app/api/auth/google/route';
+import { POST as appleRoute } from '@/app/api/auth/apple/route';
 import { exportContacts } from '@/lib/app-contacts-core';
-import { exportLeads } from '@/lib/app-leads-core';
+import { LEAD_SCAN_LIMIT, exportLeads } from '@/lib/app-leads-core';
+import { uidLimiterId } from '@/lib/app-auth-core';
 import { adminAuth, db } from '@/lib/firestore';
 
 const AUTH_EMULATOR = process.env.FIREBASE_AUTH_EMULATOR_HOST ?? '';
@@ -149,6 +155,10 @@ describe('POST /api/app/leads/scan and /save', () => {
     const scan = await json(await post(scanRoute, me.token, { sponsorId: sid, code: b.qrSecret }));
     expect(scan.status).toBe(200);
     expect(scan.body).toMatchObject({ outcome: 'found', attendee: { registrationId: b.id, company: 'US Navy', title: 'Rear Admiral' } });
+    // No address before the attendee agrees (T595), only a hint they can recognise.
+    expect(scan.body.attendee.email).toBeUndefined();
+    expect(scan.body.attendee.emailHint).toBe('g•••@attendee.test');
+    expect(JSON.stringify(scan.body)).not.toContain(`grace-${RUN}@attendee.test`);
     expect((await db().doc(`${COLLECTIONS.sponsors}/${sid}/leads/${b.id}`).get()).exists).toBe(false);
 
     const save = await json(
@@ -212,6 +222,87 @@ describe('POST /api/app/leads/scan and /save', () => {
     expect((await json(await post(scanRoute, me.token, { sponsorId: mine, code: 'N'.repeat(32) }))).body.outcome).toBe('unknown');
     const gone = await badge('gone', { status: 'refunded' });
     expect((await json(await post(scanRoute, me.token, { sponsorId: mine, code: gone.qrSecret }))).body.outcome).toBe('not-active');
+  });
+});
+
+describe('POST /api/app/leads/scan limits (T595)', () => {
+  it('locks a staffer out after ten codes that match no badge, even for a real badge', async () => {
+    const me = await account('guesser');
+    const sid = `guess-${RUN}`;
+    await stand(sid, [{ name: 'Staff', email: me.email }]);
+    const b = await badge('real');
+    for (let i = 0; i < 10; i++) {
+      const miss = await json(await post(scanRoute, me.token, { sponsorId: sid, code: 'N'.repeat(31) + String.fromCharCode(65 + i) }));
+      expect(miss.body.outcome).toBe('unknown');
+    }
+    const locked = await json(await post(scanRoute, me.token, { sponsorId: sid, code: b.qrSecret }));
+    expect(locked).toMatchObject({ status: 429, body: { outcome: 'rate-limited' } });
+
+    // Another staffer on the same stand is not affected.
+    const colleague = await account('colleague');
+    await db().collection(COLLECTIONS.sponsorContacts).doc(sid).set(
+      { staff: [{ name: 'Staff', email: me.email }, { name: 'Colleague', email: colleague.email }] },
+      { merge: true },
+    );
+    expect((await json(await post(scanRoute, colleague.token, { sponsorId: sid, code: b.qrSecret }))).body.outcome).toBe('found');
+  });
+
+  it('refuses a staffer past the hourly scan cap', async () => {
+    const me = await account('busy');
+    const sid = `busy-${RUN}`;
+    await stand(sid, [{ name: 'Staff', email: me.email }]);
+    const b = await badge('busy');
+    const now = new Date();
+    await db()
+      .collection(COLLECTIONS.rateLimits)
+      .doc(uidLimiterId('appleads-scan', me.uid))
+      .set({
+        kind: 'app-leads-scan',
+        windows: Object.fromEntries(LEAD_SCAN_LIMIT.map((c) => [String(c.windowMs), { count: c.windowMs === LEAD_SCAN_LIMIT[0].windowMs ? c.max : 0, start: now }])),
+        updatedAt: now,
+        expiresAt: new Date(now.getTime() + 86_400_000),
+      });
+    const res = await json(await post(scanRoute, me.token, { sponsorId: sid, code: b.qrSecret }));
+    expect(res).toMatchObject({ status: 429, body: { outcome: 'rate-limited' } });
+  });
+});
+
+describe('no-store on push and sign-in answers (T595, from T576)', () => {
+  const call = (route: (req: NextRequest) => Promise<Response>, body: unknown, token?: string) =>
+    route(
+      new NextRequest('https://www.knowledgegraph.tech/api/x', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          'x-forwarded-for': `192.0.2.${Math.floor(Math.random() * 250) + 1}`,
+          ...(token ? { authorization: `Bearer ${token}` } : {}),
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  const noStore = (res: Response) => expect(res.headers.get('cache-control') ?? '').toContain('no-store');
+
+  it('POST /api/push/message, refused and accepted alike', async () => {
+    const unauth = await call(pushRoute, {});
+    expect(unauth.status).toBe(401);
+    noStore(unauth);
+    const me = await account('pusher');
+    const bad = await call(pushRoute, { threadId: 'nope', messageId: 'nope' }, me.token);
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    noStore(bad);
+  });
+
+  it('the app sign-in routes', async () => {
+    for (const [route, body] of [
+      [requestCodeRoute, { email: 'not-an-address' }],
+      [verifyCodeRoute, { email: 'x@y.test', code: '1' }],
+      [googleRoute, {}],
+      [appleRoute, {}],
+    ] as const) {
+      const res = await call(route, body);
+      expect(res.status).toBeGreaterThanOrEqual(400);
+      noStore(res);
+    }
   });
 });
 

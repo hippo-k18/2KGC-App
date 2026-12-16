@@ -10,7 +10,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { COLLECTIONS, EVENT_ID, WEB_EVENTS_WHO, eventDay, eventKey, sponsorEventsDocId } from '@kgc/shared';
 import { GET as tapRoute } from '@/app/b/[bannerId]/route';
 import { db } from '@/lib/firestore';
-import { countWebEvent, registrationBanner, resolveTap } from '@/lib/sponsor-banner-web';
+import { TAP_COUNT_PER_IP, countWebEvent, registrationBanner, resolveTap } from '@/lib/sponsor-banner-web';
 import { loadSponsorReport } from '@/lib/sponsor-report';
 
 const RUN = Math.random().toString(36).slice(2, 8);
@@ -96,6 +96,24 @@ describe('the registration banner and the tap route', () => {
     expect(res.status).toBe(302);
     expect(res.headers.get('location')).toBe('https://acme.example/kgc');
     expect(await webCount(day, key)).toBe(before + 1);
+  });
+
+  it('stops counting taps from one IP past its cap, but still sends the visitor on (T595)', async () => {
+    const key = eventKey({ sponsorId: `ban-${RUN}`, placement: 'registration', kind: 'tap', bannerId: `b-${RUN}` });
+    const before = await webCount(day, key);
+    const ip = `198.51.100.${Math.floor(Math.random() * 200) + 1}-${RUN}`;
+    const tap = (from: string) =>
+      tapRoute(new Request(`http://localhost/b/b-${RUN}`, { headers: { 'x-forwarded-for': from } }), {
+        params: Promise.resolve({ bannerId: `b-${RUN}` }),
+      });
+    for (let i = 0; i < TAP_COUNT_PER_IP[0].max + 5; i++) {
+      const res = await tap(ip);
+      expect(res.headers.get('location')).toBe('https://acme.example/kgc');
+    }
+    expect(await webCount(day, key)).toBe(before + TAP_COUNT_PER_IP[0].max);
+    // Another IP still counts.
+    await tap(`203.0.113.7-${RUN}`);
+    expect(await webCount(day, key)).toBe(before + TAP_COUNT_PER_IP[0].max + 1);
   });
 
   it('sends unknown banners, bad ids and non-https links home', async () => {
