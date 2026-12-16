@@ -37,7 +37,7 @@ vi.mock('@/lib/firebase/client', () => ({ getDb: () => ({}), isFirebaseConfigure
 
 import { TOPICS_PER_DAY, utcDayIndex } from '@kgc/shared';
 
-import { createPost, createTopic, topicWriteProblem } from '@/lib/data/community';
+import { createPost, createTopic, realTopicFor, topicWriteProblem } from '@/lib/data/community';
 
 beforeEach(() => {
   rec.ops = [];
@@ -57,7 +57,7 @@ describe('createPost (T541)', () => {
   });
 
   it('moves an existing topic in the same batch as the post', async () => {
-    const { done } = createPost({ authorId: 'u1', title: 'T', body: 'B' }, { kind: 'existing', topic: { id: 'graphrag' } });
+    const { done } = createPost({ authorId: 'u1', title: 'T', body: 'B' }, { kind: 'existing', topic: { id: 'graphrag', title: 'GraphRAG' } });
     expect((await done).ok).toBe(true);
     expect(rec.ops).toEqual([
       { op: 'update', path: 'communityTopics/graphrag', data: { postCount: 'INCREMENT_1', lastPostAt: 'SERVER_TIME', lastPostId: 'newPostId' } },
@@ -96,7 +96,7 @@ describe('createPost (T541)', () => {
 
 describe('createTopic (T541)', () => {
   it('writes an empty topic under its key, with the quota', async () => {
-    const r = await createTopic({ uid: 'u1', title: '  GraphRAG   evals ', description: ' How ', sampleMode: false });
+    const r = await createTopic({ uid: 'u1', title: '  GraphRAG   evals ', description: ' How ' });
     expect(r).toEqual({ id: 'graphrag-evals', problem: null });
     expect(rec.ops).toEqual([
       { op: 'set', path: 'communityTopicQuota/u1', data: { day: today(), count: 1, lastTopicId: 'graphrag-evals' } },
@@ -109,8 +109,63 @@ describe('createTopic (T541)', () => {
   });
 
   it('refuses an organizer-sounding name without writing', async () => {
-    const r = await createTopic({ uid: 'u1', title: 'Official news', sampleMode: false });
+    const r = await createTopic({ uid: 'u1', title: 'Official news' });
     expect(r.problem).toMatch(/organizers/);
     expect(rec.ops).toEqual([]);
+  });
+});
+
+/*
+ * T584: the team's topics and posts never reached anyone else. With
+ * `settings/appContent` unset (live), Community is in `sample` mode, and that
+ * mode kept a new topic, a post under a new topic and a post in a sample
+ * topic on the phone. What a person creates now always goes to Firestore.
+ */
+describe('creation reaches Firestore in every Community mode (T584)', () => {
+  it('turns a post in a bundled sample topic into the real topic of that name', async () => {
+    rec.quota = null;
+    const { done, topicId } = createPost(
+      { authorId: 'u1', title: 'Dinner?', body: 'Tuesday night' },
+      { kind: 'existing', topic: { id: 'demo-topic-meetups', title: 'Meetups', sample: true } },
+    );
+    expect(topicId).toBe('meetups');
+    expect((await done).ok).toBe(true);
+    expect(rec.ops).toEqual([
+      { op: 'set', path: 'communityTopicQuota/u1', data: { day: today(), count: 1, lastTopicId: 'meetups' } },
+      {
+        op: 'set',
+        path: 'communityTopics/meetups',
+        data: expect.objectContaining({ title: 'Meetups', createdBy: 'u1', postCount: 1, lastPostId: 'newPostId' }),
+      },
+      expect.objectContaining({ op: 'set', path: 'communityPosts/newPostId', data: expect.objectContaining({ category: 'meetups' }) }),
+    ]);
+    expect(rec.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it('does the same for a topic an older build kept on this phone', () => {
+    expect(realTopicFor({ kind: 'existing', topic: { id: 'demo-local-t-abc', title: '  Climbing  gyms ', sample: true } })).toEqual({
+      kind: 'new',
+      id: 'climbing-gyms',
+      title: 'Climbing gyms',
+    });
+  });
+
+  it('leaves a real topic, a new topic and no topic as they are', () => {
+    const real = { kind: 'existing', topic: { id: 'graphrag', title: 'GraphRAG' } } as const;
+    const fresh = { kind: 'new', id: 'x-y', title: 'X y' } as const;
+    expect(realTopicFor(real)).toBe(real);
+    expect(realTopicFor(fresh)).toBe(fresh);
+    expect(realTopicFor({ kind: 'none' })).toEqual({ kind: 'none' });
+  });
+
+  it('files a typed new topic in Firestore and reports where it went', async () => {
+    const { done, topicId } = createPost({ authorId: 'u1', title: 'T', body: 'B' }, { kind: 'new', id: 'climbing', title: 'Climbing' });
+    expect(topicId).toBe('climbing');
+    expect((await done).ok).toBe(true);
+    expect(rec.ops.map((o) => o.path)).toEqual(['communityTopicQuota/u1', 'communityTopics/climbing', 'communityPosts/newPostId']);
+  });
+
+  it('reports an empty topic id for a post with no topic', () => {
+    expect(createPost({ authorId: 'u1', title: 'T', body: 'B' }, { kind: 'none' }).topicId).toBe('');
   });
 });

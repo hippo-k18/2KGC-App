@@ -6,6 +6,7 @@ import {
   canDeleteOwnTopic,
   mergeTopics,
   nextTopicQuota,
+  realTopicReplacing,
   resolveTopicChoice,
   searchTopics,
   sortTopics,
@@ -161,5 +162,23 @@ describe("topicsFromPosts", () => {
       { id: "graphrag", title: "GraphRAG", createdBy: "a", createdAtMs: 10, postCount: 2, lastPostAtMs: 20, lastPostId: "p2" },
       { id: "jobs", title: "Jobs", createdBy: "d", createdAtMs: 40, postCount: 1, lastPostAtMs: 40, lastPostId: "p4" },
     ]);
+  });
+});
+
+describe("realTopicReplacing (T584)", () => {
+  const topics = [
+    t("meetups", "Meetups"),
+    t("demo-topic-jobs", "Jobs", { sample: true }),
+  ];
+
+  it("finds the real topic that took a sample topic's name", () => {
+    expect(realTopicReplacing("meetups ", topics)?.id).toBe("meetups");
+    expect(realTopicReplacing("MEETUPS", topics)?.id).toBe("meetups");
+  });
+
+  it("never answers with another sample topic, or for no title", () => {
+    expect(realTopicReplacing("Jobs", topics)).toBeUndefined();
+    expect(realTopicReplacing(undefined, topics)).toBeUndefined();
+    expect(realTopicReplacing("", topics)).toBeUndefined();
   });
 });

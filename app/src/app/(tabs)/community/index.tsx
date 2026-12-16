@@ -190,10 +190,9 @@ export default function CommunityScreen() {
   );
 
   const openTopic = (id: string) => router.push({ pathname: '/community/topic/[id]', params: { id } });
-  const composer = usePostComposer({ topics: topicsState.topics, sampleMode: topicsState.sampleMode });
+  const composer = usePostComposer({ topics: topicsState.topics });
   const topicComposer = useTopicComposer({
     topics: topicsState.topics,
-    sampleMode: topicsState.sampleMode,
     onCreated: openTopic,
   });
 
