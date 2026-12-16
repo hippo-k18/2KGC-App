@@ -124,6 +124,8 @@ export interface TallyLoopResult {
   failed: number;
   /** The most polls that were live in any one tick. */
   maxLive: number;
+  /** What `onTick` returned, summed over the ticks (T597: questions auto-approved). */
+  extra: number;
 }
 
 /**
@@ -140,6 +142,12 @@ export async function runLiveTallyLoop(
     eventId?: string;
     now?: () => number;
     sleep?: (ms: number) => Promise<void>;
+    /**
+     * Other work on the same tick (T597: the Q&A auto-approve sweep), so it
+     * shares this timer instead of needing its own. Its failure is its own:
+     * it never stops the tally.
+     */
+    onTick?: () => Promise<number>;
   } = {},
 ): Promise<TallyLoopResult> {
   const everyMs = Math.max(1_000, opts.everyMs ?? LIVE_TALLY_EVERY_MS);
@@ -148,10 +156,14 @@ export async function runLiveTallyLoop(
   const sleep = opts.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
 
   const start = now();
-  const out: TallyLoopResult = { ticks: 0, written: 0, failed: 0, maxLive: 0 };
+  const out: TallyLoopResult = { ticks: 0, written: 0, failed: 0, maxLive: 0, extra: 0 };
   for (;;) {
     const tickStart = now();
-    const r = await tallyLivePolls(db, { now: tickStart, eventId: opts.eventId });
+    const [r, extra] = await Promise.all([
+      tallyLivePolls(db, { now: tickStart, eventId: opts.eventId }),
+      opts.onTick ? opts.onTick().catch(() => 0) : Promise.resolve(0),
+    ]);
+    out.extra += extra;
     out.ticks++;
     out.written += r.written;
     out.failed += r.failed;

@@ -11,6 +11,7 @@ import {
   type SessionQuestionDoc,
   type UserDoc,
   nameOrId,
+  qaAutoApproveFor,
 } from '@kgc/shared';
 import { db } from './firestore';
 
@@ -234,6 +235,8 @@ export interface QaSessionRow {
   startsAtLocal: string;
   qaEnabled: boolean;
   pollsEnabled: boolean;
+  /** "Approve questions automatically" (T597). */
+  qaAutoApprove: boolean;
   status: SessionDoc['status'];
   questionCount: number;
   pendingCount: number;
@@ -324,6 +327,7 @@ export async function listQaSessions(): Promise<{ sessions: QaSessionRow[]; ques
         startsAtLocal: s.startsAtLocal,
         qaEnabled: Boolean(s.qaEnabled),
         pollsEnabled: Boolean(s.pollsEnabled),
+        qaAutoApprove: qaAutoApproveFor(s),
         status: s.status,
         questionCount: qSnap.size,
         pendingCount: pending,

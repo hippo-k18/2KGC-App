@@ -24,7 +24,8 @@ import {
  * Live Q&A on a session.
  *
  * Only approved and answered questions are listed — a new question is filed
- * `pending` and a moderator releases it. That is Whova's model and it is the
+ * `pending` and a moderator releases it, unless the session approves
+ * questions automatically (T597), when it is filed `approved`. That is Whova's model and it is the
  * right one: the alternative is whatever someone types appearing on the screen
  * behind the speaker.
  *
@@ -41,16 +42,19 @@ import {
  */
 export function SessionQA({
   sessionId,
+  autoApprove = false,
   reveal,
 }: {
   sessionId: string;
+  /** The session's "Approve questions automatically" switch (T597). */
+  autoApprove?: boolean;
   /** The session screen's `useKeyboardScroll().reveal`: keeps the box and Ask above the keys. */
   reveal?: ReturnType<typeof useKeyboardScroll>['reveal'];
 }) {
   const colors = useTheme();
   const composer = useRef<View>(null);
   const { questions, loading, error, retry } = useQuestions(sessionId);
-  const ask = useAskQuestion(sessionId);
+  const ask = useAskQuestion(sessionId, autoApprove);
   const toggle = useToggleUpvote(sessionId);
   // Ids come from the listener's own order, not from `ranked`. Ranking reorders
   // this array, and both hooks below key on the ids joined — so feeding them the
@@ -80,10 +84,15 @@ export function SessionQA({
     if (result.ok) {
       setDraft('');
       const id = result.id;
-      if (id) setAsked((prev) => [...prev, { id, body, askedAtMs: Date.now() }]);
-      // Say so plainly. A question held for moderation with no word reads as a
-      // bug, and the attendee asks it again.
-      setNotice('Sent. Others see it once it is approved.');
+      if (result.state === 'approved') {
+        // On the board already: the listener carries it, so nothing to hold.
+        setNotice('Sent.');
+      } else {
+        if (id) setAsked((prev) => [...prev, { id, body, askedAtMs: Date.now() }]);
+        // Say so plainly. A question held for moderation with no word reads as a
+        // bug, and the attendee asks it again.
+        setNotice('Sent. Others see it once it is approved.');
+      }
     } else {
       setNotice('Could not send that. Check your connection.');
     }

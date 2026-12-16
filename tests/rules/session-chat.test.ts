@@ -354,16 +354,18 @@ describe('session chat: reading and moderation', () => {
     await assertFails(updateDoc(doc(as(B), chatPath(OPEN, ids(1))), { hidden: true }));
   });
 
-  it("refuses deleting someone else's message; the author and organizers may", async () => {
+  // T597: organizers delete from the dashboard (Admin SDK), not a client.
+  it("refuses deleting someone else's message, organizer clients included; the author may", async () => {
     await assertFails(deleteDoc(doc(as(B), chatPath(OPEN, ids(1)))));
     await assertSucceeds(deleteDoc(doc(as(A), chatPath(OPEN, ids(1)))));
-    await assertSucceeds(deleteDoc(doc(as(ORG), chatPath(GATED, ids(3)))));
+    await assertFails(deleteDoc(doc(as(ORG), chatPath(GATED, ids(3)))));
   });
 
-  it('lets an organizer hide and restore, and nothing else', async () => {
+  // T597: hiding and restoring are on the dashboard's Session Chats (Admin SDK).
+  it('lets no client update a message, organizers included', async () => {
     const ref = doc(as(ORG), chatPath(OPEN, ids(1)));
-    await assertSucceeds(updateDoc(ref, { hidden: true, hiddenAt: serverTimestamp(), hiddenBy: ORG }));
-    await assertSucceeds(updateDoc(ref, { hidden: false }));
+    await assertFails(updateDoc(ref, { hidden: true, hiddenAt: serverTimestamp(), hiddenBy: ORG }));
+    await assertFails(updateDoc(ref, { hidden: false }));
     await assertFails(updateDoc(ref, { body: 'rewritten' }));
     await assertFails(updateDoc(ref, { authorId: B }));
   });

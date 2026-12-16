@@ -73,4 +73,5 @@ export * from "./sponsor-roi.js";
 export * from "./passport.js";
 export * from "./certificates-core.js";
 export * from "./poll-tally.js";
+export * from "./qa-auto-approve.js";
 export * from "./announcement-audience.js";

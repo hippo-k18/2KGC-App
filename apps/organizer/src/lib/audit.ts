@@ -137,6 +137,9 @@ export interface AuditEntry {
     | 'moderation.pinTopic'
     | 'moderation.deleteTopic'
     | 'session.qaSettings'
+    /** "Approve questions automatically" on a session (T597). */
+    | 'session.qaAutoApproveOn'
+    | 'session.qaAutoApproveOff'
     /** Organizer settings bags — branding, the event website, access rules. */
     | 'settings.update'
     /**

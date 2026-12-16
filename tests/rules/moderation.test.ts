@@ -299,8 +299,10 @@ describe('the word filter', () => {
     }
   });
 
-  it('an organizer can still redact text, which is how a word is removed', async () => {
-    await assertSucceeds(updateDoc(doc(asOrg(), 'communityPosts/p1'), { body: '[removed by the organizers]', status: 'hidden' }));
+  // T597: redacting is the dashboard's (Admin SDK), unfiltered by rules; an
+  // organizer token on a client no longer has a branch for it.
+  it('an organizer client cannot redact text; the dashboard does it', async () => {
+    await assertFails(updateDoc(doc(asOrg(), 'communityPosts/p1'), { body: '[removed by the organizers]', status: 'hidden' }));
   });
 });
 

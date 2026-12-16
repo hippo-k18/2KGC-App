@@ -810,7 +810,13 @@ service cloud.firestore {
       // allowed at all, which the app already does.
       allow read: if isRegistered()
         && (resource.data.status == 'published' || isOrganizer());
-      allow create, update: if isOrganizer();
+    // T597: organizer power on the client is read-only for most of the event's
+    // content. The dashboard writes all of it with the Admin SDK, which
+    // bypasses this file, and no app screen writes it, so an `isOrganizer()`
+    // write branch here was only ever reachable by a modified client holding an
+    // organizer token. Each closed path is pinned in
+    // `tests/rules/organizer-writes.test.ts`.
+      allow create, update: if false;
       // Never hard-deleted: attendees have it saved, and Firestore has no
       // server-side cascade. Unpublishing is a `status` transition.
       allow delete: if false;
@@ -842,31 +848,33 @@ service cloud.firestore {
         // `state` is moderation state, so it is not the author's to set: a
         // question that arrives `approved` is on the keynote screen without a
         // moderator ever having seen it, which is the entire point of having
-        // the field. Every question starts life pending.
+        // the field. A question starts life pending, unless the organizers
+        // turned on "Approve questions automatically" for this session (T597,
+        // `qa-auto-approve.ts`): then it may arrive `approved`. The session is
+        // read only on that branch, so a pending question costs no access call.
         allow create: if isRegistered() && appTakesWrites()
           && request.resource.data.keys().hasOnly(['eventId', 'authorId', 'body', 'state', 'answered',
                                                    'upvoteCount', 'createdAt'])
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.upvoteCount == 0
           && request.resource.data.answered == false
-          && request.resource.data.state == 'pending'
+          && (request.resource.data.state == 'pending'
+              || (request.resource.data.state == 'approved'
+                  && get(/databases/$(database)/documents/sessions/$(sessionId)).data
+                       .get('qaAutoApprove', false) == true))
           // Scored (T555): the server's clock, not the client's (T564).
           && request.resource.data.createdAt == request.time
           && cleanText(request.resource.data.body, 2000);
 
-        // Authors may correct their own wording; organizers may moderate.
-        // Both branches are allowlists. Moderating a question is approving it,
-        // hiding it or redacting it — it is not raising its `upvoteCount` onto
-        // the screen, and it is certainly not rewriting `authorId` so that an
-        // attendee is the signed author of something they did not ask.
-        allow update: if (isOrganizer()
-              && changed().hasOnly(['state', 'answered', 'body', 'editedAt']))
-          || (isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
+        // Authors may correct their own wording, and nothing else: not
+        // `state`, not `upvoteCount`, not `authorId`. Moderating (approve,
+        // hide, mark answered) is the dashboard's, with the Admin SDK (T597
+        // removed the organizer client branch, which nothing used).
+        allow update: if isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
               && changed().hasOnly(['body', 'editedAt'])
-              && cleanText(request.resource.data.body, 2000));
+              && cleanText(request.resource.data.body, 2000);
 
-        allow delete: if isOrganizer()
-          || (isRegistered() && resource.data.authorId == request.auth.uid);
+        allow delete: if isRegistered() && resource.data.authorId == request.auth.uid;
 
         // One document per upvoter, keyed by uid, so a user can only ever add
         // or remove their own vote. A trigger derives the count.
@@ -883,7 +891,11 @@ service cloud.firestore {
 
       match /polls/{pollId} {
         allow read: if isRegistered();
-        allow delete: if isOrganizer();
+        // T597: polls are created, opened, closed and deleted on the dashboard
+        // with the Admin SDK. No client writes a poll, organizers included.
+        // The shape checks below are kept as the record of what a poll must
+        // look like; `false &&` is what closes them.
+        allow delete: if false;
 
         // A poll must arrive with one `tallies` key per option. That is not
         // bookkeeping: `tallies` is keyed by option id, and its key set is the
@@ -891,7 +903,7 @@ service cloud.firestore {
         // have no way to project `id` out of a list of `{id, label}` maps —
         // there is no map or comprehension operator in the language. Seeding
         // the keys at creation is what makes `validBallot()` below meaningful.
-        allow create: if isOrganizer()
+        allow create: if false
           && request.resource.data.options is list
           && request.resource.data.options.size() > 0
           && request.resource.data.options.size() <= 20
@@ -901,7 +913,7 @@ service cloud.firestore {
 
         // Organizers control the question and whether it is open. `tallies` and
         // `totalVotes` are function-owned and appear in no client allowlist.
-        allow update: if isOrganizer()
+        allow update: if false
           && changed().hasOnly(['question', 'options', 'open', 'updatedAt']);
 
         /**
@@ -1169,13 +1181,12 @@ service cloud.firestore {
               || (appTakesWrites() && chatOn() && notMuted() && mayChat()));
 
         // Nobody edits a message, the author included: a chat line is said,
-        // not drafted. Organizers hide and restore.
-        allow update: if isOrganizer()
-          && changed().hasOnly(['hidden', 'hiddenAt', 'hiddenBy'])
-          && request.resource.data.hidden is bool;
+        // not drafted. Organizers hide, restore and delete on the dashboard's
+        // Session Chats with the Admin SDK (T597 removed the client branch).
+        // An organizer still posts from the app through `create` above.
+        allow update: if false;
 
-        allow delete: if isOrganizer()
-          || (isRegistered() && resource.data.authorId == request.auth.uid);
+        allow delete: if isRegistered() && resource.data.authorId == request.auth.uid;
       }
 
       // A Zoom session's meeting number and passcode are NOT under `watch`:
@@ -1393,12 +1404,14 @@ service cloud.firestore {
     match /speakers/{id} {
       allow get: if isRegistered() && resource.data.get('unlisted', false) != true;
       allow list: if isRegistered() && resource.data.unlisted == false;
-      allow write: if isOrganizer();
+      // T597: dashboard-only (Admin SDK). No client writes a speaker.
+      allow write: if false;
     }
 
     match /tracks/{id} {
       allow read: if isRegistered();
-      allow write: if isOrganizer();
+      // T597: dashboard-only (Admin SDK).
+      allow write: if false;
     }
 
     /**
@@ -1414,7 +1427,9 @@ service cloud.firestore {
 
     match /sponsors/{sponsorId} {
       allow read: if isRegistered();
-      allow write: if isOrganizer();
+      // T597: dashboard-only (Admin SDK). The subcollections below keep their
+      // own rules; this line is the sponsor document itself.
+      allow write: if false;
 
       // An attendee may submit their own lead but must never read another's.
       //
@@ -1589,7 +1604,8 @@ service cloud.firestore {
 
     match /announcements/{id} {
       allow read: if isRegistered();
-      allow write: if isOrganizer();
+      // T597: sent from the dashboard with the Admin SDK. No client writes one.
+      allow write: if false;
     }
 
     /**
@@ -2684,12 +2700,14 @@ service cloud.firestore {
       // and it let a console session move `replyCount` or, worse, rewrite
       // `authorId` so an attendee's name sits above a post they never wrote.
       // Moderation here is `status`, plus redacting the text.
-      allow update: if (isOrganizer()
-            && changed().hasOnly(['status', 'title', 'body', 'editedAt', 'updatedAt']))
-        || (isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
+      //
+      // T597: the organizer branch (hide, redact) is gone. The dashboard's
+      // Community Board moderation does both with the Admin SDK, and nothing
+      // on a phone ever used the client branch.
+      allow update: if isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
             && changed().hasOnly(['title', 'body', 'editedAt'])
             && cleanText(request.resource.data.title, 300)
-            && cleanText(request.resource.data.body, 10000));
+            && cleanText(request.resource.data.body, 10000);
 
       // Soft delete via `status`, so replies and reactions do not orphan.
       allow delete: if false;
@@ -2784,17 +2802,17 @@ service cloud.firestore {
         // first replies were written, and `diff().affectedKeys()` counts a new
         // key as affected — so a reply that predates the field moderates
         // cleanly rather than being permanently untouchable.
-        allow update: if (isOrganizer()
-              && changed().hasOnly(['status', 'body', 'editedAt']))
-          || (isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
+        //
+        // T597: that organizer branch now lives only on the dashboard (Admin
+        // SDK). The client rule is the author's own edit.
+        allow update: if isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
               && changed().hasOnly(['body', 'editedAt'])
-              && cleanText(request.resource.data.body, 10000));
+              && cleanText(request.resource.data.body, 10000);
 
         // Unlike a post, a reply has nothing hanging off it, so there is
         // nothing to orphan and a hard delete is safe. Authors may retract
-        // their own; organizers may remove anyone's.
-        allow delete: if isOrganizer()
-          || (isRegistered() && resource.data.authorId == request.auth.uid);
+        // their own; organizers remove anyone's from the dashboard.
+        allow delete: if isRegistered() && resource.data.authorId == request.auth.uid;
 
         // Reactions on a reply: the same shape and rules as on the post.
         match /reactions/{rid} {

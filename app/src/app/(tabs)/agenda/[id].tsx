@@ -13,6 +13,7 @@ import {
 import {
   COLLECTIONS,
   chatEnabledFor,
+  qaAutoApproveFor,
   googleCalendarUrl,
   outlookCalendarUrl,
   sessionCalendarPath,
@@ -661,7 +662,12 @@ export default function SessionDetailScreen() {
 
         {current === 'qa' ? (
           <View style={{ padding: Spacing.md }}>
-            <SessionQA key={session.id} sessionId={session.id} reveal={kb.reveal} />
+            <SessionQA
+              key={session.id}
+              sessionId={session.id}
+              autoApprove={qaAutoApproveFor(session)}
+              reveal={kb.reveal}
+            />
           </View>
         ) : null}
         {current === 'poll' ? (

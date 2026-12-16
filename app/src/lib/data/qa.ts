@@ -92,38 +92,51 @@ export function useUpvoteCounts(sessionId: string | undefined, questionIds: stri
 /**
  * Asks a question.
  *
- * `state: 'pending'` is not a default the client may vary — the rules reject
- * anything else. Without that, an attendee could file a question already marked
- * approved and put it straight on the screen behind the speaker.
+ * Filed `pending` unless the session has "Approve questions automatically" on
+ * (T597, `autoApprove` from the session's live document), when it is filed
+ * `approved` and is on the board at once. The rules allow `approved` only on
+ * such a session, so an attendee cannot file a question already approved
+ * anywhere else and put it straight on the screen behind the speaker.
+ *
+ * If the organizers turned the switch off a moment before the tap, the
+ * `approved` write is refused; it is sent again as `pending`, which is what
+ * the session now asks for. Older builds always send `pending`, and the
+ * dashboard's timer approves those on a switched-on session a few seconds
+ * later.
  */
-export function useAskQuestion(sessionId: string | undefined) {
+export function useAskQuestion(sessionId: string | undefined, autoApprove = false) {
   const { user } = useAuth();
 
   return useCallback(
-    async (body: string): Promise<WriteResult & { id?: string }> => {
+    async (
+      body: string,
+    ): Promise<WriteResult & { id?: string; state?: 'pending' | 'approved' }> => {
       if (!user || !sessionId) return { ok: false, error: new Error('Not signed in') };
-      // The id is made on the device so the screen can show the asker their own
-      // question until it is approved; see `ownPendingQuestions`.
-      const ref = doc(collection(getDb(), COLLECTIONS.sessions, sessionId, SUBCOLLECTIONS.questions));
-      const result = await runWrite('ask question', () =>
-        setDoc(
-          ref,
-          {
+      const file = (state: 'pending' | 'approved') => {
+        // The id is made on the device so the screen can show the asker their own
+        // question until it is approved; see `ownPendingQuestions`.
+        const ref = doc(collection(getDb(), COLLECTIONS.sessions, sessionId, SUBCOLLECTIONS.questions));
+        return runWrite('ask question', () =>
+          setDoc(ref, {
             eventId: EVENT_ID,
             authorId: user.uid,
             body: body.trim(),
-            state: 'pending',
+            state,
             answered: false,
             // Owned by a trigger from here on; no client may move it.
             upvoteCount: 0,
             createdAt: serverTimestamp(),
-          },
-        ),
-      );
+          }),
+        ).then((result) => (result.ok ? { ...result, id: ref.id, state } : result));
+      };
+      let result: WriteResult & { id?: string; state?: 'pending' | 'approved' } = autoApprove
+        ? await file('approved')
+        : await file('pending');
+      if (!result.ok && autoApprove) result = await file('pending');
       if (result.ok) notePoints('question');
-      return result.ok ? { ...result, id: ref.id } : result;
+      return result;
     },
-    [user, sessionId],
+    [user, sessionId, autoApprove],
   );
 }
 

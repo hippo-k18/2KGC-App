@@ -754,6 +754,13 @@ export interface SessionDoc extends BaseDoc {
   qaEnabled: boolean;
   pollsEnabled: boolean;
   /**
+   * "Approve questions automatically" (T597). Absent means off: new questions
+   * wait for a moderator. See `qa-auto-approve.ts`. Dashboard-written only.
+   */
+  qaAutoApprove?: boolean;
+  /** When `qaAutoApprove` was last turned on. The server sweep approves only questions asked since. */
+  qaAutoApproveFrom?: Timestamp;
+  /**
    * Seats. Absent or 0 means uncapped.
    *
    * Enforced twice: the app takes a seat in a transaction over

@@ -1375,8 +1375,9 @@ describe('the community board', () => {
     );
   });
 
-  it('lets an organizer hide a post but not re-sign it', async () => {
-    await assertSucceeds(
+  // T597: hiding is the dashboard's (Admin SDK); no client branch is left.
+  it('refuses an organizer client hiding a post, or re-signing it', async () => {
+    await assertFails(
       updateDoc(doc(asOrg(), 'communityPosts/p1'), { status: 'hidden' }),
     );
     // Putting an attendee's name above a post they did not write is the worst
@@ -1385,14 +1386,13 @@ describe('the community board', () => {
     await assertFails(updateDoc(doc(asOrg(), 'communityPosts/p1'), { authorId: B }));
   });
 
-  it('lets an organizer moderate a reply', async () => {
-    // Nothing could touch a reply before this: an abusive one under a
-    // legitimate post had no answer short of the Admin SDK. `status` is not on
-    // `CommunityReplyDoc` yet, so the branch has to tolerate adding the field.
-    await assertSucceeds(
+  // T597: reply moderation moved to the dashboard's Admin SDK path, so an
+  // organizer token on a client can no longer hide or delete someone's reply.
+  it('refuses an organizer client moderating a reply', async () => {
+    await assertFails(
       updateDoc(doc(asOrg(), 'communityPosts/p1/replies/r2'), { status: 'hidden' }),
     );
-    await assertSucceeds(deleteDoc(doc(asOrg(), 'communityPosts/p1/replies/r2')));
+    await assertFails(deleteDoc(doc(asOrg(), 'communityPosts/p1/replies/r2')));
   });
 
   it('lets an author retract their own reply and nobody else’s', async () => {
@@ -1897,8 +1897,10 @@ describe('polls and Q&A', () => {
     );
   });
 
-  it('lets an organizer moderate a question but not re-sign it', async () => {
-    await assertSucceeds(
+  // T597: approving is the dashboard's (Admin SDK), or the session's
+  // "Approve questions automatically" switch; never an organizer client.
+  it('refuses an organizer client moderating a question, or re-signing it', async () => {
+    await assertFails(
       updateDoc(doc(asOrg(), 'sessions/s1/questions/q1'), { state: 'approved' }),
     );
     // Framing an attendee as the author of a question they never asked.
@@ -2009,12 +2011,9 @@ describe('event content is organizer-only', () => {
     await assertFails(deleteDoc(doc(asA(), 'sponsors/sp')));
   });
 
-  it('lets an organizer edit it', async () => {
-    // `room` is not a field on `SessionDoc` — rooms are their own collection and
-    // the session caches `roomId`/`roomName`. Writing a field the model does not
-    // have proved the rule allows arbitrary keys, not that it allows the edit an
-    // organizer actually makes.
-    await assertSucceeds(
+  // T597: the dashboard edits sessions with the Admin SDK; no client may.
+  it('refuses an organizer client editing it', async () => {
+    await assertFails(
       updateDoc(doc(asOrg(), 'sessions/s1'), { title: 'Keynote (moved)', roomId: 'r1' }),
     );
   });
@@ -3323,10 +3322,12 @@ describe('the app access window', () => {
    * Read-only is a rule about attendees. A takedown request does not stop
    * arriving because the conference ended.
    */
-  it('lets an organizer keep moderating after the event goes read-only', async () => {
+  // T597: moderation is the dashboard's (Admin SDK), which read-only never
+  // touches. The client organizer branch is gone, read-only or not.
+  it('gives an organizer client no moderation branch after the event goes read-only', async () => {
     await project({ closesAtMs: Date.now() + HOUR, readOnlyFromMs: Date.now() - HOUR });
-    await assertSucceeds(updateDoc(doc(asOrg(), 'communityPosts/p1'), { status: 'hidden' }));
-    await assertSucceeds(updateDoc(doc(asOrg(), 'communityPosts/p1/replies/r2'), { status: 'hidden' }));
+    await assertFails(updateDoc(doc(asOrg(), 'communityPosts/p1'), { status: 'hidden' }));
+    await assertFails(updateDoc(doc(asOrg(), 'communityPosts/p1/replies/r2'), { status: 'hidden' }));
   });
 
   it('does not stop somebody saving a session to their own agenda', async () => {

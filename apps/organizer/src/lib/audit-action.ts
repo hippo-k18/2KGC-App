@@ -130,6 +130,9 @@ const WEBSITE_ACTION: Record<string, string> = {
   'sessionChat.mute': 'Muted someone in session chat',
   'sessionChat.unmute': 'Unmuted someone in session chat',
   'sessionChat.turnOn': 'Turned session chat on',
+  // T597.
+  'session.qaAutoApproveOn': 'Turned on automatic question approval',
+  'session.qaAutoApproveOff': 'Turned off automatic question approval',
   'sessionChat.turnOff': 'Turned session chat off',
   'gamification.save': 'Changed the gamification settings',
   'gamification.recompute': 'Recomputed the leaderboard',
