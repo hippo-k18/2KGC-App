@@ -44,6 +44,10 @@ describe('HCLS organizers (T381)', () => {
     expect(HCLS_ORGANIZERS.find((o) => o.name === 'Analee Etheredge')?.photo).toBe(
       '/kgc/organizers/analee-etheredge.webp',
     );
+    // The newer photo and employer she sent (T607), not the old past-speaker ones.
+    const jamie = HCLS_ORGANIZERS.find((o) => o.name === 'Jamie McCusker');
+    expect(jamie?.photo).toBe('/kgc/organizers/jamie-mccusker.webp');
+    expect(jamie?.affiliation).toBe('Genpact');
     // The colour photo he sent (T439), not the black and white speaker one.
     expect(HCLS_ORGANIZERS.find((o) => o.name === 'Ted Slater')?.photo).toBe(
       '/kgc/organizers/ted-slater.webp',

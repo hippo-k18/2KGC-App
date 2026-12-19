@@ -46,9 +46,10 @@ export const HCLS_ORGANIZERS: readonly HclsOrganizer[] = [
   },
   {
     name: 'Jamie McCusker',
-    affiliation: 'Rensselaer Polytechnic Institute',
+    /** Her current photo and employer, sent by her (T607, 2026-12-17). */
+    affiliation: 'Genpact',
     link: 'https://www.linkedin.com/in/jpmccu',
-    photo: '/kgc/past-speakers/jamie-p-mccusker.webp',
+    photo: '/kgc/organizers/jamie-mccusker.webp',
   },
   {
     name: 'Ted Slater',
