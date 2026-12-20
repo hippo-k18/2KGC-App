@@ -1,6 +1,6 @@
 import type { MetadataRoute } from 'next';
 import { separateBlogOrigin } from '@kgc/shared';
-import { listConfirmedSpeakers, listPublicPages, siteVisibility } from '@/lib/data';
+import { listConfirmedSpeakers, listPublicHotels, listPublicPages, siteVisibility } from '@/lib/data';
 import { publicPosts } from '@/lib/blog/public';
 import { requestHost } from '@/lib/indexing';
 import { PAST_SPEAKERS, PAST_YEARS } from '@/lib/past-speakers';
@@ -35,10 +35,11 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ];
   }
 
-  const [show, pages, posts] = await Promise.all([
+  const [show, pages, posts, hotels] = await Promise.all([
     siteVisibility(),
     listPublicPages(),
     separateBlogOrigin() ? [] : publicPosts(),
+    listPublicHotels(),
   ]);
   // Each shown speaker's page (T549), only while /speakers itself is shown.
   const speakers = show.speakers ? await listConfirmedSpeakers() : [];
@@ -46,6 +47,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     ...PAGES,
     ...(show.agenda ? ['/agenda'] : []),
     ...speakerSitemapPaths(show.speakers, speakers),
+    // Only while it lists a hotel; an empty page is not worth a search result.
+    ...(hotels.length > 0 ? ['/hotels'] : []),
     ...pages.map((p) => `/${p.slug}`),
     // Only once the terms are published; until then `/terms` is a 404.
     ...(termsPublished() ? ['/terms'] : []),

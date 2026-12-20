@@ -95,6 +95,7 @@ describe('the other roles', () => {
     expect(canOpen(['finance'], 'pay/balance')).toBe(true);
     expect(canOpen(['finance'], 'content/basics')).toBe(false);
     expect(canOpen(['finance'], CHECK_IN)).toBe(false);
+    expect(canOpen(['finance'], 'content/hotels')).toBe(false);
   });
 
   it('finance does not open Tickets › HubSpot, which is owners only (T335)', () => {
@@ -108,6 +109,7 @@ describe('the other roles', () => {
     expect(canOpen(['agenda'], 'content/agenda-center/session-manager')).toBe(true);
     expect(canOpen(['agenda'], 'content/agenda-center/session-manager/new')).toBe(true);
     expect(canOpen(['agenda'], 'content/speaker-center/speaker-manager')).toBe(true);
+    expect(canOpen(['agenda'], 'content/hotels')).toBe(true);
     expect(canOpen(['agenda'], 'content/sponsor-center/sponsor-manager')).toBe(false);
     expect(canOpen(['agenda'], 'content/exhibitor-center/exhibitor-manager')).toBe(false);
     expect(canOpen(['agenda'], 'content/call-for-speakers-abstracts/reviewers')).toBe(false);

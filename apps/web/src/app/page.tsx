@@ -5,6 +5,7 @@ import {
   brandingSettings,
   listAgenda,
   listAnnouncements,
+  listPublicHotels,
   listSponsorsByTier,
   programmeCounts,
   shownCall,
@@ -169,7 +170,11 @@ export default async function HomePage() {
   const branding = await brandingSettings();
   // No prices anywhere, structured data included, while ticket sales are off.
   const tiers = branding.showTickets ? ((await tiersOrNull()) ?? []) : [];
-  const { sponsorBands, agenda } = await programmeOrNothing();
+  const [{ sponsorBands, agenda }, hotels] = await Promise.all([
+    programmeOrNothing(),
+    // Only decides the hotel answer in the FAQ, so a slow read keeps today's wording.
+    withDeadline(listPublicHotels()).catch(() => []),
+  ]);
   // Apply to speak (T369): the call with "Show on website" ticked (T277), and
   // only while there is one. The home hero is the only place it shows.
   const call = await shownCall();
@@ -471,7 +476,12 @@ export default async function HomePage() {
         items={[
           {
             question: 'Where should I make hotel arrangements?',
-            answer: (
+            answer: hotels.length > 0 ? (
+              <p>
+                See our <Link href="/hotels">hotels page</Link> for hotels near Bryant Park and their
+                booking links.
+              </p>
+            ) : (
               <>
                 <p>
                   Recommended hotels near Bryant Park, with discounted room blocks, will be listed

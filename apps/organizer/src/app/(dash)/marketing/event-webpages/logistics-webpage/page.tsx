@@ -42,7 +42,8 @@ export default async function LogisticsWebpagePage() {
     { need: 'Venue and address', at: '/about', how: 'static page' },
     { need: 'Dates and times', at: '/agenda', how: 'live from Session Manager' },
     { need: 'Registration desk and badge', at: '/tickets', how: 'live from Create & Edit Tickets' },
-    { need: 'Travel, parking, hotels', at: '/about', how: 'static page' },
+    { need: 'Travel and parking', at: '/about', how: 'static page' },
+    { need: 'Hotels', at: '/hotels', how: 'live from Content, Hotels' },
     { need: 'Accessibility and conduct', at: '/code-of-conduct', how: 'static page' },
     { need: 'Wifi, room changes, on-the-day corrections', at: '—', how: 'not on the site' },
   ];
@@ -98,7 +99,7 @@ export default async function LogisticsWebpagePage() {
             */
             label: 'Pages with an answer',
             value: new Set(WHERE.filter((w) => w.at !== '—').map((w) => w.at)).size,
-            sub: 'for the six questions below',
+            sub: `for the ${WHERE.length} questions below`,
           },
           {
             label: 'Questions with no page',
@@ -163,8 +164,9 @@ export default async function LogisticsWebpagePage() {
             for the wifi password has nowhere in the app to look.
           </li>
           <li>
-            <strong>Hotel room blocks and travel booking.</strong> Whova sells these as a partner
-            integration. No booking partner is connected and none is planned.
+            <strong>Booking a room from here.</strong> <Link href="/content/hotels">Hotels</Link>{' '}
+            lists booking links. Whova sells room blocks as a partner integration; no booking
+            partner is connected and none is planned.
           </li>
           <li>
             <strong>Editing the static pages from here.</strong> Same answer as Event Website: they

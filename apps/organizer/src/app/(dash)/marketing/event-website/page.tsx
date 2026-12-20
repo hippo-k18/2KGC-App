@@ -72,6 +72,7 @@ const SITE_PAGES: SitePage[] = [
   { path: '/sponsor', title: 'Sponsors', how: 'data', source: 'sponsors' },
   { path: '/exhibitors', title: 'Exhibitors', how: 'data', source: 'exhibitors' },
   { path: '/documents', title: 'Documents', how: 'data', source: 'documents' },
+  { path: '/hotels', title: 'Hotels', how: 'data', source: 'hotels' },
   { path: '/announcements', title: 'Announcements', how: 'data', source: 'announcements' },
   {
     path: '/code-of-conduct',
@@ -113,6 +114,7 @@ const EDITOR_FOR: Record<string, { href: string; label: string }> = {
   sponsors: { href: '/content/sponsor-center/sponsor-manager', label: 'Sponsor Manager' },
   exhibitors: { href: '/content/exhibitor-center/exhibitor-manager', label: 'Exhibitor Manager' },
   documents: { href: '/content/documents-and-videos/documents', label: 'Documents' },
+  hotels: { href: '/content/hotels', label: 'Hotels' },
   announcements: { href: '/engagement/announcements', label: 'Announcements' },
   ticketTypes: { href: '/tickets/ticket-setup/1-1-create-tickets', label: 'Create & Edit Tickets' },
 };

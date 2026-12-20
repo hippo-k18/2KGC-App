@@ -286,6 +286,11 @@ export interface AuditEntry {
     | 'document.update'
     | 'page.create'
     | 'page.update'
+    /** Hotel booking links (T610). `hotel.remove` keeps the whole record in `before`. */
+    | 'hotel.create'
+    | 'hotel.update'
+    | 'hotel.reorder'
+    | 'hotel.remove'
     /**
      * Floor-plan allocation. `booth.assign` is here for the same reason
      * `order.refund` is: two exhibitors sent to one space is discovered on the

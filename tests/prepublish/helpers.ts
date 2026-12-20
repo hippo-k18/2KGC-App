@@ -23,6 +23,7 @@ export const ROUTES: { path: string; optional?: boolean }[] = [
   { path: '/documents' },
   { path: '/exhibitors' },
   { path: '/hcls' },
+  { path: '/hotels' },
   { path: '/kgc-lifetime-achievement-awards' },
   { path: '/learn' },
   { path: '/previous-events' },

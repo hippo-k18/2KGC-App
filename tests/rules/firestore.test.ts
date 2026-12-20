@@ -240,6 +240,16 @@ beforeEach(async () => {
       eventId: 'kgc-2027', title: 'Shuttle times', slug: 'shuttle',
       body: 'Not settled yet.', published: false, order: 1,
     });
+    // One hotel on show, one hidden, and one with no `visible` field at all.
+    await setDoc(doc(db, 'hotels/hotel_shown'), {
+      eventId: 'kgc-2027', name: 'Hotel One', url: 'https://example.org/one', visible: true, order: 0,
+    });
+    await setDoc(doc(db, 'hotels/hotel_hidden'), {
+      eventId: 'kgc-2027', name: 'Hotel Two', url: 'https://example.org/two', visible: false, order: 1,
+    });
+    await setDoc(doc(db, 'hotels/hotel_unset'), {
+      eventId: 'kgc-2027', name: 'Hotel Three', url: 'https://example.org/three', order: 2,
+    });
     // A published survey and a draft one, so the `status` predicate is exercised
     // in both directions on both verbs — and one response, belonging to A, so
     // "somebody else may not read mine" is tested against a document that exists.
@@ -2497,6 +2507,45 @@ describe('handouts', () => {
       updateDoc(doc(asA(), 'documents/doc_restricted'), { visibleToTicketTypes: [] }),
     );
     await assertFails(deleteDoc(doc(asOrg(), 'documents/doc_open')));
+  });
+});
+
+describe('hotels (T610)', () => {
+  const shown = (db: Firestore) =>
+    query(collection(db, 'hotels'), where('eventId', '==', 'kgc-2027'), where('visible', '==', true));
+
+  it('lets a ticket holder read a visible hotel, alone and in the list the app asks for', async () => {
+    await assertSucceeds(getDoc(doc(asA(), 'hotels/hotel_shown')));
+    const snap = await assertSucceeds(getDocs(shown(asA())));
+    expect(snap.docs.map((d) => d.id)).toEqual(['hotel_shown']);
+  });
+
+  it('hides a hidden hotel, and one with no visible field, from attendees', async () => {
+    await assertFails(getDoc(doc(asA(), 'hotels/hotel_hidden')));
+    await assertFails(getDoc(doc(asA(), 'hotels/hotel_unset')));
+    await assertSucceeds(getDoc(doc(asOrg(), 'hotels/hotel_hidden')));
+  });
+
+  it('refuses a hotels list that is not filtered to visible ones', async () => {
+    await assertFails(getDocs(collection(asA(), 'hotels')));
+    await assertFails(getDocs(query(collection(asA(), 'hotels'), where('eventId', '==', 'kgc-2027'))));
+    await assertFails(getDocs(query(collection(asA(), 'hotels'), where('visible', '==', false))));
+  });
+
+  it('refuses hotels to somebody signed in without a ticket', async () => {
+    await assertFails(getDoc(doc(noClaim(), 'hotels/hotel_shown')));
+    await assertFails(getDoc(doc(unauth(), 'hotels/hotel_shown')));
+    await assertFails(getDocs(shown(noClaim())));
+    await assertFails(getDocs(shown(unauth())));
+  });
+
+  it('lets no client write a hotel, organizers included', async () => {
+    const mine = { eventId: 'kgc-2027', name: 'Mine', url: 'https://evil.example', visible: true, order: 9 };
+    for (const db of [asA(), asOrg()]) {
+      await assertFails(setDoc(doc(db, 'hotels/mine'), mine));
+      await assertFails(updateDoc(doc(db, 'hotels/hotel_shown'), { url: 'https://evil.example' }));
+      await assertFails(deleteDoc(doc(db, 'hotels/hotel_shown')));
+    }
   });
 });
 
