@@ -166,6 +166,7 @@ export default async function DiscountCodesPage() {
             { key: 'status', label: 'Status', className: 'cell-xsm' },
             { key: 'act', label: '', className: 'cell-xsm' },
           ]}
+          rowKeys={codes.map((c) => c.id)}
           rows={codes.map((c) => [
             <code key="c" style={{ fontSize: 13, fontWeight: 600 }}>
               {c.code}

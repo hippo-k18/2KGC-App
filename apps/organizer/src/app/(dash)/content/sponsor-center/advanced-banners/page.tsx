@@ -182,6 +182,7 @@ export default async function AdvancedBannersPage({
             { key: 'r', label: 'Tap rate', className: 'cell-xs' },
             { key: 'x', label: '', className: 'cell-sm' },
           ]}
+          rowKeys={banners.map((b) => b.id)}
           rows={banners.map((b, i) => {
             const sponsor = byId.get(b.sponsorId);
             const c = counts.get(b.id) ?? { impressions: 0, taps: 0 };

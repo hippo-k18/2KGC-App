@@ -189,6 +189,7 @@ export async function QuestionFormScreen({
             { key: 'a', label: 'Answers', className: 'cell-md' },
             { key: 'x', label: '', className: 'cell-sm' },
           ]}
+          rowKeys={form.fields.map((f) => f.id)}
           rows={form.fields.map((f, i) => {
             const stats = summary.perField[f.id];
             return [

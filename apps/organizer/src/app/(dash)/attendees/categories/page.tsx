@@ -175,6 +175,7 @@ export default async function CategoriesPage({
           ]}
           sort={sort}
           empty="Nobody matches that"
+          rowKeys={pageRows.map((a) => a.registrationId ?? a.email)}
           rows={pageRows.map((a) => {
             const c = categories.find((x) => x.id === a.categoryId);
             return [

@@ -237,6 +237,7 @@ export default async function AttendeeOrdersPage({
 
         <Table
           sort={sort}
+          rowKeys={rows.map((o) => o.id)}
           cols={[
             { key: 'buyer', label: 'Buyer', className: 'cell-fill', sortKey: 'buyer' },
             { key: 'ticket', label: 'Ticket', className: 'cell-md' },

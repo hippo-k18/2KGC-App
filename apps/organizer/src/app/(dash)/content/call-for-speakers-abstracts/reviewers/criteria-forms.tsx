@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import type { RubricCriterionDef } from '@kgc/shared';
 import {
   Field,
@@ -31,13 +32,27 @@ import {
 export function CriterionForm({
   callId,
   existing,
+  version: openedAt = '',
   locked,
 }: {
   callId: string;
   existing?: RubricCriterionDef;
+  /**
+   * `criterionVersion()` of `existing` when the page was rendered. Held from
+   * the first render, not followed: a later render brings the new version but
+   * leaves the typed text alone, and the save must still be checked against
+   * what the person was looking at (T619). Their own save moves it on.
+   */
+  version?: string;
   locked?: boolean;
 }) {
-  const [state, action] = useFormAction(saveCriterionAction, {}, { resetOnSuccess: !existing });
+  const [version, setVersion] = useState(openedAt);
+  const [state, action] = useFormAction(saveCriterionAction, {}, {
+    resetOnSuccess: !existing,
+    onSuccess: (s) => {
+      if (s.version) setVersion(s.version);
+    },
+  });
   const [removed, remove] = useFormAction(deleteCriterionAction, {});
 
   return (
@@ -49,6 +64,7 @@ export function CriterionForm({
         <ActionForm run={action}>
           <input type="hidden" name="callId" value={callId} />
           {existing && <input type="hidden" name="id" value={existing.id} />}
+          {existing && <input type="hidden" name="version" value={version} />}
           <FormBanner state={state} />
           <FormGrid>
             <Field
@@ -96,14 +112,35 @@ export function CriterionForm({
         </ActionForm>
 
         {existing && !locked && (
-          <ActionForm run={remove} style={{ marginTop: 8 }}>
-            <input type="hidden" name="callId" value={callId} />
-            <input type="hidden" name="id" value={existing.id} />
-            <FormBanner state={removed} />
-            <button type="submit" className="linkish" style={{ color: 'var(--danger)' }}>
+          // A confirm step like every other destructive button (T619). It was
+          // one click, inside a panel that could be showing another criterion.
+          <details style={{ marginTop: 8 }}>
+            <summary className="linkish" style={{ color: 'var(--danger)', cursor: 'pointer', listStyle: 'none' }}>
               Remove this criterion
-            </button>
-          </ActionForm>
+            </summary>
+            <ActionForm
+              run={remove}
+              style={{
+                background: 'var(--surface-alt)',
+                border: '1px solid var(--hairline)',
+                borderRadius: 4,
+                marginTop: 8,
+                padding: 12,
+                maxWidth: 320,
+              }}
+            >
+              <input type="hidden" name="callId" value={callId} />
+              <input type="hidden" name="id" value={existing.id} />
+              <FormBanner state={removed} />
+              <div style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 10 }}>
+                This takes “{existing.label}” off the call. Reviewers stop seeing it the next time
+                they open a submission.
+              </div>
+              <SubmitButton variant="danger" small pendingLabel="Working…">
+                Remove criterion
+              </SubmitButton>
+            </ActionForm>
+          </details>
         )}
       </>
     </FieldIdScope>

@@ -359,6 +359,7 @@ export default async function SubmissionDetailPage({
                 { key: 'o', label: 'Scores', className: 'cell-md' },
                 { key: 'c', label: 'Comments' },
               ]}
+              rowKeys={reviews.map((r) => r.reviewerId)}
               rows={reviews.map((r) => {
                 const gone = r.conflict || r.status === 'declined';
                 return [

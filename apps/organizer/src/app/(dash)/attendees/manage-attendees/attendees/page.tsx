@@ -351,6 +351,7 @@ export default async function AttendeesPage({
           ]}
           sort={sort}
           empty="No attendee matches that search"
+          rowKeys={pageRows.map((a) => (a.registrationId ? `r:${a.registrationId}` : a.uid ? `u:${a.uid}` : `e:${a.email}`))}
           rows={pageRows.map((a) => [
             // The category is on the registration, so only a ticket holder can be ticked.
             a.registrationId && a.registrationStatus === 'active' ? (

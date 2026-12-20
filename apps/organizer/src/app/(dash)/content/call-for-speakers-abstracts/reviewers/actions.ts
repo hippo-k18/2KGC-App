@@ -202,7 +202,15 @@ export async function sendInvitationAction(_prev: FormState, formData: FormData)
 // Scoring criteria
 // ---------------------------------------------------------------------------
 
-export async function saveCriterionAction(_prev: FormState, formData: FormData): Promise<FormState> {
+/** A criterion save also hands back the saved version, so the open form can save again. */
+export interface CriterionFormState extends FormState {
+  version?: string;
+}
+
+export async function saveCriterionAction(
+  _prev: CriterionFormState,
+  formData: FormData,
+): Promise<CriterionFormState> {
   const actor = await requireCfpAdmin();
   const callId = String(formData.get('callId') ?? '');
   if (!callId) return { error: 'No call was named.' };
@@ -214,11 +222,12 @@ export async function saveCriterionAction(_prev: FormState, formData: FormData):
     description: String(formData.get('description') ?? ''),
     min: Number(formData.get('min') ?? NaN),
     max: Number(formData.get('max') ?? NaN),
+    version: String(formData.get('version') ?? ''),
     actor,
   });
   if (!result.ok) return { error: result.error };
   revalidate();
-  return { ok: true, message: result.message };
+  return { ok: true, message: result.message, version: result.version };
 }
 
 export async function defaultCriteriaAction(_prev: FormState, formData: FormData): Promise<FormState> {

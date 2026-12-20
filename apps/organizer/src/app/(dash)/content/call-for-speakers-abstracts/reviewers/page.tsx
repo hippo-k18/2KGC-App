@@ -9,7 +9,7 @@ import {
   reviewerInvitesAvailable,
   reviewerLink,
 } from '@/lib/reviewers';
-import { submittedReviewCount } from '@/lib/rubric';
+import { criterionVersion, submittedReviewCount } from '@/lib/rubric';
 import { listSubmissions } from '@/lib/submissions';
 import { Banner, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../../ui';
 import { ConfirmButton } from '../../../form';
@@ -188,6 +188,7 @@ export default async function ReviewersPage({
               )}
               <Table
                 stackSm
+                rowKeys={call.rubric.map((c) => c.id)}
                 cols={[
                   { key: 'n', label: 'Criterion' },
                   { key: 's', label: 'Scale', className: 'cell-sm' },
@@ -215,7 +216,12 @@ export default async function ReviewersPage({
                         Edit
                       </summary>
                       <div style={{ marginTop: 8 }}>
-                        <CriterionForm callId={call.id} existing={c} locked={scored > 0} />
+                        <CriterionForm
+                          callId={call.id}
+                          existing={c}
+                          version={criterionVersion(c)}
+                          locked={scored > 0}
+                        />
                       </div>
                     </details>
                   </span>,

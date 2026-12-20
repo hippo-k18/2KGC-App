@@ -316,6 +316,11 @@ export default async function FormBuilderPage({
                         ? 'form-row-empty'
                         : undefined
                   }
+                  rowKeys={[
+                    ...layout.before.map((f) => `built-in:${f.id}`),
+                    ...(call.form.length === 0 ? ['none-yet'] : call.form.map((f) => `question:${f.id}`)),
+                    ...layout.after.map((f) => `built-in:${f.id}`),
+                  ]}
                   rows={[
                     ...layout.before.map((f, i) => builtInRow(f, i + 1)),
                     ...(call.form.length === 0

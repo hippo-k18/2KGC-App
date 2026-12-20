@@ -199,6 +199,7 @@ export default async function ExhibitorManagerPage({
             <>
               <Table
                 sort={sort}
+                rowKeys={rows.map((e) => e.id)}
                 cols={[
                   { key: 'b', label: 'Booth', className: 'cell-xs', sortKey: 'booth' },
                   { key: 'n', label: 'Company', className: 'cell-fill', sortKey: 'name' },

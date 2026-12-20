@@ -48,7 +48,7 @@ import {
   sendInvitation,
   setReviewerStatus,
 } from '@/lib/reviewers';
-import { applyDefaultRubric, deleteCriterion, saveCriterion } from '@/lib/rubric';
+import { applyDefaultRubric, criterionVersion, deleteCriterion, moveCriterion, saveCriterion } from '@/lib/rubric';
 import { decideMany, decideSubmission, getSubmission } from '@/lib/submissions';
 
 beforeAll(() => {
@@ -150,6 +150,20 @@ const review = async (id: string, reviewerId: string) =>
     await db().collection(COLLECTIONS.submissions).doc(id).collection(SUBCOLLECTIONS.reviews).doc(reviewerId).get()
   ).data() as ReviewDoc | undefined;
 
+/** What an edit form for this criterion carries: its version as stored now. */
+async function opened(id: string): Promise<string> {
+  const call = (await db().collection(COLLECTIONS.calls).doc(CALL_ID).get()).data()!;
+  const c = call.rubric.find((x: { id: string }) => x.id === id);
+  return criterionVersion(c);
+}
+
+const rubricNow = async () =>
+  ((await db().collection(COLLECTIONS.calls).doc(CALL_ID).get()).data()!.rubric as {
+    id: string;
+    label: string;
+    order: number;
+  }[]);
+
 describe('the scoring criteria', () => {
   it('starts a call from the default three and refuses to overwrite them', async () => {
     await createCall();
@@ -159,7 +173,7 @@ describe('the scoring criteria', () => {
 
   it('keeps the id when a criterion is renamed, so its scores are not orphaned', async () => {
     await createCall();
-    const result = await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'Fit for KGC', min: 1, max: 5, actor: ACTOR });
+    const result = await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'Fit for KGC', min: 1, max: 5, version: await opened('relevance'), actor: ACTOR });
     expect(result.ok).toBe(true);
     const call = (await db().collection(COLLECTIONS.calls).doc(CALL_ID).get()).data()!;
     expect(call.rubric.map((c: { id: string }) => c.id)).toEqual(['relevance', 'originality', 'clarity']);
@@ -173,9 +187,53 @@ describe('the scoring criteria', () => {
     await assignReviewer({ submissionId: id, reviewerId: r1, by: 'manual', actor: ACTOR });
     await saveReview(db(), ops, { reviewerId: r1, submissionId: id, raw: scores('5', '5', '5'), finish: true });
 
-    expect((await saveCriterion({ callId: CALL_ID, id: 'clarity', label: 'Clarity', min: 1, max: 10, actor: ACTOR })).ok).toBe(false);
+    expect((await saveCriterion({ callId: CALL_ID, id: 'clarity', label: 'Clarity', min: 1, max: 10, version: await opened('clarity'), actor: ACTOR })).ok).toBe(false);
     expect((await deleteCriterion({ callId: CALL_ID, id: 'clarity', actor: ACTOR })).ok).toBe(false);
-    expect((await saveCriterion({ callId: CALL_ID, id: 'clarity', label: 'Clear writing', min: 1, max: 5, actor: ACTOR })).ok).toBe(true);
+    expect((await saveCriterion({ callId: CALL_ID, id: 'clarity', label: 'Clear writing', min: 1, max: 5, version: await opened('clarity'), actor: ACTOR })).ok).toBe(true);
+  });
+
+  // T619: an edit form left open could write over a later edit.
+  it('refuses a save from a form opened before someone else changed the criterion', async () => {
+    await createCall();
+    const mine = await opened('relevance');
+    const theirs = await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'Fit for KGC', min: 1, max: 5, version: mine, actor: 'other@kgc.test' });
+    expect(theirs.ok).toBe(true);
+
+    const stale = await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'Relevance to the field', min: 1, max: 5, version: mine, actor: ACTOR });
+    expect(stale).toEqual({ ok: false, error: expect.stringContaining('changed since you opened it') });
+    expect((await rubricNow()).find((c) => c.id === 'relevance')!.label).toBe('Fit for KGC');
+  });
+
+  it('refuses a save with no version or a made-up one', async () => {
+    await createCall();
+    expect((await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'X factor', min: 1, max: 5, actor: ACTOR })).ok).toBe(false);
+    expect((await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'X factor', min: 1, max: 5, version: '0123456789abcdef', actor: ACTOR })).ok).toBe(false);
+    expect((await rubricNow()).find((c) => c.id === 'relevance')!.label).toBe('Relevance');
+  });
+
+  it('lets one open form save twice, using the version each save hands back', async () => {
+    await createCall();
+    const first = await saveCriterion({ callId: CALL_ID, id: 'clarity', label: 'Clear', min: 1, max: 5, version: await opened('clarity'), actor: ACTOR });
+    expect(first.ok).toBe(true);
+    const version = first.ok ? first.version : undefined;
+    expect(version).toBe(await opened('clarity'));
+    const second = await saveCriterion({ callId: CALL_ID, id: 'clarity', label: 'Clearly written', min: 1, max: 5, version, actor: ACTOR });
+    expect(second.ok).toBe(true);
+  });
+
+  it('does not count a move as a change, and saves to the criterion that was opened', async () => {
+    await createCall();
+    const mine = await opened('originality');
+    expect((await moveCriterion({ callId: CALL_ID, id: 'originality', direction: 'up', actor: ACTOR })).ok).toBe(true);
+
+    const saved = await saveCriterion({ callId: CALL_ID, id: 'originality', label: 'Novelty', min: 1, max: 5, version: mine, actor: ACTOR });
+    expect(saved.ok).toBe(true);
+    const after = [...(await rubricNow())].sort((a, b) => a.order - b.order);
+    expect(after.map((c) => [c.id, c.label])).toEqual([
+      ['originality', 'Novelty'],
+      ['relevance', 'Relevance'],
+      ['clarity', 'Clarity'],
+    ]);
   });
 });
 
