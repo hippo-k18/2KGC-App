@@ -34,7 +34,7 @@ export default async function SocialActivityStreamPage() {
   await requireOrganizer();
   const [posts, announcements] = await Promise.all([listCommunityPosts(), listAnnouncements(100)]);
 
-  const visible = posts.filter((p) => p.status !== 'hidden');
+  const visible = posts.filter((p) => p.status === 'visible');
   const replies = visible.reduce((n, p) => n + p.replyCount, 0);
 
   return (

@@ -66,6 +66,11 @@ import { db } from './firestore';
  * on the deployed trigger's own number rather than on a different, smaller one.
  */
 
+/** What a status is called on screen: `removed` is only ever the author's own Delete (T611). */
+export function contentStatusLabel(status: string): string {
+  return status === 'removed' ? 'deleted by author' : status;
+}
+
 export interface ModeratedPost {
   id: string;
   category: CommunityPostDoc['category'];
@@ -74,6 +79,8 @@ export interface ModeratedPost {
   authorName: string;
   authorId: string;
   status: CommunityPostDoc['status'];
+  /** ISO of the author's own Delete, with `status: 'removed'`. */
+  removedAt: string | null;
   replyCount: number;
   reactionCount: number;
   createdAt: string;
@@ -96,6 +103,7 @@ export interface ModeratedReply {
    */
   authorId: string;
   status: CommunityReplyDoc['status'];
+  removedAt: string | null;
   createdAt: string;
 }
 
@@ -140,6 +148,7 @@ export async function listBoardForModeration(): Promise<ModeratedPost[]> {
             authorName: nameOrId(names, rep.authorId),
             authorId: rep.authorId,
             status: rep.status ?? 'visible',
+            removedAt: rep.removedAt ? iso(rep.removedAt) : null,
             createdAt: iso(rep.createdAt),
           };
         })
@@ -153,6 +162,7 @@ export async function listBoardForModeration(): Promise<ModeratedPost[]> {
         authorName: nameOrId(names, p.authorId),
         authorId: p.authorId,
         status: p.status ?? 'visible',
+        removedAt: p.removedAt ? iso(p.removedAt) : null,
         replyCount: replySnap.size,
         reactionCount: p.reactionCount ?? 0,
         createdAt: iso(p.createdAt),

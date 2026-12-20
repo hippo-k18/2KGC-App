@@ -21,6 +21,9 @@ vi.mock('firebase/firestore', async (importOriginal) => {
       p.length ? ref(p.join('/')) : ref(`${a.path}/newPostId`),
     getDoc: async () => ({ data: () => rec.quota ?? undefined }),
     serverTimestamp: () => 'SERVER_TIME',
+    updateDoc: async (r: { path: string }, data: Record<string, unknown>) => {
+      rec.ops.push({ op: 'update', path: r.path, data });
+    },
     increment: (n: number) => `INCREMENT_${n}`,
     writeBatch: () => ({
       set: (r: { path: string }, data: Record<string, unknown>) => rec.ops.push({ op: 'set', path: r.path, data }),
@@ -37,7 +40,7 @@ vi.mock('@/lib/firebase/client', () => ({ getDb: () => ({}), isFirebaseConfigure
 
 import { TOPICS_PER_DAY, utcDayIndex } from '@kgc/shared';
 
-import { createPost, createTopic, realTopicFor, topicWriteProblem } from '@/lib/data/community';
+import { createPost, createTopic, deleteOwnPost, deleteOwnReply, realTopicFor, topicWriteProblem } from '@/lib/data/community';
 
 beforeEach(() => {
   rec.ops = [];
@@ -167,5 +170,24 @@ describe('creation reaches Firestore in every Community mode (T584)', () => {
 
   it('reports an empty topic id for a post with no topic', () => {
     expect(createPost({ authorId: 'u1', title: 'T', body: 'B' }, { kind: 'none' }).topicId).toBe('');
+  });
+});
+
+describe('deleting my own (T611)', () => {
+  const removal = { status: 'removed', removedAt: 'SERVER_TIME' };
+
+  it('sends exactly the two fields the rules allow', async () => {
+    expect((await deleteOwnPost('p1')).ok).toBe(true);
+    expect((await deleteOwnReply('p1', 'r1')).ok).toBe(true);
+    expect(rec.ops).toEqual([
+      { op: 'update', path: 'communityPosts/p1', data: removal },
+      { op: 'update', path: 'communityPosts/p1/replies/r1', data: removal },
+    ]);
+  });
+
+  it('never sends a sample id to Firestore', async () => {
+    expect((await deleteOwnPost('demo-post-1')).ok).toBe(false);
+    expect((await deleteOwnReply('demo-post-1', 'r1')).ok).toBe(false);
+    expect(rec.ops).toEqual([]);
   });
 });

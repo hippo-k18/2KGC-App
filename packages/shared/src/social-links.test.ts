@@ -40,6 +40,18 @@ describe("parseLinkedIn", () => {
     ["https://www.linkedin.com/in/ana-ruiz/?trk=public_profile", LI],
     ["https://www.linkedin.com/in/ana-ruiz#about", LI],
     ["  https://www.linkedin.com/in/ana-ruiz/  ", LI],
+    // T611: what people and organizers really paste.
+    ["https://www.linkedin.com/in/ana-ruiz?utm_source=share_via&utm_content=profile&utm_medium=member_ios", LI],
+    ["https://www.linkedin.com/in/ana-ruiz/?lipi=" + "a".repeat(600), LI],
+    ["https://www.linkedin.com/in/ana-ruiz/details/experience/", LI],
+    ["https://www.linkedin.com/in/ana-ruiz/recent-activity/all/", LI],
+    ["https://www.linkedin.com/in/ana-ruiz/en", LI],
+    ["https://de.linkedin.com/in/ana-ruiz/de-de", LI],
+    ["https://www.linkedin.com/mwlite/in/ana-ruiz", LI],
+    ["https://www.linkedin.com/In/ana-ruiz", LI],
+    ["<https://www.linkedin.com/in/ana-ruiz>", LI],
+    ["https://www.linkedin.com/in/ana-ruiz,", LI],
+    ["\u200ehttps://www.linkedin.com/in/ana-ruiz\u200b", LI],
     ["https://www.linkedin.com/in/Ana_Ruiz-123", "https://www.linkedin.com/in/Ana_Ruiz-123"],
   ])("accepts %j", (input, out) => {
     expect(parseLinkedIn(input)).toEqual({ ok: true, value: out });
@@ -86,7 +98,9 @@ describe("parseLinkedIn", () => {
     "https:/www.linkedin.com/in/ana-ruiz",
     "https://www.linkedin.com/in/",
     "https://www.linkedin.com/in/ab",
-    "https://www.linkedin.com/in/ana-ruiz/details/experience",
+    "https://www.linkedin.com/in/ana-ruiz/%2e%2e/x",
+    "https://www.linkedin.com/in/ana-ruiz//evil.example",
+    "?trk=1",
     "https://www.linkedin.com/in/ana/../../company/acme",
     "https://www.linkedin.com/in/%2e%2e",
     "https://www.linkedin.com/in/ana%2Fruiz",
@@ -182,6 +196,24 @@ describe("stored values", () => {
     expect(safeLinkedInUrl("")).toBeNull();
     expect(safeXUrl("@ana_ruiz")).toBe(XU);
     expect(safeXUrl("https://x.com@evil.example/a")).toBeNull();
+  });
+
+  it("opens a company or old /pub/ page an organizer saved, on LinkedIn's host only (T611)", () => {
+    expect(safeLinkedInUrl("linkedin.com/company/acme/")).toBe("https://www.linkedin.com/company/acme");
+    expect(safeLinkedInUrl("https://uk.linkedin.com/company/acme/about/?x=1")).toBe("https://www.linkedin.com/company/acme/about");
+    expect(safeLinkedInUrl("https://www.linkedin.com/pub/ana-ruiz/1/2b/3c")).toBe("https://www.linkedin.com/pub/ana-ruiz/1/2b/3c");
+    for (const bad of [
+      "https://linkedin.com@evil.example/company/acme",
+      "https://linkedin.com.evil.example/company/acme",
+      "javascript:alert(1)//linkedin.com/company/acme",
+      "https://www.linkedin.com/company/../in/x",
+      "https://www.linkedin.com/company/",
+      "https://www.linkedin.com/redir/redirect?url=https://evil.example",
+      "https://www.linkedin.com/feed",
+    ]) expect(safeLinkedInUrl(bad), bad).toBeNull();
+    // Still not something an attendee can store or publish.
+    expect(parseLinkedIn("linkedin.com/company/acme").ok).toBe(false);
+    expect(publicSocial({ linkedin: "https://www.linkedin.com/company/acme" })).toBeUndefined();
   });
 
   it("publishes only valid links", () => {

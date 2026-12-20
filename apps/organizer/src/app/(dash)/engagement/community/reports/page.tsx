@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { reportReasonLabel } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
+import { contentStatusLabel } from '@/lib/moderation';
 import { ROUTES } from '@/lib/nav';
 import { listReportQueue, reportCounts, type ReportQueueItem } from '@/lib/reports';
 import { hideLabel, isGoneCard, noContentText, targetLabel } from '@/lib/reports-core';
@@ -147,7 +148,7 @@ function ReportCard({ item }: { item: ReportQueueItem }) {
         </span>
         {alreadyHidden && (
           <Tag color="red" fill="outline" small>
-            {content.status}
+            {contentStatusLabel(content.status ?? '')}
           </Tag>
         )}
         <span style={{ flex: 1 }} />
@@ -225,7 +226,7 @@ function ReportCard({ item }: { item: ReportQueueItem }) {
           <>
             {hide && content.exists && (
               <DecisionButton targetKey={item.targetKey} decision="hide" danger>
-                {alreadyHidden ? 'Close as hidden' : hide}
+                {content.status === 'removed' ? 'Close' : alreadyHidden ? 'Close as hidden' : hide}
               </DecisionButton>
             )}
             <DecisionButton targetKey={item.targetKey} decision="keep">

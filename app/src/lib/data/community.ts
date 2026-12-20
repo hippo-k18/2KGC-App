@@ -155,6 +155,11 @@ export function useCommunityPosts(category: string | readonly string[] | null) {
     posts: chosen.data as Post[] | null,
     /** True when sample topics are on the board, for the "Sample content" note. */
     hasSample: chosen.hasSample,
+    /**
+     * True when this is every visible post rather than the newest page, so
+     * counting it is exact. A topic's own `postCount` never goes down.
+     */
+    complete: categories === null && status === 'ready' && data !== null && data.length < PAGE_SIZE,
     error: sampleCovers ? null : error,
     loading: sampleCovers ? false : loading,
     retry,
@@ -609,6 +614,30 @@ export async function editPost(
       ...patch,
       editedAt: serverTimestamp(),
     }),
+  );
+}
+
+/** What the author's Delete writes: exactly the two fields the rules allow. */
+const removal = () => ({ status: 'removed', removedAt: serverTimestamp() });
+
+/**
+ * Deletes my own post for everyone (T611). A soft delete: the rules refuse a
+ * real one so replies do not orphan, and moderators can still see what was
+ * posted. It cannot be undone from the app, and is refused on a post a
+ * moderator has hidden.
+ */
+export async function deleteOwnPost(postId: string): Promise<WriteResult> {
+  if (isFixtureId(postId)) return SAMPLE_REFUSED;
+  return runWrite('delete post', () =>
+    updateDoc(doc(getDb(), COLLECTIONS.communityPosts, postId), removal()),
+  );
+}
+
+/** The same for my own reply (T611). Replies to it stay, at the top level. */
+export async function deleteOwnReply(postId: string, replyId: string): Promise<WriteResult> {
+  if (isFixtureId(postId)) return SAMPLE_REFUSED;
+  return runWrite('delete reply', () =>
+    updateDoc(doc(getDb(), COLLECTIONS.communityPosts, postId, SUBCOLLECTIONS.replies, replyId), removal()),
   );
 }
 

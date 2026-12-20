@@ -27,7 +27,10 @@
 /** The longest stored URL either pattern can produce, and the rules' size bound. */
 export const SOCIAL_URL_MAX = 330;
 
-/** The longest input the parser will look at. Anything longer is refused. */
+/**
+ * The longest input the parser will look at, not counting a link's query and
+ * fragment: LinkedIn's own tracking parameters can run past any sane bound.
+ */
 export const SOCIAL_INPUT_MAX = 400;
 
 /**
@@ -71,6 +74,13 @@ const X_RESERVED = new Set([
 // Whitespace and control characters, including zero-width and bidi controls.
 // eslint-disable-next-line no-control-regex
 const INVISIBLE = /[\s\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁤﻿]/;
+
+/** The same characters at either end: a copied link often brings one along. */
+// eslint-disable-next-line no-control-regex
+const EDGES = /^[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff<]+|[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff>,;]+$/g;
+
+/** A path made only of plain segments: no dots, encoding or anything that climbs. */
+const PLAIN_TAIL = /^(?:\/[A-Za-z0-9_-]+)*\/?$/;
 
 const SCHEME = /^([a-z][a-z0-9+.-]*):/i;
 
@@ -128,8 +138,8 @@ function canonicalSlug(raw: string): string | null {
  */
 export function parseLinkedIn(input: unknown): SocialParse {
   if (typeof input !== 'string') return { ok: false, error: LINKEDIN_ERROR };
-  const s = input.trim();
-  if (!s) return { ok: true, value: null };
+  const s = input.replace(EDGES, '').split(/[?#]/)[0];
+  if (!s) return input.trim() ? { ok: false, error: LINKEDIN_ERROR } : { ok: true, value: null };
   if (s.length > SOCIAL_INPUT_MAX || INVISIBLE.test(s)) return { ok: false, error: LINKEDIN_ERROR };
 
   if (!looksLikeUrl(s)) {
@@ -139,9 +149,12 @@ export function parseLinkedIn(input: unknown): SocialParse {
 
   const parts = splitUrl(s);
   if (!parts || !LINKEDIN_HOST.test(parts.host)) return { ok: false, error: LINKEDIN_ERROR };
-  const m = /^\/in\/([^/]+)\/?$/.exec(parts.path);
-  if (!m) {
-    if (/^\/(company|school|showcase|groups|pub|feed|posts|jobs)(\/|$)/.test(parts.path)) {
+  // A page under the profile (`/details/experience`, `/recent-activity`, a
+  // language) is still that person: the profile is what gets stored (T611).
+  // `/mwlite` is what LinkedIn's mobile site puts in front.
+  const m = /^(?:\/mwlite)?\/in\/([^/]+)(\/.*)?$/i.exec(parts.path);
+  if (!m || !PLAIN_TAIL.test(m[2] ?? '')) {
+    if (/^\/(company|school|showcase|groups|pub|feed|posts|jobs)(\/|$)/i.test(parts.path)) {
       return { ok: false, error: LINKEDIN_COMPANY_ERROR };
     }
     return { ok: false, error: LINKEDIN_ERROR };
@@ -186,13 +199,29 @@ export function isXUrl(v: unknown): v is string {
 }
 
 /**
+ * A LinkedIn page that is not a profile: a company, a school, a showcase page
+ * or an old `/pub/` address, rebuilt on LinkedIn's own host from plain path
+ * segments. Never stored; only for showing a link an organizer saved.
+ */
+function linkedInPageUrl(v: unknown): string | null {
+  if (typeof v !== 'string') return null;
+  const parts = splitUrl(v.replace(EDGES, '').split(/[?#]/)[0]);
+  if (!parts || parts.path.length > SOCIAL_INPUT_MAX || !LINKEDIN_HOST.test(parts.host)) return null;
+  if (!/^\/(company|school|showcase|pub)\/[A-Za-z0-9_-]/i.test(parts.path) || !PLAIN_TAIL.test(parts.path)) return null;
+  return `https://www.linkedin.com${parts.path.replace(/\/$/, '')}`;
+}
+
+/**
  * The URL to open for a stored LinkedIn value, or null when it is not one.
  * Accepts anything `parseLinkedIn` accepts, so a speaker link an organizer
  * pasted as `https://linkedin.com/in/x/` still opens, as the canonical form.
+ * A company page or an old `/pub/` link on a speaker opens too (T611): the
+ * dashboard saves it and the website shows it, and the app hid it in silence.
+ * Attendees cannot store one; `parseLinkedIn` and the rules refuse it.
  */
 export function safeLinkedInUrl(v: unknown): string | null {
   const r = parseLinkedIn(v);
-  return r.ok ? r.value : null;
+  return r.ok ? r.value : linkedInPageUrl(v);
 }
 
 /** The URL to open for a stored X value, or null when it is not one. */

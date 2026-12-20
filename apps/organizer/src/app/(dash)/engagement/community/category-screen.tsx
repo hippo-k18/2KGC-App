@@ -8,6 +8,7 @@ import {
   type CommunityCategory,
   type CommunityPostRow,
 } from '@/lib/engagement';
+import { contentStatusLabel } from '@/lib/moderation';
 import { ROUTES } from '@/lib/nav';
 import { GapPanel, NotInputted, PageHeader, Panel, StatTiles, Tag } from '../../ui';
 
@@ -74,7 +75,7 @@ export async function CategoryScreen({
 
       <StatTiles
         tiles={[
-          { label: 'Posts', value: posts.length, sub: `${posts.length - visible.length} hidden` },
+          { label: 'Posts', value: posts.length, sub: `${posts.length - visible.length} hidden or deleted` },
           { label: 'Replies', value: replies },
           { label: 'Reactions', value: reactions },
           { label: 'People replying', value: people, sub: 'distinct attendees' },
@@ -122,7 +123,7 @@ function PostRow({ post }: { post: CommunityPostRow }) {
         <strong style={{ fontSize: 14 }}>{post.title}</strong>
         {hidden && (
           <Tag color="red" fill="outline" small>
-            {post.status}
+            {contentStatusLabel(post.status)}
           </Tag>
         )}
         <span style={{ flex: 1 }} />
@@ -142,7 +143,7 @@ function PostRow({ post }: { post: CommunityPostRow }) {
           would book the wrong size.
         */}
         <strong>{post.replyCount}</strong> {post.replyCount === 1 ? 'reply' : 'replies'}
-        {post.hiddenReplyCount > 0 && ` (${post.hiddenReplyCount} hidden)`}
+        {post.hiddenReplyCount > 0 && ` (${post.hiddenReplyCount} hidden or deleted)`}
         {' · '}
         <strong>{post.reactionCount}</strong>{' '}
         {post.reactionCount === 1 ? 'reaction' : 'reactions'}

@@ -343,11 +343,19 @@ async function hideTarget(
 ): Promise<{ ok: true } | { ok: false; error: string }> {
   if (target.type === 'communityPost' || target.type === 'reply') {
     const ref = db().doc(path);
-    const snap = await ref.get();
-    if (!snap.exists) return { ok: true };
-    const before = snap.get('status') ?? 'visible';
-    if (before !== 'hidden') {
-      await ref.update({ status: 'hidden', updatedAt: new Date() });
+    /*
+     * In a transaction, because its author may be deleting it on a phone right
+     * now (T611). Once they have, it is out of the app already, and hiding it
+     * would lose who took it down.
+     */
+    const before = await db().runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      if (!snap.exists) return null;
+      const status = snap.get('status') ?? 'visible';
+      if (status !== 'hidden' && status !== 'removed') tx.update(ref, { status: 'hidden', updatedAt: new Date() });
+      return status;
+    });
+    if (before !== null && before !== 'hidden' && before !== 'removed') {
       await appendAudit({
         actor,
         action: 'moderation.setStatus',

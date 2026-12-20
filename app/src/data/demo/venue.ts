@@ -121,6 +121,12 @@ export interface StartPoint {
 
 export interface VenuePlan {
   name: string;
+  /**
+   * True for an invented plan. Every place that draws the plan, or gives
+   * directions from it, says "Sample" while this is set (T611). Leave it off a
+   * real floor plan and the label goes everywhere at once.
+   */
+  sample?: boolean;
   width: number;
   height: number;
   /** The building's outline, drawn as the floor. */
@@ -410,6 +416,7 @@ const places: VenuePlace[] = [
 
 export const VENUE: VenuePlan = {
   name: 'Jay Conference Bryant Park',
+  sample: true,
   width: 1000,
   height: 680,
   floor: { x: 20, y: 20, w: 960, h: 640 },

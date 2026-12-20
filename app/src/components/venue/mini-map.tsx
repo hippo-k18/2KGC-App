@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { View } from 'react-native';
 
+import { SampleTag } from '@/components/sample-tag';
 import { StaticFloorPlan } from '@/components/venue/floor-plan';
-import { HAIRLINE, Radius } from '@/constants/theme';
+import { HAIRLINE, Radius, Spacing } from '@/constants/theme';
 import { VENUE, placeElevation, placeHeight, type VenuePlace } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
 import { useVenueMapAvailable } from '@/lib/data/app-content';
@@ -59,7 +60,7 @@ export function VenueMiniMap({ placeId, height = 160 }: { placeId: string; heigh
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessible
       accessibilityRole="image"
-      accessibilityLabel={`Map showing ${place.name}`}
+      accessibilityLabel={`${VENUE.sample ? 'Sample map' : 'Map'} showing ${place.name}`}
       style={{
         height,
         borderRadius: Radius.lg,
@@ -71,6 +72,22 @@ export function VenueMiniMap({ placeId, height = 160 }: { placeId: string; heigh
       {frame ? (
         <View pointerEvents="none" style={{ position: 'absolute', left: frame.x, top: frame.y }}>
           <StaticFloorPlan plan={VENUE} k={frame.scale} camera={STILL_CAMERA} highlightId={place.id} />
+        </View>
+      ) : null}
+      {VENUE.sample ? (
+        // On its own patch of background, so it reads over the drawing.
+        <View
+          pointerEvents="none"
+          style={{
+            position: 'absolute',
+            left: Spacing.sm,
+            top: Spacing.sm,
+            paddingHorizontal: 8,
+            paddingVertical: 3,
+            borderRadius: Radius.sm,
+            backgroundColor: colors.surface,
+          }}>
+          <SampleTag testID="mini-map-sample" />
         </View>
       ) : null}
     </View>

@@ -11,6 +11,7 @@ import { useRouter } from 'expo-router';
 import { Icon } from '@/components/icon';
 import { Text } from '@/components/text';
 import { VenueMiniMap } from '@/components/venue/mini-map';
+import { VENUE } from '@/data/demo/venue';
 import { BUTTON_HEIGHT, HAIRLINE, Layout, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
 import { usePassport } from '@/lib/data/passport';
@@ -79,7 +80,7 @@ export function BoothSection({
             router.push({ pathname: '/map', params: { to: place } })
           }
           accessibilityRole="button"
-          accessibilityLabel={`Show booth ${number} on the map`}
+          accessibilityLabel={`Show booth ${number} on the ${VENUE.sample ? 'sample ' : ''}map`}
           style={({ pressed }) => ({
             borderRadius: Radius.lg,
             overflow: 'hidden',

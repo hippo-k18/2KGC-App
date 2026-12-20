@@ -213,6 +213,27 @@ service cloud.firestore {
     }
 
     /**
+     * An author takes down their own post or reply (T611). One way and once:
+     * from visible to `removed`, stamped with the server's clock, and nothing
+     * else on the document moves. It starts from `visible` only, so something
+     * a moderator hid stays `hidden`; and no client rule writes `visible` back,
+     * so it cannot be undone. The caller checks who the author is. The
+     * document stays, so replies keep their parent and organizers can still
+     * read what was said.
+     */
+    function removesOwnContent() {
+      return resource.data.get('status', 'visible') == 'visible'
+        && changed().hasOnly(['status', 'removedAt'])
+        && request.resource.data.status == 'removed'
+        && request.resource.data.removedAt == request.time;
+    }
+
+    /** Text taken down by its author is no longer theirs to rewrite (T611). */
+    function notRemoved() {
+      return resource.data.get('status', 'visible') != 'removed';
+    }
+
+    /**
      * LinkedIn and X links on a profile (T509), on `users/{uid}.social` and
      * `directory/{uid}.social`. Every attendee's phone renders them as
      * buttons, so only the one canonical form of each is stored:
@@ -2757,11 +2778,14 @@ service cloud.firestore {
       // Community Board moderation does both with the Admin SDK, and nothing
       // on a phone ever used the client branch.
       allow update: if isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
-            && changed().hasOnly(['title', 'body', 'editedAt'])
-            && cleanText(request.resource.data.title, 300)
-            && cleanText(request.resource.data.body, 10000);
+            && ((notRemoved()
+                 && changed().hasOnly(['title', 'body', 'editedAt'])
+                 && cleanText(request.resource.data.title, 300)
+                 && cleanText(request.resource.data.body, 10000))
+                || removesOwnContent());
 
-      // Soft delete via `status`, so replies and reactions do not orphan.
+      // Soft delete via `status` (`removesOwnContent` above), so replies and
+      // reactions do not orphan.
       allow delete: if false;
 
       match /replies/{id} {
@@ -2858,12 +2882,16 @@ service cloud.firestore {
         // T597: that organizer branch now lives only on the dashboard (Admin
         // SDK). The client rule is the author's own edit.
         allow update: if isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
-              && changed().hasOnly(['body', 'editedAt'])
-              && cleanText(request.resource.data.body, 10000);
+              && ((notRemoved()
+                   && changed().hasOnly(['body', 'editedAt'])
+                   && cleanText(request.resource.data.body, 10000))
+                  || removesOwnContent());
 
         // Unlike a post, a reply has nothing hanging off it, so there is
         // nothing to orphan and a hard delete is safe. Authors may retract
         // their own; organizers remove anyone's from the dashboard.
+        // The app's Delete uses the soft delete above (T611), which keeps the
+        // text for moderators; nothing in the app sends this one.
         allow delete: if isRegistered() && resource.data.authorId == request.auth.uid;
 
         // Reactions on a reply: the same shape and rules as on the post.

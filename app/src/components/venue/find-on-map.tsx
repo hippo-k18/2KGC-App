@@ -2,8 +2,10 @@ import { router } from 'expo-router';
 import { Pressable } from 'react-native';
 
 import { Icon } from '@/components/icon';
+import { SampleTag } from '@/components/sample-tag';
 import { Text } from '@/components/text';
 import { HIT_TARGET } from '@/constants/theme';
+import { VENUE } from '@/data/demo/venue';
 import { useTheme } from '@/hooks/use-theme';
 import { useVenueMapAvailable } from '@/lib/data/app-content';
 import { placeIdForRoom } from '@/lib/venue/route-core';
@@ -24,7 +26,7 @@ export function FindRoomLink({ roomId, roomName }: { roomId?: string; roomName?:
   return (
     <Pressable
       accessibilityRole="link"
-      accessibilityLabel={`Find ${roomName ?? 'the room'} on the map`}
+      accessibilityLabel={`Find ${roomName ?? 'the room'} on the ${VENUE.sample ? 'sample ' : ''}map`}
       onPress={() => router.push({ pathname: '/map', params: { to: placeId } })}
       style={({ pressed }) => ({
         flexDirection: 'row',
@@ -39,6 +41,7 @@ export function FindRoomLink({ roomId, roomName }: { roomId?: string; roomName?:
       <Text variant="callout" tone="tint" style={{ fontWeight: '600' }}>
         Find room on map
       </Text>
+      {VENUE.sample ? <SampleTag testID="find-room-sample" /> : null}
     </Pressable>
   );
 }

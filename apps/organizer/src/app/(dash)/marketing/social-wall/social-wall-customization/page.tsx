@@ -30,7 +30,7 @@ export default async function SocialWallCustomizationPage() {
   await requireOrganizer();
   const posts = await listCommunityPosts();
 
-  const visible = posts.filter((p) => p.status !== 'hidden');
+  const visible = posts.filter((p) => p.status === 'visible');
   const hidden = posts.filter((p) => p.status === 'hidden');
 
   // Grouped by category because that is the only axis a wall could filter on —
