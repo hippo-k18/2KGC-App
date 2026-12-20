@@ -121,12 +121,12 @@ export default async function PublishTicketsPage() {
       state: emailEnabled() ? 'pass' : 'fail',
       detail: emailEnabled() ? (
         <>
-          Receipts carry the claim code that turns a purchase into an app account.
+          Each buyer is emailed a confirmation with a link to their ticket.
         </>
       ) : (
         <>
           No email provider is connected, so a buyer gets a ticket and{' '}
-          <strong>no claim code</strong>.
+          <strong>no confirmation email</strong>.
         </>
       ),
     },

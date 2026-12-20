@@ -17,7 +17,7 @@ export const dynamic = 'force-dynamic';
  * before this ticketing system existed. A conference platform that cannot
  * express those is one an organizer keeps a spreadsheet beside — and the
  * spreadsheet is not in the ledger, does not print a badge, and does not send a
- * claim code.
+ * ticket confirmation.
  *
  * ── It issues a ticket against money nothing here can verify ────────────────
  *

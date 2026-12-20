@@ -36,7 +36,7 @@ import { db } from './firestore';
  *
  * ⚠️ A conference that emails people who asked it to stop gets its sending
  * domain blocked, and the damage lands on the *transactional* mail — receipts
- * and claim codes — not on the newsletter that caused it. So unsubscribed and
+ * and sign-in codes — not on the newsletter that caused it. So unsubscribed and
  * bounced addresses are removed from every audience this module resolves, and
  * the count of removals is returned so the screen can print it. A send that
  * quietly reaches 800 of 1,000 while reporting success is the worst available

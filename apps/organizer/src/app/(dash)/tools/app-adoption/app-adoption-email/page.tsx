@@ -1,9 +1,10 @@
 import Link from 'next/link';
-import { APP_DISTRIBUTION, publicSiteOrigin } from '@kgc/shared';
+import { APP_DISTRIBUTION } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { eventAnalytics } from '@/lib/exports';
 import { ROUTES } from '@/lib/nav';
 import { GapPanel, PageHeader, Panel, ProgressBar, StatTiles } from '../../../ui';
+import { NOT_IN_STORES_YET } from '../adoption-context';
 import { Snippet } from '../snippet';
 
 export const dynamic = 'force-dynamic';
@@ -30,7 +31,6 @@ export const dynamic = 'force-dynamic';
 export default async function AppAdoptionEmailPage() {
   await requireOrganizer();
   const a = await eventAnalytics();
-  const origin = publicSiteOrigin();
   const missing = a.ticketHolders - a.ticketHoldersSignedIn;
 
   const subject = 'Before KGC 2027: get the app';
@@ -47,9 +47,11 @@ It gives you:
 
 ${APP_DISTRIBUTION}
 
-Sign in with the email address you bought your ticket with.
+To sign in, enter the email address your ticket is under and we email you a six-digit code. You can also sign in with Google, or with Apple on an iPhone, if that account uses the same address. There is no password.
 
-Your ticket and claim code: ${origin}/tickets
+Then choose KGC 2027. Your badge is under Me, Show my badge.
+
+If your badge is not there, you may have signed in with a different address. Sign out and use the one your ticket confirmation was sent to.
 
 See you at Jay Conference Bryant Park,
 The KGC team`;
@@ -60,10 +62,16 @@ The KGC team`;
         title="App Adoption Email"
         info={
           <>
+            <strong>Do not send this yet</strong>
+            <p>
+              {NOT_IN_STORES_YET} The email tells people to download it there, so hold it until both
+              listings are public.
+            </p>
             <strong>This does not send</strong>
             <p>
               Copy the subject and body into your own mail tool. Analytics &amp; Exports has the
-              list of people who have not signed in.
+              list of people who have not signed in. If Code Access Control requires an event code,
+              add the code to the body, because the app asks for it after the first sign-in.
             </p>
           </>
         }

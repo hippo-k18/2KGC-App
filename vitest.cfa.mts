@@ -57,6 +57,8 @@ export default defineConfig({
         test: { ...shared, name: 'cfa-portal', include: ['tests/cfa/portal.test.ts', 'tests/cfa/rolling-portal.test.ts', 'tests/cfa/other-track-portal.test.ts', 'tests/cfa/call-text-portal.test.ts'] },
       },
       {
+        // `role-screens` renders the dashboard's own pages (T609).
+        oxc: { jsx: { runtime: 'automatic' } },
         resolve: {
           alias: [
             { find: /^server-only$/, replacement: empty },
@@ -81,6 +83,7 @@ export default defineConfig({
             'tests/cfa/track-scope.test.ts',
             'tests/cfa/committee-load.test.ts',
             'tests/cfa/draft-reminder.test.ts',
+            'tests/cfa/role-screens.test.ts',
           ],
         },
       },

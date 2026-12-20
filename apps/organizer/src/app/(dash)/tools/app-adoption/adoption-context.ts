@@ -28,3 +28,10 @@ import 'server-only';
  * eventually flips without checking what it gates.
  */
 export const EXPO_GO_URL = 'https://expo.dev/go';
+
+/**
+ * The warning on the App Adoption screens whose text sends people to get the
+ * app: App Download Button, App Adoption Email and Social Media. On the day both
+ * listings are public, delete this and the compiler names every tip to update.
+ */
+export const NOT_IN_STORES_YET = 'The app is not on the App Store or Google Play yet.';

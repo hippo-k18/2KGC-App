@@ -777,8 +777,8 @@ export function skippedPlaces(keys: PersonKeys): { place: PersonPlace; missing: 
  * Never written into an export file, even one going to the person themselves.
  *
  * `exports.ts` made this argument for the CSVs and it holds harder here: a QR
- * secret admits its holder at the door and a claim code signs them into the app
- * as that attendee. A subject access file is emailed, forwarded and left in a
+ * secret admits its holder at the door and a claim code does the same when typed
+ * at the check-in desk. A subject access file is emailed, forwarded and left in a
  * downloads folder, so a working credential inside it is a ticket anybody can
  * use. The hashes are here for a different reason — they are lookup keys that
  * invite joining data that should not be joined, and they tell the reader

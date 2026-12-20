@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { APP_DISTRIBUTION, publicSiteOrigin } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { GapPanel, PageHeader, Panel } from '../../../ui';
+import { NOT_IN_STORES_YET } from '../adoption-context';
 import { QrDownload, QrSymbol, Snippet } from '../snippet';
 
 export const dynamic = 'force-dynamic';
@@ -18,10 +19,9 @@ export const dynamic = 'force-dynamic';
  * the order confirmation told buyers to search the App Store, and
  * `APP_DISTRIBUTION` in `@kgc/shared` carries a long comment about it.
  *
- * So the snippets point at the tickets page, which carries the real route in one
- * sentence the owner changes in one place, and the QR below encodes the same
- * URL. On the day the app is listed, `APP_DISTRIBUTION` changes and every
- * snippet here changes with it.
+ * So the snippets point at the tickets page, and the QR below encodes the same
+ * URL. That page does not say how to get the app. On the day the app is listed,
+ * these links need pointing at the listings.
  */
 export default async function AppDownloadButtonPage() {
   await requireOrganizer();
@@ -42,8 +42,8 @@ export default async function AppDownloadButtonPage() {
           <>
             <strong>No store badges yet</strong>
             <p>
-              The app is not on the App Store or Google Play yet, so every button here links to the
-              tickets page, which explains how to install it.
+              {NOT_IN_STORES_YET} Every button here links to the tickets page, which sells tickets
+              and does not explain how to get the app.
             </p>
           </>
         }

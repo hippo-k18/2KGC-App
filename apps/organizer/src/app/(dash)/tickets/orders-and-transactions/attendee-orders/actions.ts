@@ -245,7 +245,7 @@ export async function markInvoicePaidAction(
   return {
     ok: true,
     message:
-      `Marked paid by ${actor}. Every attendee on the invoice now has a registration and ` +
-      'has been emailed their claim code. The money is still outstanding in Stripe.',
+      `Marked paid by ${actor}. Every attendee on the invoice now has a registration. ` +
+      'Email Log shows whether each ticket confirmation was sent. The money is still outstanding in Stripe.',
   };
 }

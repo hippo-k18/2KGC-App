@@ -146,7 +146,7 @@ export function ImportForm() {
             )}
             <label className="whova-checkbox-label" style={{ marginBottom: 10 }}>
               <input className="whova-checkbox-input" type="checkbox" name="sendEmails" defaultChecked />
-              <span>Email each new attendee their confirmation and claim code</span>
+              <span>Email each new attendee their confirmation</span>
             </label>
             <SubmitButton idle={`Import ${state.validCount} attendees`} busy="Importing…" />
           </form>

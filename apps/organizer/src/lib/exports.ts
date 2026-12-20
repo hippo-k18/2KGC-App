@@ -51,7 +51,7 @@ import { leaderboardCsv } from './gamification-core';
  * caterer, an AV company. So the columns are chosen rather than dumped:
  * `qrSecret` and `claimCode` appear in no export at all, because either one is
  * a working credential — the QR secret admits its holder at the door, and the
- * claim code signs them into the app as that attendee. An export that carried
+ * claim code does the same when typed at the check-in desk. An export that carried
  * them would turn a spreadsheet forwarded to a supplier into a set of usable
  * tickets.
  *

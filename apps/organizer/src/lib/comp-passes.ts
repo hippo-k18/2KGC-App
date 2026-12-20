@@ -242,8 +242,8 @@ export async function setComplimentaryPasses(input: {
  * Name one attendee against a sponsorship, and tell them.
  *
  * The email is the same one a buyer gets, at zero, because the pass *is* the
- * same thing a purchase produces and the claim code is the only way the holder
- * reaches the app. It is sent last and cannot throw upward:
+ * same thing a purchase produces, and the email carries the link to the
+ * holder's ticket. It is sent last and cannot throw upward:
  * `sendPurchaseConfirmation` records its own failures in `emailLog`, so a bad
  * address never undoes a registration that is already correct.
  */

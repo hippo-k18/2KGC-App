@@ -440,8 +440,8 @@ export async function AudienceConfirmationEmails({
           <>
             <strong>One set of templates, shared by every audience</strong>
             <p>
-              A {noun} purchase sends the same receipt as an attendee one, with the same claim
-              code. The wording cannot be edited from the dashboard yet.
+              A {noun} purchase sends the same receipt as an attendee one, with a link to the
+              ticket. Change the wording on 1.3 Confirmation Emails.
             </p>
           </>
         }
@@ -480,9 +480,9 @@ export async function AudienceConfirmationEmails({
           <strong>
             {failed.length} {failed.length === 1 ? 'receipt' : 'receipts'} did not reach the buyer.
           </strong>{' '}
-          Each failed row below names the reason. The buyer has paid and has no claim code, so
-          they cannot create their account until the address is corrected and the receipt is sent
-          again.
+          Each failed row below names the reason. The ticket is still saved, but the buyer has
+          not been sent the link to it. If the address is wrong, they cannot see the ticket in the
+          app until it is corrected.
         </Banner>
       )}
 
@@ -524,9 +524,9 @@ export async function AudienceConfirmationEmails({
           <li>
             <strong>No copy editor.</strong> The templates are TypeScript in{' '}
             <code>scripts/src/lib/email.ts</code>, shared by the website and this dashboard because
-            neither can import the other. They are code because the confirmation carries the claim
-            code that turns a purchase into an account, and a WYSIWYG editor over a message
-            containing a credential is a way to accidentally delete the credential.
+            neither can import the other. They are code because the confirmation carries the
+            buyer&rsquo;s private ticket link, and a WYSIWYG editor over it is a way to accidentally
+            delete the link. The wording around it is edited on 1.3 Confirmation Emails.
           </li>
           <li>
             <strong>No {noun}-specific content.</strong> A booth number, a load-in time or a

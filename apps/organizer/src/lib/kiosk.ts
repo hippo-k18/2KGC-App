@@ -391,8 +391,8 @@ export async function kioskConfirm(
 
 /**
  * A badge QR held up to the kiosk, or typed by a handheld scanner. Only a
- * `qrSecret` is accepted here: the six-character claim code is a sign-in
- * credential the desk may type, and an unattended screen is no place to guess
+ * `qrSecret` is accepted here: the six-character claim code is something
+ * the desk may type, and an unattended screen is no place to guess
  * one. Every scan is logged in `scanEvents`, as at the desk.
  */
 export async function kioskScan(ctx: KioskContext, code: string): Promise<KioskOutcome> {

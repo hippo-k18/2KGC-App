@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import type { SubmissionStatus } from '@kgc/shared';
 import { requireCfpAccess } from '@/lib/auth';
-import { canOpen, inCfpScope, splitScopeKey } from '@/lib/team-core';
+import { canOpen, inCfpScope, splitScopeKey, typesInScope } from '@/lib/team-core';
 import { listCalls, windowOf } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import { countSubmissions, listSubmissions, type SubmissionRow } from '@/lib/submissions';
@@ -87,14 +87,19 @@ export default async function SubmissionsPage({
   if (calls.length === 0) {
     return (
       <>
-        <PageHeader title="Submissions" links={[<Link key="b" href={CFA_BASE}>Call setup</Link>]} />
+        <PageHeader
+          title="Submissions"
+          links={open(CFA_BASE) ? [<Link key="b" href={CFA_BASE}>Call setup</Link>] : []}
+        />
         <Panel>
           <NotInputted
             what="call for abstracts"
             action={
-              <Link className="whova-btn-main primary" href={`${CFA_BASE}?new=1`}>
-                Create one
-              </Link>
+              open(CFA_BASE) ? (
+                <Link className="whova-btn-main primary" href={`${CFA_BASE}?new=1`}>
+                  Create one
+                </Link>
+              ) : undefined
             }
           />
         </Panel>
@@ -130,7 +135,9 @@ export default async function SubmissionsPage({
   // Past the close an Accept holds its email for E4, and the bulk confirm says so.
   const bulkHoldsE2 = cfpCall?.enabled ? holdE2ForClose(Date.now(), cfpCall.cfp, cfpCall.timeZone) : false;
   const trackName = new Map(tracks.map((t) => [t.id, t.name]));
-  const type = (call.sessionTypes as string[]).includes(one('type') ?? '') ? one('type') : undefined;
+  // Only the types a track owner has (T609); a `?type=` outside them is ignored.
+  const types = typesInScope(scope, call.sessionTypes, all);
+  const type = (types as string[]).includes(one('type') ?? '') ? one('type') : undefined;
 
   /*
    * The status the inbox reads (T249): open, accepted, details received,
@@ -271,6 +278,7 @@ export default async function SubmissionsPage({
           trackName={trackName}
           byTrack={call.askTrack}
           hasCriteria={call.rubric.length > 0}
+          canSetCriteria={open(`${CFA_BASE}/reviewers`)}
           rolling={Boolean(cfpCall?.enabled)}
           holdsE2={bulkHoldsE2}
         />
@@ -304,7 +312,7 @@ export default async function SubmissionsPage({
           <TypeFilter
             base={`${CFA_BASE}/submissions`}
             current={type}
-            types={call.sessionTypes}
+            types={types}
             params={{ call: callId, status: status === 'all' ? undefined : status, q: q || undefined }}
           />
         </div>
@@ -424,6 +432,7 @@ function RankingPanels({
   trackName,
   byTrack,
   hasCriteria,
+  canSetCriteria,
   rolling,
   holdsE2,
 }: {
@@ -433,6 +442,8 @@ function RankingPanels({
   /** False when the call does not ask for a track: one ranking for everything (T276). */
   byTrack: boolean;
   hasCriteria: boolean;
+  /** Whether this person can open Reviewers, where the criteria are set (T609). */
+  canSetCriteria: boolean;
   rolling?: boolean;
   holdsE2?: boolean;
 }) {
@@ -457,7 +468,14 @@ function RankingPanels({
       {!hasCriteria && (
         <Banner kind="warning">
           <strong>This call has no scoring criteria yet.</strong> Reviewers cannot score until it
-          does. Add them on the <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link> screen.
+          does.{' '}
+          {canSetCriteria ? (
+            <>
+              Add them on the <Link href={`${CFA_BASE}/reviewers`}>Reviewers</Link> screen.
+            </>
+          ) : (
+            'The program chair adds them.'
+          )}
         </Banner>
       )}
       {groups.map((g) => (

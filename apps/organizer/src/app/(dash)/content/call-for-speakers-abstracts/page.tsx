@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { requireCfpAdmin } from '@/lib/auth';
+import { requireCfpAccess, requireCfpAdmin } from '@/lib/auth';
 import { callUrl, listCalls, windowOf, type CallRow } from '@/lib/calls';
 import { listTrackOptions } from '@/lib/data';
 import { countSubmissions, listSubmissions } from '@/lib/submissions';
 import { currentReminder, reminderDates } from '@/lib/cfp-reminder-core';
 import { ROUTES } from '@/lib/nav';
+import { canOpen } from '@/lib/team-core';
 import { Banner, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../ui';
 import { CallForm } from './call-form';
 import { DraftReminder } from './draft-reminder';
@@ -53,6 +54,9 @@ export default async function CallForSpeakersPage({
   searchParams: Promise<{ new?: string; edit?: string }>;
 }) {
   await requireCfpAdmin();
+  const { access } = await requireCfpAccess();
+  // The agenda's screen, which a program chair cannot open (T609).
+  const showSessionManager = canOpen(access.roles, ROUTES.sessionManager);
   const { new: creating, edit } = await searchParams;
 
   const [calls, tracks] = await Promise.all([listCalls(), listTrackOptions()]);
@@ -138,9 +142,13 @@ export default async function CallForSpeakersPage({
           <Link key="r" href={`${CFA_BASE}/reviewers`}>
             Reviewers
           </Link>,
-          <Link key="m" href={ROUTES.sessionManager}>
-            Session Manager
-          </Link>,
+          ...(showSessionManager
+            ? [
+                <Link key="m" href={ROUTES.sessionManager}>
+                  Session Manager
+                </Link>,
+              ]
+            : []),
         ]}
       />
 

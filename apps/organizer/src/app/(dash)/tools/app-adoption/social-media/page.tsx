@@ -3,6 +3,7 @@ import { publicSiteOrigin } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import { eventAnalytics } from '@/lib/exports';
 import { GapPanel, PageHeader, Panel, StatTiles } from '../../../ui';
+import { NOT_IN_STORES_YET } from '../adoption-context';
 import { Snippet, eventWindow } from '../snippet';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +32,7 @@ export default async function SocialMediaPage() {
     },
     {
       label: 'Day one, morning',
-      text: `Doors are open at Jay Conference Bryant Park.\n\nBadge on your phone: open the KGC app, tap Me, then Badge.\n\n#KGC2027`,
+      text: `Doors are open at Jay Conference Bryant Park.\n\nBadge on your phone: open the KGC app, tap Me, then Show my badge.\n\n#KGC2027`,
     },
     {
       label: 'For speakers to share',
@@ -43,6 +44,15 @@ export default async function SocialMediaPage() {
     <>
       <PageHeader
         title="Social Media"
+        info={
+          <>
+            <strong>Hold the app posts for now</strong>
+            <p>
+              {NOT_IN_STORES_YET} Hold the posts about the app until both listings are public. The
+              tickets page they link to does not explain how to get it.
+            </p>
+          </>
+        }
         links={[
           <Link key="e" href="/tools/app-adoption/app-adoption-email">
             Adoption email

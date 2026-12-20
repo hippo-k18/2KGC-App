@@ -182,7 +182,7 @@ export function ManualOrderForm({
           <span>Do not send a confirmation. They have already been told</span>
         </label>
         <p className="muted" style={{ fontSize: 12 }}>
-          The confirmation carries the claim code they need to get into the app.
+          The confirmation has their order details and a link to their ticket.
         </p>
       </div>
 

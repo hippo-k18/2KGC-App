@@ -27,12 +27,9 @@ import { qrPath } from './qr';
  * without first changing this file and reading this comment.
  *
  * `claimCode` is absent for a related reason and it is a decision, not an
- * oversight. `RegistrationDoc.claimCode` describes itself as printable on a
- * badge, but it is a **sign-in** credential while `qrSecret` grants attendance
- * and nothing else. Printing both on one piece of card collapses the separation
- * the two fields exist to maintain: photograph that badge and you are not
- * merely checked in as somebody, you are signed in as them. The accepted threat
- * in AGENTS.md is the first and explicitly not the second.
+ * oversight: the owner took it off every ticket and badge on 2026-09-26. It no
+ * longer signs anybody in to the app. The check-in desk and the lead scanner
+ * still accept one typed by hand.
  */
 
 export interface BadgeRow {

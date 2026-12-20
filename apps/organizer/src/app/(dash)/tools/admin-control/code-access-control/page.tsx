@@ -13,11 +13,12 @@ export const dynamic = 'force-dynamic';
  *
  * ── The app asks for the code. It is not what lets anybody in ───────────────
  *
- * Whova's event code is how an attendee proves they belong when the guest list
- * is loose. Ours is not loose: the gate is the `registered` custom claim, minted
- * only for people who hold a ticket, and `firestore.rules` reads it on every
- * request. A shared code is *weaker* than what already runs — one string, known
- * to a thousand people, that leaks the first time somebody photographs a slide.
+ * The gate is the `registered` custom claim, which `firestore.rules` reads on
+ * every request. A purchase on the website stamps it when the order is paid
+ * (`apps/web/src/lib/app-account-core.ts`), and every app sign-in stamps it when
+ * it is missing (`ensureAppAccount` in `scripts/src/lib/app-sign-in.ts`), for any
+ * proven address, ticket or not (T477). So comps, hand-adds and imports, which
+ * write only a registration, need no step by the team either (T609).
  *
  * So the app prompts for it once, at first sign-in, and records the answer on
  * the attendee's own profile; `firestore.rules` does not read the code and must
@@ -37,12 +38,12 @@ export default async function CodeAccessControlPage() {
           <>
             <strong>The event code is not what lets people in</strong>
             <p>
-              Only ticket holders can open the app. The code is asked for once, the first time
-              somebody signs in, and it is a welcome step rather than a lock.
+              Anybody who signs in can open the app, with or without a ticket. When the code is
+              required, the app asks for it once, after the first sign-in. It is a welcome step
+              rather than a lock.
             </p>
             <p>
-              Only people who already hold a ticket can read it in the app, and nothing else
-              checks it. Treat it as something you announce, not as a password.
+              Nothing else checks the code. Treat it as something you announce, not as a password.
             </p>
           </>
         }
@@ -75,29 +76,21 @@ export default async function CodeAccessControlPage() {
       <Panel style={{ marginTop: 16 }}>
         <h2 style={{ fontSize: 15, marginTop: 0 }}>How an attendee gets in</h2>
         <ol className="muted" style={{ fontSize: 13, lineHeight: 1.8, paddingLeft: 18, marginBottom: 0 }}>
-          <li>They buy a ticket with their email address.</li>
           <li>
-            They sign in to the app with that same address and enter the <strong>claim code</strong>{' '}
-            from their confirmation email. That code is personal. It is not the event code above.
+            They go on the attendee list: they buy a ticket, get a complimentary pass, or are added
+            by hand or imported.
           </li>
-          <li>Their account is given access to the app.</li>
+          <li>
+            They sign in to the app with the email address on their ticket, using a six-digit code we
+            email them, Google or Apple.
+          </li>
+          <li>
+            The app opens for them straight away, or once they type the event code if it is required.
+          </li>
         </ol>
-        {/*
-          Kept on the page rather than moved into the `info` tip, because it is
-          not a caveat about the software — it is a step somebody on the team
-          has to actually perform before an attendee can read anything. An
-          organizer who does not know this waits for a claim that is never
-          minted while the attendee stands there.
-
-          The trigger that would do it automatically is written and tested; it
-          is undeployed pending one IAM grant (`iam.serviceAccounts.ActAs`,
-          OWNER-ACTIONS.md §3). That is neither the Blaze plan nor the old
-          `serviceusage` 403 Both of those are resolved… and this line said
-          "Blaze" until it was corrected.
-        */}
         <p className="muted" style={{ fontSize: 12, marginTop: 12, marginBottom: 0 }}>
-          ⚠️ Step 3 is done by hand today. Until someone on the team has done it, a new attendee
-          cannot read anything in the app.
+          Access is automatic, so there is nothing for the team to do. Somebody without a ticket can
+          sign in too, but has no badge and is not on the attendee list.
         </p>
       </Panel>
 
