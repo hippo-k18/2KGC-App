@@ -53,6 +53,24 @@ export function criterionVersion(c: Pick<RubricCriterionDef, 'label' | 'descript
     .slice(0, 16);
 }
 
+/**
+ * `criterionVersion()` of what an edit form showed, posted as `seen`: a JSON
+ * object of the boxes' text (`criteria-forms.tsx`). '' when it is missing or
+ * malformed, which no stored criterion matches, so the save is refused.
+ */
+export function seenVersion(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  try {
+    const seen = JSON.parse(raw) as Record<string, unknown>;
+    const text = (k: string) => (typeof seen[k] === 'string' ? (seen[k] as string).trim() : null);
+    const [label, description, min, max] = [text('label'), text('description'), text('min'), text('max')];
+    if (label === null || description === null || !min || !max) return '';
+    return criterionVersion({ label, description, min: Number(min), max: Number(max) });
+  } catch {
+    return '';
+  }
+}
+
 async function readCall(callId: string) {
   const ref = db().collection(COLLECTIONS.calls).doc(callId);
   const snap = await ref.get();

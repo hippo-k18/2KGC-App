@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, type FormEvent } from 'react';
 import type { RubricCriterionDef } from '@kgc/shared';
 import {
   Field,
@@ -22,6 +22,9 @@ import {
   sendInvitationAction,
 } from './actions';
 
+/** The boxes a stale-save check compares, by `name`. */
+const SEEN_FIELDS = ['label', 'min', 'max', 'description'];
+
 /**
  * One scoring criterion: add a new one, or edit the one passed in.
  *
@@ -32,25 +35,41 @@ import {
 export function CriterionForm({
   callId,
   existing,
-  version: openedAt = '',
   locked,
 }: {
   callId: string;
   existing?: RubricCriterionDef;
-  /**
-   * `criterionVersion()` of `existing` when the page was rendered. Held from
-   * the first render, not followed: a later render brings the new version but
-   * leaves the typed text alone, and the save must still be checked against
-   * what the person was looking at (T619). Their own save moves it on.
-   */
-  version?: string;
   locked?: boolean;
 }) {
-  const [version, setVersion] = useState(openedAt);
+  /*
+   * What the person was looking at, field by field, sent as `seen` so the
+   * server can refuse a save made over somebody else's later edit (T619).
+   *
+   * A page refresh hands this form new values. React moves an untouched box
+   * on to them and leaves a box the person has typed in alone. So a box's
+   * "seen" value is what it showed when they started typing in it, and an
+   * untouched box's is what it shows now. Their own save resets it.
+   */
+  const before = useRef<Record<string, string>>({});
+  const noteFirstEdit = (e: FormEvent<HTMLFormElement>) => {
+    const box = e.target as HTMLInputElement;
+    if (SEEN_FIELDS.includes(box.name) && !(box.name in before.current)) {
+      before.current[box.name] = box.defaultValue;
+    }
+  };
+  const writeSeen = (e: FormEvent<HTMLFormElement>) => {
+    const form = e.currentTarget;
+    const seen: Record<string, string> = {};
+    for (const name of SEEN_FIELDS) {
+      const box = form.elements.namedItem(name) as HTMLInputElement | null;
+      seen[name] = before.current[name] ?? box?.value ?? '';
+    }
+    (form.elements.namedItem('seen') as HTMLInputElement).value = JSON.stringify(seen);
+  };
   const [state, action] = useFormAction(saveCriterionAction, {}, {
     resetOnSuccess: !existing,
-    onSuccess: (s) => {
-      if (s.version) setVersion(s.version);
+    onSuccess: () => {
+      before.current = {};
     },
   });
   const [removed, remove] = useFormAction(deleteCriterionAction, {});
@@ -61,10 +80,10 @@ export function CriterionForm({
     // are on the screen four times over.
     <FieldIdScope scope={`criterion-${existing?.id ?? 'new'}`}>
       <>
-        <ActionForm run={action}>
+        <ActionForm run={action} onInput={existing ? noteFirstEdit : undefined} onSubmitCapture={existing ? writeSeen : undefined}>
           <input type="hidden" name="callId" value={callId} />
           {existing && <input type="hidden" name="id" value={existing.id} />}
-          {existing && <input type="hidden" name="version" value={version} />}
+          {existing && <input type="hidden" name="seen" defaultValue="" />}
           <FormBanner state={state} />
           <FormGrid>
             <Field

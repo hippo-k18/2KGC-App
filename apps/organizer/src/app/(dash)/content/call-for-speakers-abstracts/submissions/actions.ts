@@ -19,6 +19,7 @@ import { recordError } from '@/lib/errors';
 import type { FormState } from '../../../form';
 import { editedEmailFrom } from '../edited-email';
 import { CFA_BASE } from '../routes';
+import { confirmedExactly } from './bulk-confirm';
 
 /**
  * The decisions.
@@ -158,13 +159,13 @@ export async function bulkDecideAction(_prev: FormState, formData: FormData): Pr
       const unique = [...new Set(ids)].slice(0, 200);
       /*
        * On the rolling review Accept emails every author at once, whatever
-       * any box says (T262). The bar asks first, "N authors will be
-       * emailed", and posts the N it showed; a different count means the
-       * ticks changed since, and nothing is sent.
+       * any box says (T262). The bar asks first and names who will be
+       * accepted, and posts those ids; if the ticks are not exactly those,
+       * they changed since, and nothing is sent (T619).
        */
-      if (verdict === 'accept' && Number(formData.get('confirmCount')) !== unique.length) {
+      if (verdict === 'accept' && !confirmedExactly(unique, formData.getAll('confirmIds').map(String))) {
         return {
-          error: `Confirm first: accepting ${unique.length} submission${unique.length === 1 ? '' : 's'} emails ${unique.length === 1 ? 'its author' : 'each author'}. Nothing was changed.`,
+          error: `The ticked submissions are not the ones you confirmed. Press Accept ticked again to check who will be emailed. Nothing was changed.`,
         };
       }
       let done = 0;

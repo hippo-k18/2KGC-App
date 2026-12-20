@@ -598,6 +598,7 @@ export default async function SpeakerManagerPage({
             ]}
             sort={sort}
             empty="Nothing here yet"
+            rowKeys={pageRows.map((s) => s.id)}
             rows={pageRows.map((s) => [
               <span key="pick">
                 <AnnounceCheckbox id={s.id} name={s.name} />

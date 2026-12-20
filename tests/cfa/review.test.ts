@@ -48,7 +48,7 @@ import {
   sendInvitation,
   setReviewerStatus,
 } from '@/lib/reviewers';
-import { applyDefaultRubric, criterionVersion, deleteCriterion, moveCriterion, saveCriterion } from '@/lib/rubric';
+import { applyDefaultRubric, criterionVersion, deleteCriterion, moveCriterion, saveCriterion, seenVersion } from '@/lib/rubric';
 import { decideMany, decideSubmission, getSubmission } from '@/lib/submissions';
 
 beforeAll(() => {
@@ -202,6 +202,20 @@ describe('the scoring criteria', () => {
     const stale = await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'Relevance to the field', min: 1, max: 5, version: mine, actor: ACTOR });
     expect(stale).toEqual({ ok: false, error: expect.stringContaining('changed since you opened it') });
     expect((await rubricNow()).find((c) => c.id === 'relevance')!.label).toBe('Fit for KGC');
+  });
+
+  it('checks a form save against what its boxes showed (`seen`)', async () => {
+    await createCall();
+    const stored = (await rubricNow()).find((c) => c.id === 'relevance') as unknown as {
+      label: string; description?: string; min: number; max: number;
+    };
+    const shown = { label: ` ${stored.label} `, description: stored.description ?? '', min: String(stored.min), max: String(stored.max) };
+    expect(seenVersion(JSON.stringify(shown))).toBe(await opened('relevance'));
+    expect(seenVersion(JSON.stringify({ ...shown, label: 'Something else' }))).not.toBe(await opened('relevance'));
+    for (const bad of [undefined, '', 'not json', '{}', JSON.stringify({ label: 'Relevance' })]) expect(seenVersion(bad)).toBe('');
+
+    const ok = await saveCriterion({ callId: CALL_ID, id: 'relevance', label: 'Fit', min: 1, max: 5, version: seenVersion(JSON.stringify(shown)), actor: ACTOR });
+    expect(ok.ok).toBe(true);
   });
 
   it('refuses a save with no version or a made-up one', async () => {

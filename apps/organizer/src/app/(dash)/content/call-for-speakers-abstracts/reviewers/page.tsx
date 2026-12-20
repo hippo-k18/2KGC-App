@@ -9,7 +9,7 @@ import {
   reviewerInvitesAvailable,
   reviewerLink,
 } from '@/lib/reviewers';
-import { criterionVersion, submittedReviewCount } from '@/lib/rubric';
+import { submittedReviewCount } from '@/lib/rubric';
 import { listSubmissions } from '@/lib/submissions';
 import { Banner, NotInputted, PageHeader, Panel, StatTiles, Table, Tag } from '../../../ui';
 import { ConfirmButton } from '../../../form';
@@ -219,7 +219,6 @@ export default async function ReviewersPage({
                         <CriterionForm
                           callId={call.id}
                           existing={c}
-                          version={criterionVersion(c)}
                           locked={scored > 0}
                         />
                       </div>
@@ -250,6 +249,7 @@ export default async function ReviewersPage({
               { key: 's', label: 'Status', className: 'cell-sm' },
               { key: 'x', label: '', className: 'cell-md' },
             ]}
+            rowKeys={reviewers.map((r) => r.id)}
             rows={reviewers.map((r) => [
               <span key="n">
                 <strong>{r.name}</strong>

@@ -16,15 +16,31 @@ import { act, type ReactNode } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const saved: FormData[] = [];
+const decided: FormData[] = [];
 vi.mock('@/app/(dash)/content/call-for-speakers-abstracts/reviewers/actions', () => ({
-  saveCriterionAction: vi.fn(),
+  saveCriterionAction: vi.fn(async (_prev: unknown, data: FormData) => {
+    saved.push(data);
+    return {};
+  }),
   deleteCriterionAction: vi.fn(),
   defaultCriteriaAction: vi.fn(),
   sendInvitationAction: vi.fn(),
 }));
+vi.mock('@/app/(dash)/content/call-for-speakers-abstracts/submissions/actions', () => ({
+  bulkDecideAction: vi.fn(async (_prev: unknown, data: FormData) => {
+    decided.push(data);
+    return {};
+  }),
+}));
 
 import { Table } from '@/app/(dash)/ui';
 import { CriterionForm } from '@/app/(dash)/content/call-for-speakers-abstracts/reviewers/criteria-forms';
+import {
+  BulkDecisionBar,
+  RowCheckbox,
+} from '@/app/(dash)/content/call-for-speakers-abstracts/submissions/bulk-decision';
+import { confirmedExactly } from '@/app/(dash)/content/call-for-speakers-abstracts/submissions/bulk-confirm';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -107,17 +123,39 @@ describe('Table rowKeys', () => {
 describe('the rubric edit form', () => {
   const crit = { id: 'relevance', label: 'Relevance', min: 1, max: 5, order: 0 };
 
-  it('sends the version it was opened at, not a newer one a later render brings', async () => {
-    await render(<CriterionForm callId="call" existing={crit} version="v-opened" />);
-    const version = () => (host.querySelector('input[name="version"]') as HTMLInputElement | null)?.value;
-    expect(version()).toBe('v-opened');
-    // The page re-renders after an action elsewhere; the typed text stays, so the version must too.
-    await render(<CriterionForm callId="call" existing={{ ...crit, label: 'Changed elsewhere' }} version="v-new" />);
-    expect(version()).toBe('v-opened');
+  const box = (name: string) => host.querySelector(`input[name="${name}"]`) as HTMLInputElement;
+  /** Type into a box the way a person does: the value changes and an input event bubbles. */
+  const type = (name: string, text: string) =>
+    act(() => {
+      box(name).value = text;
+      box(name).dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  const save = async () => {
+    saved.length = 0;
+    await act(async () => box('label').form!.requestSubmit());
+    return JSON.parse(String(saved[0].get('seen')));
+  };
+
+  it('sends what an untouched box shows now, after a refresh brought someone else’s edit', async () => {
+    await render(<CriterionForm callId="call" existing={crit} />);
+    await render(<CriterionForm callId="call" existing={{ ...crit, label: 'Changed elsewhere', description: 'New words' }} />);
+    // A browser moves an untouched box on to the new value (jsdom may not). Either way the save is
+    // checked against what each untouched box shows at the moment of saving.
+    const shown = Object.fromEntries(['label', 'min', 'max', 'description'].map((n) => [n, box(n).value]));
+    expect(await save()).toEqual(shown);
+  });
+
+  it('sends what a box showed when the person started typing in it', async () => {
+    await render(<CriterionForm callId="call" existing={crit} />);
+    await type('label', 'My new name');
+    await render(<CriterionForm callId="call" existing={{ ...crit, label: 'Changed elsewhere' }} />);
+    expect(box('label').value).toBe('My new name');
+    // They never saw "Changed elsewhere" in that box, so the save must be checked against "Relevance".
+    expect((await save()).label).toBe('Relevance');
   });
 
   it('asks before removing a criterion', async () => {
-    await render(<CriterionForm callId="call" existing={crit} version="v" />);
+    await render(<CriterionForm callId="call" existing={crit} />);
     const remove = [...host.querySelectorAll('button[type="submit"]')].find((b) =>
       /remove/i.test(b.textContent ?? ''),
     )!;
@@ -131,7 +169,41 @@ describe('the rubric edit form', () => {
 
   it('carries no version when adding', async () => {
     await render(<CriterionForm callId="call" />);
-    expect(host.querySelector('input[name="version"]')).toBeNull();
+    expect(host.querySelector('input[name="seen"]')).toBeNull();
+  });
+});
+
+describe('rolling Accept', () => {
+  it('is confirmed for the exact ids, not their number', () => {
+    expect(confirmedExactly(['a', 'b'], ['b', 'a'])).toBe(true);
+    expect(confirmedExactly(['a', 'c'], ['a', 'b'])).toBe(false);
+    expect(confirmedExactly(['a'], ['a', 'b'])).toBe(false);
+    expect(confirmedExactly([], [])).toBe(false);
+  });
+
+  it('names who will be accepted and posts their ids', async () => {
+    await render(
+      <>
+        <RowCheckbox id="sub_1" title="Graphs in finance" />
+        <RowCheckbox id="sub_2" title="Ontology drift" />
+        <BulkDecisionBar selectable={2} rolling />
+      </>,
+    );
+    const boxes = host.querySelectorAll<HTMLInputElement>('input[name="ids"]');
+    boxes[1].checked = true;
+    const press = (label: RegExp) =>
+      act(async () => {
+        [...host.querySelectorAll('button')].find((b) => label.test(b.textContent ?? ''))!.click();
+      });
+    await press(/^Accept ticked$/);
+    expect(host.querySelector('[aria-label="Submissions to accept"]')!.textContent).toBe('Ontology drift');
+
+    decided.length = 0;
+    await act(async () => (host.querySelector('form#bulk-decide') as HTMLFormElement).requestSubmit(
+      [...host.querySelectorAll('button')].find((b) => /Accept and email 1/.test(b.textContent ?? ''))!,
+    ));
+    expect(decided[0].getAll('confirmIds')).toEqual(['sub_2']);
+    expect(decided[0].getAll('ids')).toEqual(['sub_2']);
   });
 });
 
@@ -162,6 +234,8 @@ describe('every table that had the bug passes record ids', () => {
     ['content/call-for-speakers-abstracts/submissions/page.tsx', 'rows={g.rows.map(', 'rowKeys={g.rows.map((r) => r.id)}'],
     ['attendees/manage-attendees/attendees/page.tsx', 'rows={pageRows.map((a) =>', 'rowKeys={pageRows.map((a) =>'],
     ['attendees/categories/page.tsx', 'rows={pageRows.map((a) =>', 'rowKeys={pageRows.map((a) => a.registrationId ?? a.email)}'],
+    ['content/speaker-center/speaker-manager/page.tsx', 'rows={pageRows.map((s) => [', 'rowKeys={pageRows.map((s) => s.id)}'],
+    ['content/call-for-speakers-abstracts/reviewers/page.tsx', 'rows={reviewers.map((r) => [', 'rowKeys={reviewers.map((r) => r.id)}'],
   ];
 
   it.each(cases)('%s: %s', (file, rows, keys) => {
