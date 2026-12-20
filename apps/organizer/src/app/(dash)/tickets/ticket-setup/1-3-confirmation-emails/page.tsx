@@ -32,12 +32,11 @@ export const dynamic = 'force-dynamic';
  * by `apps/web` and this dashboard because neither can import the other. They
  * are code because the confirmation is not a newsletter: it carries the
  * capability-token order link, and a WYSIWYG editor over a message containing a
- * credential is a way to accidentally delete the credential. Editing copy
- * therefore means editing the file and deploying.
+ * credential is a way to accidentally delete the credential. The wording
+ * and an added message are edited on this screen and need no deploy (below);
+ * only the fixed parts mean editing the file and deploying.
  *
- * That is a real limitation, not a virtue, and it is stated as one below.
- *
- * ── The one editable part (T474) ────────────────────────────────────────────
+ * ── The added message (T474) ────────────────────────────────────────────
  *
  * Organizers can add a message and a button to the ticket confirmation, in
  * its own block under the order details, and switch it on and off. The rest

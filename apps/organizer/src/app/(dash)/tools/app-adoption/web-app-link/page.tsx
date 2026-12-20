@@ -32,7 +32,7 @@ export default async function WebAppLinkPage() {
   const browsable = [
     { what: 'The full agenda', path: '/agenda', note: 'same sessions, tracks and speakers as the app' },
     { what: 'Speakers', path: '/speakers', note: 'same profiles as the app' },
-    { what: 'Tickets and how to get the app', path: '/tickets', note: 'where an attendee starts' },
+    { what: 'Tickets', path: '/tickets', note: 'where somebody buys a ticket' },
   ];
 
   return (

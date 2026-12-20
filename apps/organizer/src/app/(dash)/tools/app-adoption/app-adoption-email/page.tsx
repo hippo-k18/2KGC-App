@@ -4,6 +4,7 @@ import { requireOrganizer } from '@/lib/auth';
 import { eventAnalytics } from '@/lib/exports';
 import { ROUTES } from '@/lib/nav';
 import { GapPanel, PageHeader, Panel, ProgressBar, StatTiles } from '../../../ui';
+import { NOT_IN_STORES_YET } from '../adoption-context';
 import { Snippet } from '../snippet';
 
 export const dynamic = 'force-dynamic';
@@ -61,6 +62,11 @@ The KGC team`;
         title="App Adoption Email"
         info={
           <>
+            <strong>Do not send this yet</strong>
+            <p>
+              {NOT_IN_STORES_YET} The email tells people to download it there, so hold it until both
+              listings are public.
+            </p>
             <strong>This does not send</strong>
             <p>
               Copy the subject and body into your own mail tool. Analytics &amp; Exports has the
