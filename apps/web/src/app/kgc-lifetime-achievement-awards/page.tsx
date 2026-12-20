@@ -82,20 +82,21 @@ const CURRENT = {
 const VOTE = {
   year: 2027,
   formUrl: 'https://docs.google.com/forms/d/e/1FAIpQLSeE7JkOutvoHI8UgM3wr9AhUJH_lndYeuI7UiKLibtDdkpnuQ/viewform',
+  // Each nominee's page is the one the team linked in the announcement and the form (2026-12-11).
   nominees: [
-    'Jans Aasman',
-    'Molham Aref',
-    'Sören Auer',
-    'David Bader',
-    'Oscar Corcho',
-    'Pat Hayes',
-    'Pascal Hitzler',
-    'Ian Horrocks',
-    'Atanas Kiryakov',
-    'Dave McComb',
-    'Andy Seaborne',
-    'Evren Sirin',
-    'Frank van Harmelen',
+    { name: 'Jans Aasman', href: 'https://franz.com/about/bios/jaasman.lhtml' },
+    { name: 'Molham Aref', href: 'https://www.linkedin.com/in/molham/' },
+    { name: 'Sören Auer', href: 'https://www.linkedin.com/in/soerenauer' },
+    { name: 'David Bader', href: 'https://davidbader.net/' },
+    { name: 'Oscar Corcho', href: 'https://oeg.fi.upm.es/index.php/en/teachers/11-ocorcho/index.html' },
+    { name: 'Pat Hayes', href: 'https://www.wikidata.org/wiki/Q7143532' },
+    { name: 'Pascal Hitzler', href: 'https://www.linkedin.com/in/pascalhitzler/' },
+    { name: 'Ian Horrocks', href: 'https://en.wikipedia.org/wiki/Ian_Horrocks' },
+    { name: 'Atanas Kiryakov', href: 'https://graphwise.ai/author/atanas-kiryakov/' },
+    { name: 'Dave McComb', href: 'https://www.linkedin.com/in/davemccomb/' },
+    { name: 'Andy Seaborne', href: 'https://uk.linkedin.com/in/andyseaborne' },
+    { name: 'Evren Sirin', href: 'https://www.stardog.com/company/about/' },
+    { name: 'Frank van Harmelen', href: 'https://www.cs.vu.nl/~frankh/' },
   ],
 };
 
@@ -236,7 +237,11 @@ export default async function AwardsPage() {
           <p style={{ textAlign: 'center', marginBottom: 26 }}>Voting is open. This year&rsquo;s nominees are:</p>
           <ul className="lta-nominees">
             {VOTE.nominees.map((n) => (
-              <li key={n}>{n}</li>
+              <li key={n.name}>
+                <a href={n.href} target="_blank" rel="noopener noreferrer">
+                  {n.name}
+                </a>
+              </li>
             ))}
           </ul>
           <div style={{ marginTop: 34 }}>

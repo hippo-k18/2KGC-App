@@ -11126,3 +11126,11 @@ body:has([data-home-venue]) .venue-home {
   line-height: 2;
 }
 .lta-nominees li { break-inside: avoid; }
+.lta-nominees a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.lta-nominees a:hover,
+.lta-nominees a:focus-visible { text-decoration-thickness: 2px; }
