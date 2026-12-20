@@ -515,17 +515,18 @@ export const SETTINGS_REGISTER: Register = {
       readers: ["app"],
       /*
        * ⚠️ `live` here means "the app asks for it", NOT "it keeps anyone out".
-       * The real gate is still the `registered` claim, minted only for ticket
-       * holders and checked on every request; one string a thousand people know
-       * is weaker than what already runs, so firestore.rules does not look at
-       * this field and must not be made to. The prompt is a front door on a
-       * building whose locks are elsewhere, and it is worth having for the
-       * reason a front door is: it is what an organizer reads out from a stage.
+       * The real gate is still the `registered` claim, checked on every request.
+       * Anybody who signs in gets it, with or without a ticket (T477). One
+       * string a thousand people know is weaker than that, so firestore.rules
+       * does not look at this field and must not be made to. The prompt is a
+       * front door on a building whose locks are elsewhere, and it is worth
+       * having for the reason a front door is: it is what an organizer reads
+       * out from a stage.
        */
       why:
-        "The app asks for the code once, at first sign-in, when one is set. It is a " +
-        "prompt rather than a lock: the ticket claim is the gate, and the rules do not " +
-        "read this field.",
+        "The app asks for the code once, after the first sign-in, when it is required. It is " +
+        "a prompt rather than a lock: anybody who signs in has access, with or without a " +
+        "ticket, and the rules do not read this field.",
     },
     codeRequired: {
       status: "live",

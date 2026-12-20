@@ -118,7 +118,7 @@ export function IssuePassForm({
       <CheckboxField
         name="notify"
         label="Email them their ticket"
-        description="The same confirmation a buyer gets, at zero. It carries the claim code that signs them into the app."
+        description="The same confirmation a buyer gets, at zero. It has a link to their ticket."
         defaultChecked
       />
 

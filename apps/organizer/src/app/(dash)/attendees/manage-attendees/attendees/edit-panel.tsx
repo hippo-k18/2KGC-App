@@ -247,7 +247,7 @@ export function EditPanel({
         {hidden(a.registrationId)}
         <FormBanner state={sent} />
         <p className="body-2">
-          The confirmation email has their claim code and a link to their badge.
+          The confirmation email has a link to their ticket.
           {emailReady ? '' : ' Email is not set up yet, so it will not be sent.'}
         </p>
         <SubmitButton variant="secondary" pendingLabel="Sending…" disabled={!emailReady}>

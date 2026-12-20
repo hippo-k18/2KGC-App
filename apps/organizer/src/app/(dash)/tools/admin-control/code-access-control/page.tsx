@@ -84,7 +84,9 @@ export default async function CodeAccessControlPage() {
             They sign in to the app with the email address on their ticket, using a six-digit code we
             email them, Google or Apple.
           </li>
-          <li>The app opens for them straight away.</li>
+          <li>
+            The app opens for them straight away, or once they type the event code if it is required.
+          </li>
         </ol>
         <p className="muted" style={{ fontSize: 12, marginTop: 12, marginBottom: 0 }}>
           Access is automatic, so there is nothing for the team to do. Somebody without a ticket can
