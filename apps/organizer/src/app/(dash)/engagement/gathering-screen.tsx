@@ -230,7 +230,7 @@ export async function GatheringScreen({
               )}
               {g.status !== 'cancelled' && (
                 <div style={{ marginTop: 8 }}>
-                  <PlaceForm kind={kind} gathering={g} />
+                  <PlaceForm key={g.id} kind={kind} gathering={g} />
                 </div>
               )}
             </div>,

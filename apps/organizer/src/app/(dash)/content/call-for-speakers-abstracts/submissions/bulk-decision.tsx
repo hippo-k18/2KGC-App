@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   CheckboxField,
   FormActions,
@@ -53,6 +54,9 @@ export function BulkDecisionBar({
   const [nothingTicked, setNothingTicked] = useState(false);
   // A finished press, either way, closes the question.
   useEffect(() => setConfirming(null), [state]);
+  // So does a page, sort, tab or filter change: the rows it named have gone (T619).
+  const query = useSearchParams()?.toString() ?? '';
+  useEffect(() => setConfirming(null), [query]);
 
   const ticked = () =>
     [...document.querySelectorAll<HTMLInputElement>(`input[name="ids"][form="${BULK_FORM_ID}"]:checked`)].map(

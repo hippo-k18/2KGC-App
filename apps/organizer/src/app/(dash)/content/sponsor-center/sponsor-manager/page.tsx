@@ -587,7 +587,7 @@ export default async function SponsorManagerPage({
                 {selfOnboarding ? (
                   <>
                     <h2 className="section-header" style={{ marginTop: 28 }}>Onboarding</h2>
-                    <SponsorOnboardingPanel
+                    <SponsorOnboardingPanel key={editing.id}
                       sponsorId={editing.id}
                       invites={invites.filter((i) => i.sponsorId === editing.id).map((r) => inviteView(r, now))}
                       contactEmail={editing.contactEmail}
@@ -602,14 +602,14 @@ export default async function SponsorManagerPage({
                   Ticked sessions show &ldquo;Sponsored by {editing.name}&rdquo; with their logo on the agenda, the
                   session screen and Watch.
                 </p>
-                <SponsorSessionsForm sponsorId={editing.id} sessions={sessionChoices} sponsorNames={sponsorNames} />
+                <SponsorSessionsForm key={editing.id} sponsorId={editing.id} sessions={sessionChoices} sponsorNames={sponsorNames} />
 
                 <h2 className="section-header" style={{ marginTop: 28 }}>Sponsor message</h2>
                 <p className="body-2" style={{ marginTop: 0 }}>
                   A short message from {editing.name}. People with the app open see it as a banner at the top of the
                   screen, once, and it stays in the announcements list. It is not sent as a push notification.
                 </p>
-                <SponsorMessageForm sponsorId={editing.id} disabled={Boolean(editing.archivedAt || editing.hidden)} />
+                <SponsorMessageForm key={editing.id} sponsorId={editing.id} disabled={Boolean(editing.archivedAt || editing.hidden)} />
 
                 <h2 className="section-header" style={{ marginTop: 28 }}>Lead retrieval</h2>
                 <p className="body-2" style={{ marginTop: 0 }}>
@@ -624,7 +624,7 @@ export default async function SponsorManagerPage({
                 <StaffAppTable staff={staff} access={staffAccess} />
 
                 <h3 style={{ fontSize: 14, marginTop: 20 }}>Questions for each lead</h3>
-                <LeadSettingsForm
+                <LeadSettingsForm key={editing.id}
                   sponsorId={editing.id}
                   qualifiers={leadSettings?.qualifiers ?? []}
                   tags={leadSettings?.tags ?? []}
@@ -648,7 +648,7 @@ export default async function SponsorManagerPage({
                 <LeadsTable leads={leads} qualifiers={leadSettings?.qualifiers ?? []} timeZone={timeZone} />
 
                 <h2 className="section-header" style={{ marginTop: 28 }}>Archive</h2>
-                <ArchiveSponsorForm sponsorId={editing.id} archived={Boolean(editing.archivedAt)} />
+                <ArchiveSponsorForm key={editing.id} sponsorId={editing.id} archived={Boolean(editing.archivedAt)} />
               </>
             ) : null}
           </>

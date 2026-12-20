@@ -45,10 +45,10 @@ export const dynamic = 'force-dynamic';
 export default async function ReviewersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ call?: string }>;
+  searchParams: Promise<{ call?: string; removed?: string }>;
 }) {
   await requireCfpAdmin();
-  const { call: callParam } = await searchParams;
+  const { call: callParam, removed } = await searchParams;
 
   const [reviewers, tracks, calls] = await Promise.all([
     listReviewers(),
@@ -122,6 +122,9 @@ export default async function ReviewersPage({
         ]}
       />
 
+      {/* A fixed sentence, so a link cannot put words of its own on this page. */}
+      {removed === '1' && <Banner kind="success">Removed the criterion.</Banner>}
+
       {!canInvite && (
         <Banner kind="danger">
           <strong>Reviewers cannot be added yet.</strong> Reviewer links are not set up for this
@@ -175,7 +178,7 @@ export default async function ReviewersPage({
                 Reviewers score each submission against these. There are none yet, so reviewers
                 can read their submissions but cannot score them.
               </p>
-              <DefaultCriteriaForm callId={call.id} />
+              <DefaultCriteriaForm key={call.id} callId={call.id} />
             </>
           ) : (
             <>
@@ -216,7 +219,7 @@ export default async function ReviewersPage({
                         Edit
                       </summary>
                       <div style={{ marginTop: 8 }}>
-                        <CriterionForm
+                        <CriterionForm key={c.id}
                           callId={call.id}
                           existing={c}
                           locked={scored > 0}
@@ -229,7 +232,7 @@ export default async function ReviewersPage({
             </>
           )}
           <h3 className="section-header">Add a criterion</h3>
-          <CriterionForm callId={call.id} />
+          <CriterionForm key={`new:${call.id}`} callId={call.id} />
         </Panel>
       )}
 
@@ -369,9 +372,9 @@ export default async function ReviewersPage({
             <NotInputted what="submissions to assign" compact />
           ) : (
             <>
-              <AssignByTrackForm callId={call.id} target={call.reviewsPerSubmission} />
+              <AssignByTrackForm key={call.id} callId={call.id} target={call.reviewsPerSubmission} />
               <h3 className="section-header">Or by hand</h3>
-              <AssignForm
+              <AssignForm key={call.id}
                 reviewers={assignableReviewers}
                 submissions={assignable}
               />
@@ -389,7 +392,7 @@ export default async function ReviewersPage({
             Emails the reviewer a private link to their review page. Send it again as a reminder:
             every email carries a new link and the old ones keep working.
           </p>
-          <InvitationForm callId={call.id} reviewers={invitable} emailOn={emailOn} />
+          <InvitationForm key={call.id} callId={call.id} reviewers={invitable} emailOn={emailOn} />
         </Panel>
       )}
 

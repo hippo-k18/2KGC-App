@@ -108,7 +108,7 @@ export default async function SponsorPassSeatsPage({
 
       <Panel>
         <h2 className="section-header">Name an attendee</h2>
-        <IssuePassForm orderId={allocation.orderId} remaining={allocation.remaining} />
+        <IssuePassForm key={allocation.orderId} orderId={allocation.orderId} remaining={allocation.remaining} />
       </Panel>
 
       <Panel style={{ marginTop: 16 }}>
@@ -131,7 +131,7 @@ export default async function SponsorPassSeatsPage({
             </span>,
 
             <div key="w">
-              <RenamePassForm orderId={allocation.orderId} seat={p.seat} name={p.name} />
+              <RenamePassForm key={String(p.seat)} orderId={allocation.orderId} seat={p.seat} name={p.name} />
               <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
                 <Email address={p.email} />
                 {p.issuedAt ? ` · named ${p.issuedAt.slice(0, 10)} by ${p.issuedBy}` : null}

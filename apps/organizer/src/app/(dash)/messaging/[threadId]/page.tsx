@@ -131,7 +131,7 @@ export default async function DeskThreadPage({
             for the record.
           </p>
         ) : (
-          <DeskComposer
+          <DeskComposer key={threadId}
             fixedRecipient={{ uid: thread.correspondentUid, name: thread.correspondentName }}
           />
         )}

@@ -106,7 +106,7 @@ export default async function RollingReviewPage({
             workshop form, and the weekly review list.
           </p>
         )}
-        <SettingsForm callId={call.id} cfp={call.cfp} />
+        <SettingsForm key={call.id} callId={call.id} cfp={call.cfp} />
       </Panel>
 
       <Panel>
@@ -128,7 +128,7 @@ export default async function RollingReviewPage({
           One send, early January, to everyone still in the queue. {e6.length} would get it now.
           {e6Done ? ` ${e6Done} already have.` : ''}
         </p>
-        <ConfirmedSend
+        <ConfirmedSend key={`still-open:${call.id}`}
           kind="still-open"
           callId={call.id}
           count={e6.length}
@@ -169,7 +169,7 @@ export default async function RollingReviewPage({
                   <Link href={`${CFA_BASE}/submissions/${r.id}`}>{r.title}</Link>{' '}
                   <span className="muted">{r.name}</span>
                 </div>
-                <ReasonForm submissionId={r.id} reason={r.declineReason} />
+                <ReasonForm key={r.id} submissionId={r.id} reason={r.declineReason} />
               </li>
             ))}
           </ul>
@@ -188,7 +188,7 @@ export default async function RollingReviewPage({
           </ul>
         )}
 
-        <ConfirmedSend
+        <ConfirmedSend key={`close:${call.id}`}
           kind="close"
           callId={call.id}
           count={plan.declined.length + plan.accepted.length}

@@ -478,7 +478,7 @@ export default async function SpeakerManagerPage({
                     }))}
                   />
                 )}
-                <DecisionForm speakerId={p.speakerId} />
+                <DecisionForm key={p.speakerId} speakerId={p.speakerId} />
               </div>
             ))}
           </Panel>
@@ -601,7 +601,7 @@ export default async function SpeakerManagerPage({
             rowKeys={pageRows.map((s) => s.id)}
             rows={pageRows.map((s) => [
               <span key="pick">
-                <AnnounceCheckbox id={s.id} name={s.name} />
+                <AnnounceCheckbox key={s.id} id={s.id} name={s.name} />
               </span>,
               <DetailDisclosure
                 key="s"

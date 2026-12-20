@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import type { ReviewerStatus } from '@kgc/shared';
 import { requireCfpAdmin } from '@/lib/auth';
 import {
@@ -242,7 +243,9 @@ export async function deleteCriterionAction(_prev: FormState, formData: FormData
   const result = await deleteCriterion({ callId, id, actor });
   if (!result.ok) return { error: result.error };
   revalidate();
-  return { ok: true, message: result.message };
+  // The form that pressed Remove goes with its row, so its own banner would
+  // never show. Say it at the top of the page instead (T619).
+  redirect(`${CFA_BASE}/reviewers?call=${encodeURIComponent(callId)}&removed=1`);
 }
 
 export async function moveCriterionAction(formData: FormData): Promise<void> {

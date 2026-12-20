@@ -173,7 +173,7 @@ export default async function CreateTicketsPage({
                 Each of them will register when the invoice is paid.
               </Banner>
             )}
-          <TicketForm
+          <TicketForm key={editing?.id ?? 'new'}
             existing={editing}
             sold={editing ? soldOf(editing.id) : undefined}
             defaultAudience={requestedAudience}
@@ -182,7 +182,7 @@ export default async function CreateTicketsPage({
               .map((t) => ({ id: t.id, name: t.name }))}
           />
           {editing && (
-            <SoldCountForm
+            <SoldCountForm key={editing.id}
               id={editing.id}
               name={editing.name}
               stored={editing.quantitySold}
