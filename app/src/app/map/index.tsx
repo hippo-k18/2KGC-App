@@ -486,7 +486,8 @@ function MapView({
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: Layout.cardGutter, paddingBottom: Spacing.sm, gap: Spacing.sm }}>
         <SearchField value={query} onChangeText={setQuery} placeholder="Search rooms, booths, sponsors" />
-        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm }}>
+        {/* Wraps, so at the largest text size the Sample label drops below the filter instead of off screen (T615). */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm }}>
           <DropdownFilter
             mode="single"
             options={LEGEND.map((l) => ({ id: l.group, label: l.label, color: swatches[l.group].text }))}

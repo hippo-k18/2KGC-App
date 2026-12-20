@@ -178,13 +178,18 @@ describe('around a deleted post', () => {
     await assertFails(deleteDoc(doc(as(A), POST)));
   });
 
-  it('leaves the board and the reply list without it, and the replies in place', async () => {
+  it('leaves the board without it, and the replies in place for organizers', async () => {
     await updateDoc(doc(as(A), POST), removal());
     const board = await assertSucceeds(
       getDocs(query(collection(as(B), 'communityPosts'), where('eventId', '==', EVENT), where('status', '==', 'visible'))),
     );
     expect(board.size).toBe(0);
     expect((await raw(`${POST}/replies/r2`))!.body).toBe('Second');
+    const all = await assertSucceeds(getDocs(collection(asOrg(), `${POST}/replies`)));
+    expect(all.size).toBe(2);
+  });
+
+  it('leaves a deleted reply out of the list under a live post', async () => {
     await updateDoc(doc(as(A), REPLY), removal());
     const replies = await getDocs(query(collection(as(B), `${POST}/replies`), where('status', '==', 'visible')));
     expect(replies.docs.map((d) => d.id)).toEqual(['r2']);
@@ -205,6 +210,70 @@ describe('around a deleted post', () => {
       ...post(A, { category: '', replyCount: 0, reactionCount: 0 }),
       createdAt: serverTimestamp(), updatedAt: serverTimestamp(), ...removal(),
     }));
+  });
+});
+
+describe('replies under a post its author deleted (T615)', () => {
+  const visibleReplies = (db: ReturnType<typeof as>) =>
+    query(collection(db, `${POST}/replies`), where('status', '==', 'visible'));
+  const reply = (authorId: string, extra: Record<string, unknown> = {}) => ({
+    authorId, body: 'Late', status: 'visible', createdAt: serverTimestamp(), ...extra,
+  });
+
+  beforeEach(async () => {
+    await updateDoc(doc(as(A), POST), removal());
+  });
+
+  it('are not listed, counted or read one at a time by other attendees', async () => {
+    await assertFails(getDocs(visibleReplies(as(B))));
+    await assertFails(getCountFromServer(visibleReplies(as(B))));
+    await assertFails(getDoc(doc(as(B), REPLY)));
+    // Even its author's own phone gets no list; the app shows "Post removed".
+    await assertFails(getDocs(visibleReplies(as(A))));
+  });
+
+  it('stay readable to their own author one at a time, and to organizers', async () => {
+    await assertSucceeds(getDoc(doc(as(B), `${POST}/replies/r2`)));
+    await assertSucceeds(getDocs(collection(asOrg(), `${POST}/replies`)));
+  });
+
+  it('cannot be added to, at the top level or in a thread', async () => {
+    await assertFails(setDoc(doc(as(B), `${POST}/replies/late`), reply(B)));
+    await assertFails(setDoc(doc(as(B), `${POST}/replies/late2`), reply(B, { parentId: 'r1' })));
+    await assertFails(setDoc(doc(as(A), `${POST}/replies/late3`), reply(A)));
+  });
+
+  it('only for a deleted post: a hidden post keeps its old behaviour', async () => {
+    await put(POST, post(A, { status: 'hidden' }));
+    await assertSucceeds(getDocs(visibleReplies(as(B))));
+    await assertSucceeds(setDoc(doc(as(B), `${POST}/replies/late`), reply(B)));
+  });
+
+  it('a reply under no post at all is decided as before', async () => {
+    await assertSucceeds(setDoc(doc(as(B), 'communityPosts/nothing/replies/x'), reply(B)));
+  });
+});
+
+describe('an author hard-deleting their own reply (T615)', () => {
+  it('may take back a visible one, or one older than the status field', async () => {
+    await assertSucceeds(deleteDoc(doc(as(A), REPLY)));
+    await put(REPLY, { authorId: A, body: 'Old', createdAt: Timestamp.fromMillis(1) });
+    await assertSucceeds(deleteDoc(doc(as(A), REPLY)));
+  });
+
+  it('may not clear a moderator\'s Hide by deleting and posting again under the same id', async () => {
+    await put(REPLY, { ...(await raw(REPLY)), status: 'hidden' });
+    await assertFails(deleteDoc(doc(as(A), REPLY)));
+    await assertFails(setDoc(doc(as(A), REPLY), {
+      authorId: A, body: 'First', status: 'visible', createdAt: serverTimestamp(),
+    }));
+    expect((await raw(REPLY))!.status).toBe('hidden');
+  });
+
+  it('may not hard-delete one already deleted', async () => {
+    await updateDoc(doc(as(A), REPLY), removal());
+    await assertFails(deleteDoc(doc(as(A), REPLY)));
+    expect((await raw(REPLY))!.status).toBe('removed');
   });
 });
 

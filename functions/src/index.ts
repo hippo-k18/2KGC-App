@@ -43,6 +43,7 @@ initializeApp(
 export { mirrorDirectory } from './triggers/mirror-directory.js';
 export { mirrorExhibitorListing } from './triggers/mirror-exhibitor-listing.js';
 export { onAnnouncementCreate } from './triggers/on-announcement-create.js';
+export { onCommunityPostRemoved } from './triggers/on-post-removed.js';
 export { onBoothAssignmentWrite } from './triggers/on-booth-assignment-write.js';
 export { onPollVoteWrite } from './triggers/on-poll-vote-write.js';
 export { onQuestionUpvoteWrite } from './triggers/on-question-upvote-write.js';

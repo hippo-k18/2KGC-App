@@ -75,9 +75,31 @@ const X_RESERVED = new Set([
 // eslint-disable-next-line no-control-regex
 const INVISIBLE = /[\s\u0000-\u001f\u007f-\u009f​-‏‪-‮⁠-⁤﻿]/;
 
-/** The same characters at either end: a copied link often brings one along. */
+/**
+ * The most of any input the parser reads (T615). Far past any link a person
+ * pastes, query included, and it is cut before any other work, so the cost of
+ * parsing is bounded whatever the input is.
+ */
+export const SOCIAL_RAW_MAX = 2048;
+
+// One character of the invisible set, tested on its own: no backtracking.
 // eslint-disable-next-line no-control-regex
-const EDGES = /^[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff<]+|[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff>,;]+$/g;
+const INVISIBLE_CHAR = /^[\s\u0000-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]$/;
+
+/**
+ * Cut the input to `SOCIAL_RAW_MAX`, then trim what a copied link often brings
+ * along at either end: invisible characters, `<` in front, `>` `,` `;` behind.
+ * A plain loop, so it stays linear on any input; the regex it replaced was
+ * quadratic on a long run of trailing junk (T615).
+ */
+function trimEdges(input: string): string {
+  const s = input.length > SOCIAL_RAW_MAX ? input.slice(0, SOCIAL_RAW_MAX) : input;
+  let start = 0;
+  let end = s.length;
+  while (start < end && (s[start] === '<' || INVISIBLE_CHAR.test(s[start]))) start++;
+  while (end > start && ('>,;'.includes(s[end - 1]) || INVISIBLE_CHAR.test(s[end - 1]))) end--;
+  return s.slice(start, end);
+}
 
 /** A path made only of plain segments: no dots, encoding or anything that climbs. */
 const PLAIN_TAIL = /^(?:\/[A-Za-z0-9_-]+)*\/?$/;
@@ -138,8 +160,9 @@ function canonicalSlug(raw: string): string | null {
  */
 export function parseLinkedIn(input: unknown): SocialParse {
   if (typeof input !== 'string') return { ok: false, error: LINKEDIN_ERROR };
-  const s = input.replace(EDGES, '').split(/[?#]/)[0];
-  if (!s) return input.trim() ? { ok: false, error: LINKEDIN_ERROR } : { ok: true, value: null };
+  const s = trimEdges(input).split(/[?#]/)[0];
+  // Past the cut is never "no link": nothing that long is empty by accident.
+  if (!s) return input.length > SOCIAL_RAW_MAX || input.trim() ? { ok: false, error: LINKEDIN_ERROR } : { ok: true, value: null };
   if (s.length > SOCIAL_INPUT_MAX || INVISIBLE.test(s)) return { ok: false, error: LINKEDIN_ERROR };
 
   if (!looksLikeUrl(s)) {
@@ -169,8 +192,8 @@ export function parseLinkedIn(input: unknown): SocialParse {
  */
 export function parseX(input: unknown): SocialParse {
   if (typeof input !== 'string') return { ok: false, error: X_ERROR };
-  const s = input.trim();
-  if (!s) return { ok: true, value: null };
+  const s = (input.length > SOCIAL_RAW_MAX ? input.slice(0, SOCIAL_RAW_MAX) : input).trim();
+  if (!s) return input.length > SOCIAL_RAW_MAX ? { ok: false, error: X_ERROR } : { ok: true, value: null };
   if (s.length > SOCIAL_INPUT_MAX || INVISIBLE.test(s)) return { ok: false, error: X_ERROR };
 
   let handle: string;
@@ -205,7 +228,7 @@ export function isXUrl(v: unknown): v is string {
  */
 function linkedInPageUrl(v: unknown): string | null {
   if (typeof v !== 'string') return null;
-  const parts = splitUrl(v.replace(EDGES, '').split(/[?#]/)[0]);
+  const parts = splitUrl(trimEdges(v).split(/[?#]/)[0]);
   if (!parts || parts.path.length > SOCIAL_INPUT_MAX || !LINKEDIN_HOST.test(parts.host)) return null;
   if (!/^\/(company|school|showcase|pub)\/[A-Za-z0-9_-]/i.test(parts.path) || !PLAIN_TAIL.test(parts.path)) return null;
   return `https://www.linkedin.com${parts.path.replace(/\/$/, '')}`;

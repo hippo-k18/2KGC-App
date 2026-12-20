@@ -85,9 +85,10 @@ export default async function AttendeeActivityPage({
     entry[key] += 1;
     wrote.set(uid, entry);
   };
+  // What an author deleted is not activity any more (T615).
   for (const p of posts) {
-    bump(p.authorId, 'posts');
-    for (const r of p.replies) bump(r.authorId, 'replies');
+    if (p.status !== 'removed') bump(p.authorId, 'posts');
+    for (const r of p.replies) if (r.status !== 'removed') bump(r.authorId, 'replies');
   }
 
   const rows = attendees.map((a) => {

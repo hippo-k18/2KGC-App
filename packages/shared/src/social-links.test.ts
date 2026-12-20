@@ -10,6 +10,7 @@ import {
   LINKEDIN_COMPANY_ERROR,
   LINKEDIN_ERROR,
   LINKEDIN_URL_SOURCE,
+  SOCIAL_RAW_MAX,
   SOCIAL_URL_MAX,
   X_ERROR,
   X_URL_SOURCE,
@@ -240,5 +241,49 @@ describe("firestore.rules", () => {
 
   it("holds the same size bound", () => {
     expect(rules).toMatch(new RegExp(`function isProfileLinkSize\\(v\\) \\{\\s*return v is string && v\\.size\\(\\) <= ${SOCIAL_URL_MAX};`));
+  });
+});
+
+describe("long junk input (T615)", () => {
+  // The old edge trim was quadratic: 32k characters took about 650 ms and
+  // 200k about two minutes. Now the input is cut to SOCIAL_RAW_MAX first and
+  // trimmed in one pass, so each call is bounded whatever arrives.
+  const junk = (n: number) => [
+    "x" + ",".repeat(n) + "x",
+    "x" + " ".repeat(n) + "x",
+    "<".repeat(n) + "x",
+    "x" + ">".repeat(n),
+    "https://www.linkedin.com/in/jane" + "/a".repeat(n / 2) + "!",
+    "https://www.linkedin.com/in/jane?" + "a".repeat(n),
+    "\u200b".repeat(n),
+  ];
+
+  it("parses a 200,000-character input in a few milliseconds", () => {
+    const inputs = junk(200_000);
+    const fns = [parseLinkedIn, parseX, safeLinkedInUrl, safeXUrl];
+    // Warm up once, then time a fixed batch.
+    for (const f of fns) for (const i of inputs) f(i);
+    const start = performance.now();
+    for (let round = 0; round < 5; round++) for (const f of fns) for (const i of inputs) f(i);
+    const perCall = (performance.now() - start) / (5 * fns.length * inputs.length);
+    // Generous for a loaded machine; the old code needed minutes per call.
+    expect(perCall).toBeLessThan(20);
+  });
+
+  it("still reads a real link with a very long tracking query", () => {
+    const url = "https://www.linkedin.com/in/ana-ruiz?lipi=" + "a".repeat(1800);
+    expect(parseLinkedIn(url)).toEqual({ ok: true, value: "https://www.linkedin.com/in/ana-ruiz" });
+    expect(parseLinkedIn("  " + url + ">,;")).toEqual({ ok: true, value: "https://www.linkedin.com/in/ana-ruiz" });
+  });
+
+  it("refuses what is cut short, and keeps empty input meaning no link", () => {
+    expect(parseLinkedIn(" ".repeat(SOCIAL_RAW_MAX + 5) + "linkedin.com/in/ana-ruiz").ok).toBe(false);
+    expect(parseLinkedIn(" ".repeat(500))).toEqual({ ok: true, value: null });
+    expect(parseLinkedIn(" ".repeat(5000)).ok).toBe(false);
+    expect(parseX(" ".repeat(5000)).ok).toBe(false);
+    expect(parseX("  ")).toEqual({ ok: true, value: null });
+    // As before T615: only plain whitespace counts as empty.
+    expect(parseLinkedIn("\u200b\u200b")).toEqual({ ok: false, error: LINKEDIN_ERROR });
+    expect(parseLinkedIn(",;")).toEqual({ ok: false, error: LINKEDIN_ERROR });
   });
 });

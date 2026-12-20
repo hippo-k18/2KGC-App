@@ -233,6 +233,16 @@ service cloud.firestore {
         && request.resource.data.removedAt == request.time;
     }
 
+    /**
+     * A post that is not one its author deleted (T615). Nobody else lists or
+     * adds replies under a deleted post. `exists` first, so a reply under no
+     * post at all is decided by the rest of its rule, as before.
+     */
+    function postNotRemoved(postId) {
+      return !exists(/databases/$(database)/documents/communityPosts/$(postId))
+        || get(/databases/$(database)/documents/communityPosts/$(postId)).data.get('status', 'visible') != 'removed';
+    }
+
     /** Text taken down by its author is no longer theirs to rewrite (T611). */
     function notRemoved() {
       return resource.data.get('status', 'visible') != 'removed';
@@ -2845,11 +2855,13 @@ service cloud.firestore {
         allow get: if isRegistered()
           && (resource == null
               || isOrganizer()
-              || resource.data.get('status', 'visible') == 'visible'
+              || (resource.data.get('status', 'visible') == 'visible' && postNotRemoved(postId))
               || resource.data.authorId == request.auth.uid);
 
+        // Under a post its author deleted, no list for anyone but organizers
+        // (T615): the replies went with the post.
         allow list: if isRegistered()
-          && (isOrganizer() || resource.data.status == 'visible');
+          && (isOrganizer() || (resource.data.status == 'visible' && postNotRemoved(postId)));
 
         // A reply may not arrive already hidden — moderation state is not the
         // author's to set, the same rule a question's `state` follows.
@@ -2866,6 +2878,7 @@ service cloud.firestore {
         // post: it must name a reply that exists under this post, and it is
         // set once here, since neither update branch below lists it.
         allow create: if isRegistered() && appTakesWrites()
+          && postNotRemoved(postId)
           && request.resource.data.keys().hasOnly(['authorId', 'body', 'status', 'createdAt', 'parentId'])
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.status == 'visible'
@@ -2899,7 +2912,11 @@ service cloud.firestore {
         // their own; organizers remove anyone's from the dashboard.
         // The app's Delete uses the soft delete above (T611), which keeps the
         // text for moderators; nothing in the app sends this one.
-        allow delete: if isRegistered() && resource.data.authorId == request.auth.uid;
+        // Only a visible reply (T615): a hidden or removed one stays as it is,
+        // so a moderator's decision cannot be cleared by deleting and posting
+        // again under the same id.
+        allow delete: if isRegistered() && resource.data.authorId == request.auth.uid
+          && resource.data.get('status', 'visible') == 'visible';
 
         // Reactions on a reply: the same shape and rules as on the post.
         match /reactions/{rid} {

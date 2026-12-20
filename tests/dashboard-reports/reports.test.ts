@@ -8,6 +8,7 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Firestore } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID, reportId, reportTargetKey, reportTargetPath, type ReportTarget } from '@kgc/shared';
 import { db as dashDb } from '@/lib/firestore';
+import { countCommunityPosts } from '@/lib/data';
 import { contentStatusLabel, listBoardForModeration } from '@/lib/moderation';
 import { keepAllForDeletedContent, listReportQueue, resolveReports, withContent } from '@/lib/reports';
 
@@ -131,6 +132,15 @@ describe('decisions', () => {
     expect((await db.doc('communityPosts/p1').get()).get('status')).toBe('removed');
     expect((await db.doc('communityPosts/p1/replies/r1').get()).get('status')).toBe('removed');
     expect((await audits()).map((e) => e.action)).toEqual(['report.resolve', 'report.resolve']);
+  });
+
+  it('the header count leaves out posts their authors deleted, and keeps hidden and old ones (T615)', async () => {
+    const before = await countCommunityPosts();
+    await db.doc('communityPosts/old-one').set({ eventId: EVENT_ID, authorId: 'x', title: 'Old', body: 'b' });
+    await db.doc('communityPosts/hid-one').set({ eventId: EVENT_ID, authorId: 'x', title: 'Hid', body: 'b', status: 'hidden' });
+    expect(await countCommunityPosts()).toBe(before + 2);
+    await db.doc('communityPosts/p1').update({ status: 'removed', removedAt: new Date() });
+    expect(await countCommunityPosts()).toBe(before + 1);
   });
 
   it('the moderation list keeps it readable and says when it went (T611)', async () => {
