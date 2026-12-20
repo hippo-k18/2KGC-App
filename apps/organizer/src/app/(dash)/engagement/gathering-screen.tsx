@@ -191,6 +191,7 @@ export async function GatheringScreen({
             { key: 'p', label: 'Placed', className: 'cell-md' },
             { key: 'a', label: '', className: 'cell-sm' },
           ]}
+          rowKeys={rows.map((g) => g.id)}
           rows={rows.map((g) => [
             // Capped to the phone's visible table width so the first column wraps
             // there instead of pushing Add out of view. No effect on a wide screen.
@@ -229,7 +230,7 @@ export async function GatheringScreen({
               )}
               {g.status !== 'cancelled' && (
                 <div style={{ marginTop: 8 }}>
-                  <PlaceForm kind={kind} gathering={g} />
+                  <PlaceForm key={`PlaceForm:${g.id}`} kind={kind} gathering={g} />
                 </div>
               )}
             </div>,

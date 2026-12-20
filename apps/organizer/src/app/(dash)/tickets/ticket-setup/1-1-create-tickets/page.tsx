@@ -15,8 +15,7 @@ import {
   Tag,
 } from '../../../ui';
 import { toggleTicketVisibilityAction } from './actions';
-import { SoldCountForm } from './sold-count-form';
-import { TicketForm } from './ticket-form';
+import { TicketEditForms } from './edit-forms';
 import { salesWindowText } from '@/lib/sales-window';
 
 export const dynamic = 'force-dynamic';
@@ -173,22 +172,15 @@ export default async function CreateTicketsPage({
                 Each of them will register when the invoice is paid.
               </Banner>
             )}
-          <TicketForm
-            existing={editing}
+          <TicketEditForms
+            key={`TicketEditForms:${editing?.id ?? 'new'}`}
+            ticket={editing}
             sold={editing ? soldOf(editing.id) : undefined}
             defaultAudience={requestedAudience}
             extraTargets={all
               .filter((t) => t.audience === 'attendee' && !t.bundleOf?.length && t.kind !== 'extra' && !t.addOnFor)
               .map((t) => ({ id: t.id, name: t.name }))}
           />
-          {editing && (
-            <SoldCountForm
-              id={editing.id}
-              name={editing.name}
-              stored={editing.quantitySold}
-              ledger={soldOf(editing.id)}
-            />
-          )}
         </Panel>
       ) : (
         <Panel>

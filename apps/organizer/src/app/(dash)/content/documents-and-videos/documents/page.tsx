@@ -145,7 +145,7 @@ export default async function DocumentsPage({
           <h2 style={{ fontSize: 15, marginTop: 0 }}>
             {editing ? `Edit “${editing.title}”` : 'New document'}
           </h2>
-          <DocumentForm
+          <DocumentForm key={`DocumentForm:${editing?.id ?? 'new'}`}
             existing={editing}
             ticketTypeNames={ticketTypes.map((t) => t.name)}
             sessions={sessionOptions}

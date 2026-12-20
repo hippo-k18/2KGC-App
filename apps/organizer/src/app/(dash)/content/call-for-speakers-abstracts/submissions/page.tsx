@@ -354,10 +354,11 @@ export default async function SubmissionsPage({
                   ? `Nothing matches “${q}” in this tab.`
                   : 'No submissions in this tab.'
               }
+              rowKeys={rows.map((s) => s.id)}
               rows={rows.map((s) => [
                 <span key="p">
                   {s.status === 'draft' || s.status === 'withdrawn' ? null : (
-                    <RowCheckbox id={s.id} title={s.title} />
+                    <RowCheckbox key={`RowCheckbox:${s.id}`} id={s.id} title={s.title} />
                   )}
                 </span>,
                 <span key="t">
@@ -502,11 +503,12 @@ function RankingPanels({
               { key: 'n', label: 'Reviewers', className: 'cell-sm' },
               { key: 'status', label: 'Status', className: 'cell-sm' },
             ]}
+            rowKeys={g.rows.map((r) => r.id)}
             rows={g.rows.map((r) => {
               const s = all.find((x) => x.id === r.id)!;
               return [
                 <span key="p">
-                  <RowCheckbox id={r.id} title={r.title} />
+                  <RowCheckbox key={`RowCheckbox:${r.id}`} id={r.id} title={r.title} />
                 </span>,
                 <span key="k">{r.rank ?? <span className="muted">–</span>}</span>,
                 <span key="t">

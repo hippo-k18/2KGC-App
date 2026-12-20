@@ -157,7 +157,7 @@ export default async function CallForSpeakersPage({
           <h2 className="section-header" style={{ marginTop: 0 }}>
             {editing ? `Edit “${editing.title}”` : 'New call for abstracts'}
           </h2>
-          <CallForm existing={editing} tracks={tracks} />
+          <CallForm key={`CallForm:${editing?.id ?? 'new'}`} existing={editing} tracks={tracks} />
         </Panel>
       ) : (
         <>

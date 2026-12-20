@@ -155,6 +155,7 @@ export default async function VolunteerManagerPage({
             </div>
 
             <Table
+              rowKeys={pageRows.map((v) => v.id)}
               cols={[
                 { key: 'n', label: 'Volunteer', className: 'cell-md' },
                 { key: 'r', label: 'Role', className: 'cell-mdsm' },

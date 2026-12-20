@@ -1,6 +1,7 @@
 'use server';
 
 import { revalidatePath } from 'next/cache';
+import { redirect } from 'next/navigation';
 import type { ReviewerStatus } from '@kgc/shared';
 import { requireCfpAdmin } from '@/lib/auth';
 import {
@@ -12,7 +13,7 @@ import {
   sendInvitation,
   setReviewerStatus,
 } from '@/lib/reviewers';
-import { applyDefaultRubric, deleteCriterion, moveCriterion, saveCriterion } from '@/lib/rubric';
+import { applyDefaultRubric, deleteCriterion, moveCriterion, saveCriterion, seenVersion } from '@/lib/rubric';
 import { getCall } from '@/lib/calls';
 import { assignRefusal } from '@kgc/scripts/src/lib/review-core';
 import { recordError } from '@/lib/errors';
@@ -214,6 +215,7 @@ export async function saveCriterionAction(_prev: FormState, formData: FormData):
     description: String(formData.get('description') ?? ''),
     min: Number(formData.get('min') ?? NaN),
     max: Number(formData.get('max') ?? NaN),
+    version: seenVersion(formData.get('seen')),
     actor,
   });
   if (!result.ok) return { error: result.error };
@@ -241,7 +243,9 @@ export async function deleteCriterionAction(_prev: FormState, formData: FormData
   const result = await deleteCriterion({ callId, id, actor });
   if (!result.ok) return { error: result.error };
   revalidate();
-  return { ok: true, message: result.message };
+  // The form that pressed Remove goes with its row, so its own banner would
+  // never show. Say it at the top of the page instead (T619).
+  redirect(`${CFA_BASE}/reviewers?call=${encodeURIComponent(callId)}&removed=1`);
 }
 
 export async function moveCriterionAction(formData: FormData): Promise<void> {

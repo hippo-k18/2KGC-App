@@ -95,7 +95,7 @@ export default async function TicketAddOnsPage() {
         {merch.map((m) => (
           <details key={m.id} style={{ marginTop: 12 }}>
             <summary style={{ cursor: 'pointer' }}>Edit {m.name}</summary>
-            <MerchForm item={m} />
+            <MerchForm key={`MerchForm:${m.id}`} item={m} />
           </details>
         ))}
         <details style={{ marginTop: 12 }}>

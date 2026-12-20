@@ -390,7 +390,7 @@ export default async function SpeakerManagerPage({
           <h2 className="section-header" style={{ marginTop: 0 }}>
             {editing ? `Edit ${editing.name}` : 'New speaker'}
           </h2>
-          <SpeakerForm existing={editing} />
+          <SpeakerForm key={`SpeakerForm:${editing?.id ?? 'new'}`} existing={editing} />
         </Panel>
       ) : (
         <>
@@ -478,7 +478,7 @@ export default async function SpeakerManagerPage({
                     }))}
                   />
                 )}
-                <DecisionForm speakerId={p.speakerId} />
+                <DecisionForm key={`DecisionForm:${p.speakerId}`} speakerId={p.speakerId} />
               </div>
             ))}
           </Panel>
@@ -598,9 +598,10 @@ export default async function SpeakerManagerPage({
             ]}
             sort={sort}
             empty="Nothing here yet"
+            rowKeys={pageRows.map((s) => s.id)}
             rows={pageRows.map((s) => [
               <span key="pick">
-                <AnnounceCheckbox id={s.id} name={s.name} />
+                <AnnounceCheckbox key={`AnnounceCheckbox:${s.id}`} id={s.id} name={s.name} />
               </span>,
               <DetailDisclosure
                 key="s"

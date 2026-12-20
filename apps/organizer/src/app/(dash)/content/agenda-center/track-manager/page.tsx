@@ -105,7 +105,7 @@ export default async function TrackManagerPage({
           <h2 className="section-header" style={{ marginTop: 0 }}>
             {editing ? `Edit ${editing.name}` : 'New track'}
           </h2>
-          <TrackForm existing={editing} />
+          <TrackForm key={`TrackForm:${editing?.id ?? 'new'}`} existing={editing} />
         </Panel>
       ) : (
         <Panel>

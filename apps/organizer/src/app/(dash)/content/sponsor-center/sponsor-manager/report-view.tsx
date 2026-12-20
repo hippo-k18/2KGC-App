@@ -57,7 +57,7 @@ export function SponsorReportView({
             ? `Last updated ${when(report.stats.rolledUpAt)}. Added up every 15 minutes.`
             : 'Not added up yet. The numbers are added up every 15 minutes.'}
         </span>
-        <RefreshStats sponsorId={report.id} />
+        <RefreshStats key={`RefreshStats:${report.id}`} sponsorId={report.id} />
       </div>
 
       <StatTiles
@@ -226,7 +226,7 @@ export function SponsorReportView({
           A link the sponsor can open without signing in. It shows the numbers above, and can be
           saved as a PDF from the browser.
         </p>
-        <ShareReport sponsorId={report.id} link={share ? { url: share.url, createdAt: share.createdAt } : null} />
+        <ShareReport key={`ShareReport:${report.id}`} sponsorId={report.id} link={share ? { url: share.url, createdAt: share.createdAt } : null} />
       </Panel>
 
       <div className="toolbar">

@@ -230,7 +230,7 @@ export default async function FormBuilderPage({
           <h2 className="section-header" style={{ marginTop: 0 }}>
             {editing ? `Edit “${editing.prompt}”` : 'New question'}
           </h2>
-          <FieldForm
+          <FieldForm key={`FieldForm:${callId}:${editing?.id ?? 'new'}`}
             callId={callId}
             existing={editing}
             answered={editing ? (answeredCount.get(editing.id) ?? 0) : 0}
@@ -255,7 +255,7 @@ export default async function FormBuilderPage({
               <h2 className="section-header" style={{ marginTop: 0 }}>
                 What applicants see
               </h2>
-              <FormPreview
+              <FormPreview key={`FormPreview:${callId}`}
                 layout={layout}
                 fields={call.form}
                 sessionTypes={call.sessionTypes}
@@ -316,6 +316,11 @@ export default async function FormBuilderPage({
                         ? 'form-row-empty'
                         : undefined
                   }
+                  rowKeys={[
+                    ...layout.before.map((f) => `built-in:${f.id}`),
+                    ...(call.form.length === 0 ? ['none-yet'] : call.form.map((f) => `question:${f.id}`)),
+                    ...layout.after.map((f) => `built-in:${f.id}`),
+                  ]}
                   rows={[
                     ...layout.before.map((f, i) => builtInRow(f, i + 1)),
                     ...(call.form.length === 0

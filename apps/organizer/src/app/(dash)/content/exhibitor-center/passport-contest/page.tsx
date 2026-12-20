@@ -89,6 +89,7 @@ export default async function PassportContestPage() {
             { key: 'visitors', label: 'Visitors', className: 'cell-sm' },
             { key: 'act', label: '', className: 'cell-sm' },
           ]}
+          rowKeys={booths.map((b) => b.id)}
           rows={booths.map((b) => [
             b.booth || '–',
             <>

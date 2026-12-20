@@ -172,7 +172,7 @@ export default async function ExhibitorManagerPage({
           <h2 style={{ fontSize: 15, marginTop: 0 }}>
             {editing ? `Edit ${editing.name}` : 'New exhibitor'}
           </h2>
-          <ExhibitorForm existing={editing} />
+          <ExhibitorForm key={`ExhibitorForm:${editing?.id ?? 'new'}`} existing={editing} />
         </Panel>
       ) : (
         <Panel>
@@ -199,6 +199,7 @@ export default async function ExhibitorManagerPage({
             <>
               <Table
                 sort={sort}
+                rowKeys={rows.map((e) => e.id)}
                 cols={[
                   { key: 'b', label: 'Booth', className: 'cell-xs', sortKey: 'booth' },
                   { key: 'n', label: 'Company', className: 'cell-fill', sortKey: 'name' },

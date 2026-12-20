@@ -42,7 +42,7 @@ export async function PersonDataPanel({ param }: { param: string }) {
         <p className="body-2" style={{ marginBottom: 0 }}>
           Nothing is held about this person.
         </p>
-        <ErasePersonForm refParam={param} email="" total={0} />
+        <ErasePersonForm key={`ErasePersonForm:none:${param}`} refParam={param} email="" total={0} />
       </Frame>
     );
   }
@@ -106,7 +106,7 @@ export async function PersonDataPanel({ param }: { param: string }) {
         </p>
       </div>
 
-      <ErasePersonForm
+      <ErasePersonForm key={`ErasePersonForm:${param}`}
         refParam={param}
         email={identity.email}
         total={total}

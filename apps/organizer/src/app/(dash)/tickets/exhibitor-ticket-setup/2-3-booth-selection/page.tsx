@@ -148,6 +148,7 @@ export default async function BoothSelectionPage() {
             { key: 's', label: 'Status', className: 'cell-sm' },
             { key: 'a', label: '', className: 'cell-sm' },
           ]}
+          rowKeys={booths.map((b) => b.id)}
           rows={booths.map((b) => [
             <div key="n">
               <strong>{b.number}</strong>

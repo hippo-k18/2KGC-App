@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import {
   CheckboxField,
   FormActions,
@@ -34,7 +35,8 @@ export const BULK_FORM_ID = 'bulk-decide';
  *
  * There, Accept emails every author their acceptance whatever the box said,
  * so the note and the box are gone and Accept asks first: "N authors will be
- * emailed". The N it showed is posted and re-checked by the server.
+ * emailed", naming them. The ids it showed are posted, and the server
+ * accepts only if the ticks are exactly those (T619).
  */
 export function BulkDecisionBar({
   selectable,
@@ -47,13 +49,19 @@ export function BulkDecisionBar({
   holdsE2?: boolean;
 }) {
   const [state, action] = useFormAction(bulkDecideAction, {}, { resetOnSuccess: true });
-  const [confirming, setConfirming] = useState<number | null>(null);
+  /** Who Accept will email, read from the ticks when it was pressed. */
+  const [confirming, setConfirming] = useState<{ id: string; title: string }[] | null>(null);
   const [nothingTicked, setNothingTicked] = useState(false);
   // A finished press, either way, closes the question.
   useEffect(() => setConfirming(null), [state]);
+  // So does a page, sort, tab or filter change: the rows it named have gone (T619).
+  const query = useSearchParams()?.toString() ?? '';
+  useEffect(() => setConfirming(null), [query]);
 
   const ticked = () =>
-    document.querySelectorAll<HTMLInputElement>(`input[name="ids"][form="${BULK_FORM_ID}"]:checked`).length;
+    [...document.querySelectorAll<HTMLInputElement>(`input[name="ids"][form="${BULK_FORM_ID}"]:checked`)].map(
+      (box) => ({ id: box.value, title: box.dataset.title || 'Untitled' }),
+    );
   const people = (n: number) => (n === 1 ? 'author' : 'authors');
 
   return (
@@ -107,18 +115,25 @@ export function BulkDecisionBar({
             padding: 12,
           }}
         >
-          <input type="hidden" name="confirmCount" value={confirming} />
+          {confirming.map((c) => (
+            <input key={c.id} type="hidden" name="confirmIds" value={c.id} />
+          ))}
           <p className="body-2" style={{ marginTop: 0 }}>
             <strong>
               {holdsE2
-                ? `${confirming} ${people(confirming)} will be accepted. Their emails wait for the decision send.`
-                : `${confirming} ${people(confirming)} will be emailed the standard acceptance email now. To change the words, accept them one at a time.`}
+                ? `${confirming.length} ${people(confirming.length)} will be accepted. Their emails wait for the decision send.`
+                : `${confirming.length} ${people(confirming.length)} will be emailed the standard acceptance email now. To change the words, accept them one at a time.`}
             </strong>{' '}
             An email cannot be recalled once it is sent.
           </p>
+          <ul className="body-2" aria-label="Submissions to accept" style={{ margin: '0 0 8px', paddingLeft: 20 }}>
+            {confirming.map((c) => (
+              <li key={c.id}>{c.title}</li>
+            ))}
+          </ul>
           <FormActions>
             <SubmitButton name="verdict" value="accept" pendingLabel="Accepting…">
-              {holdsE2 ? `Accept ${confirming}` : `Accept and email ${confirming}`}
+              {holdsE2 ? `Accept ${confirming.length}` : `Accept and email ${confirming.length}`}
             </SubmitButton>
             <button type="button" className="whova-btn-main secondary" onClick={() => setConfirming(null)}>
               Cancel
@@ -134,9 +149,9 @@ export function BulkDecisionBar({
             className="whova-btn-main primary"
             disabled={confirming !== null}
             onClick={() => {
-              const n = ticked();
-              setNothingTicked(n === 0);
-              setConfirming(n === 0 ? null : n);
+              const now = ticked();
+              setNothingTicked(now.length === 0);
+              setConfirming(now.length === 0 ? null : now);
             }}
           >
             Accept ticked
@@ -168,6 +183,7 @@ export function RowCheckbox({ id, title }: { id: string; title: string }) {
       name="ids"
       value={id}
       form={BULK_FORM_ID}
+      data-title={title}
       aria-label={`Select ${title || 'untitled submission'}`}
       style={{ height: 18, width: 18 }}
     />

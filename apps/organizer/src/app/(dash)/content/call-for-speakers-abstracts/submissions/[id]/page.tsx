@@ -193,7 +193,7 @@ export default async function SubmissionDetailPage({
               {trackName ?? <span className="muted">none chosen</span>}
               {/* The program chair and owners move a submission between tracks (T444). */}
               {canMoveTrack(access.roles) && call && call.askTrack && (
-                <MoveTrackForm
+                <MoveTrackForm key={`MoveTrackForm:track:${submission.id}`}
                   submissionId={submission.id}
                   current={submission.trackId}
                   tracks={(call.askTrack && call.trackIds.length ? call.trackIds : tracks.map((t) => t.id)).map((tid) => ({
@@ -209,7 +209,7 @@ export default async function SubmissionDetailPage({
             {/* On a call with no tracks the session type is the track, and the
                 program chair moves it between types (T446). */}
             {canMoveTrack(access.roles) && call && !call.askTrack && (
-              <MoveTrackForm
+              <MoveTrackForm key={`MoveTrackForm:type:${submission.id}`}
                 submissionId={submission.id}
                 current={submission.sessionType}
                 field="sessionType"
@@ -269,7 +269,7 @@ export default async function SubmissionDetailPage({
               {submission.author.bio && <Row label="Bio">{submission.author.bio}</Row>}
             </dl>
             <div style={{ margin: '12px 0' }}>
-              <ContactAuthor submissionId={submission.id} small />
+              <ContactAuthor key={`ContactAuthor:${submission.id}`} submissionId={submission.id} small />
             </div>
             {linkable && (
               <p className="muted" style={{ fontSize: 12, marginBottom: 0 }}>
@@ -359,6 +359,7 @@ export default async function SubmissionDetailPage({
                 { key: 'o', label: 'Scores', className: 'cell-md' },
                 { key: 'c', label: 'Comments' },
               ]}
+              rowKeys={reviews.map((r) => r.reviewerId)}
               rows={reviews.map((r) => {
                 const gone = r.conflict || r.status === 'declined';
                 return [
@@ -380,7 +381,7 @@ export default async function SubmissionDetailPage({
                       </span>
                     ) : null}
                     {!gone && r.status === 'assigned' && !r.started ? (
-                      <UnassignButton submissionId={submission.id} reviewerId={r.reviewerId} />
+                      <UnassignButton key={`UnassignButton:${r.reviewerId}`} submissionId={submission.id} reviewerId={r.reviewerId} />
                     ) : null}
                     {gone && r.liftable ? (
                       <form action={liftExclusionAction}>
@@ -457,7 +458,7 @@ export default async function SubmissionDetailPage({
             Give this submission to someone on the review committee. The numbers are how many
             submissions they have and how many they said they would take.
           </p>
-          <AssignHereForm submissionId={submission.id} reviewers={assignable} />
+          <AssignHereForm key={`AssignHereForm:${submission.id}`} submissionId={submission.id} reviewers={assignable} />
         </Panel>
       )}
 
@@ -471,7 +472,7 @@ export default async function SubmissionDetailPage({
             scores they gave stop counting, and assignment skips them. Reviewers can also declare
             a conflict themselves from their review page.
           </p>
-          <ExcludeReviewerForm submissionId={submission.id} reviewers={excludable} />
+          <ExcludeReviewerForm key={`ExcludeReviewerForm:${submission.id}`} submissionId={submission.id} reviewers={excludable} />
         </Panel>
       )}
 
@@ -518,7 +519,7 @@ export default async function SubmissionDetailPage({
           </p>
         ) : (
           <>
-            <DecisionPanel
+            <DecisionPanel key={`DecisionPanel:${submission.id}`}
               id={submission.id}
               decided={Boolean(submission.decision)}
               rolling={rolling}

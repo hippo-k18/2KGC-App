@@ -149,7 +149,7 @@ export default async function ReviewPage({
                     <Link href={`${CFA_BASE}/submissions/${row.id}`}>See the reviews</Link>
                   )}
                 </p>
-                <RowDecision submissionId={row.id} e2Held={e2Held} />
+                <RowDecision key={`RowDecision:${row.id}`} submissionId={row.id} e2Held={e2Held} />
               </li>
             ))}
           </ol>
@@ -159,7 +159,7 @@ export default async function ReviewPage({
       {/* Ending the pass is for the whole call, so it is the program chair's (T444). */}
       {scope === null && (
         <Panel>
-          <FinishPass callId={call.id} />
+          <FinishPass key={`FinishPass:${call.id}`} callId={call.id} />
         </Panel>
       )}
     </>

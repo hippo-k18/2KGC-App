@@ -365,7 +365,7 @@ export default async function CheckInPage({
           </Banner>
         ) : null}
 
-        <Scanner listId={selected.id} listName={selected.name} />
+        <Scanner key={`Scanner:${selected.id}`} listId={selected.id} listName={selected.name} />
       </Panel>
 
       <Panel>
@@ -373,7 +373,7 @@ export default async function CheckInPage({
         <p className="body-2">
           For an attendee without a badge code. Find the person and press Check in.
         </p>
-        <DeskTable listId={selected.id} rows={deskRows} />
+        <DeskTable key={`DeskTable:${selected.id}`} listId={selected.id} rows={deskRows} />
       </Panel>
 
       {/*

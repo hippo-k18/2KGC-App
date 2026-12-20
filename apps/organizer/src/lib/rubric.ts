@@ -1,5 +1,6 @@
 import 'server-only';
 
+import { createHash } from 'node:crypto';
 import { FieldValue } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID, type CallDoc, type RubricCriterionDef } from '@kgc/shared';
 import {
@@ -31,7 +32,44 @@ import { db } from './firestore';
  * costs: reviews already in keep the overall they were given.
  */
 
-export type RubricResult = { ok: true; message: string } | { ok: false; error: string };
+export type RubricResult =
+  | { ok: true; message: string; /** The saved criterion's `criterionVersion()`, on a save. */ version?: string }
+  | { ok: false; error: string };
+
+const STALE =
+  'This criterion was changed since you opened it, so nothing was saved. Reload the page to see the changes, then make yours again.';
+
+/**
+ * What a criterion said when an edit form was opened: its name, description and
+ * scale, hashed. The form sends it back and a save is refused when the stored
+ * criterion no longer matches (T619), so a form left open cannot undo a later
+ * edit. Order is left out on purpose: moving a criterion does not make an open
+ * form stale.
+ */
+export function criterionVersion(c: Pick<RubricCriterionDef, 'label' | 'description' | 'min' | 'max'>): string {
+  return createHash('sha256')
+    .update(JSON.stringify([c.label, c.description ?? '', c.min, c.max]))
+    .digest('hex')
+    .slice(0, 16);
+}
+
+/**
+ * `criterionVersion()` of what an edit form showed, posted as `seen`: a JSON
+ * object of the boxes' text (`criteria-forms.tsx`). '' when it is missing or
+ * malformed, which no stored criterion matches, so the save is refused.
+ */
+export function seenVersion(raw: unknown): string {
+  if (typeof raw !== 'string' || !raw) return '';
+  try {
+    const seen = JSON.parse(raw) as Record<string, unknown>;
+    const text = (k: string) => (typeof seen[k] === 'string' ? (seen[k] as string).trim() : null);
+    const [label, description, min, max] = [text('label'), text('description'), text('min'), text('max')];
+    if (label === null || description === null || !min || !max) return '';
+    return criterionVersion({ label, description, min: Number(min), max: Number(max) });
+  } catch {
+    return '';
+  }
+}
 
 async function readCall(callId: string) {
   const ref = db().collection(COLLECTIONS.calls).doc(callId);
@@ -39,8 +77,11 @@ async function readCall(callId: string) {
   if (!snap.exists) return null;
   const call = snap.data() as CallDoc;
   if (call.eventId !== EVENT_ID) return null;
-  return { ref, call };
+  return { ref, call, readAt: snap.updateTime };
 }
+
+/** Firestore's FAILED_PRECONDITION: the call was written between our read and our write. */
+const changedUnderUs = (err: unknown) => (err as { code?: unknown } | null)?.code === 9;
 
 /** How many reviews of this call have been submitted. Zero means the criteria are still free to change. */
 export async function submittedReviewCount(callId: string): Promise<number> {
@@ -61,11 +102,15 @@ async function commit(
   found: NonNullable<Awaited<ReturnType<typeof readCall>>>,
   after: RubricCriterionDef[],
   actor: string,
+  /** Refuse the write if the call changed since it was read. */
+  unchangedSinceRead = false,
 ): Promise<void> {
   const before = found.call.rubric ?? [];
   // Renumbered on every write so `order` is always 0..n-1 and a move is a swap.
   const rubric = orderedRubric(after).map((c, i) => ({ ...c, order: i }));
-  await found.ref.update({ rubric, updatedBy: actor, updatedAt: FieldValue.serverTimestamp() });
+  const data = { rubric, updatedBy: actor, updatedAt: FieldValue.serverTimestamp() };
+  if (unchangedSinceRead && found.readAt) await found.ref.update(data, { lastUpdateTime: found.readAt });
+  else await found.ref.update(data);
   await appendAudit({
     actor,
     action: 'call.rubric',
@@ -84,6 +129,8 @@ export async function saveCriterion(input: {
   description?: string;
   min: number;
   max: number;
+  /** For an edit: `criterionVersion()` when the form was opened. Ignored when adding. */
+  version?: string;
   actor: string;
 }): Promise<RubricResult> {
   try {
@@ -108,6 +155,7 @@ export async function saveCriterion(input: {
 
     const existing = rubric.find((c) => c.id === input.id);
     if (!existing) return { ok: false, error: 'That criterion does not exist any more.' };
+    if (criterionVersion(existing) !== (input.version ?? '')) return { ok: false, error: STALE };
 
     const scaleChanged = existing.min !== checked.criterion.min || existing.max !== checked.criterion.max;
     if (scaleChanged && (await submittedReviewCount(input.callId)) > 0) {
@@ -123,9 +171,15 @@ export async function saveCriterion(input: {
       found,
       rubric.map((c) => (c.id === input.id ? { ...checked.criterion, id: c.id, order: c.order } : c)),
       input.actor,
+      true,
     );
-    return { ok: true, message: `Saved “${checked.criterion.label}”. Scores already given to it are kept.` };
+    return {
+      ok: true,
+      message: `Saved “${checked.criterion.label}”. Scores already given to it are kept.`,
+      version: criterionVersion(checked.criterion),
+    };
   } catch (err) {
+    if (changedUnderUs(err)) return { ok: false, error: STALE };
     recordError('rubric.save', err);
     return { ok: false, error: err instanceof Error ? err.message : 'Could not save the criterion.' };
   }

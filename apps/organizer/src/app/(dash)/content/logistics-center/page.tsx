@@ -150,7 +150,7 @@ export default async function LogisticsCenterPage({
           <h2 className="section-header" style={{ marginTop: 0 }}>
             {editing ? `Edit ${editing.name}` : 'New room'}
           </h2>
-          <RoomForm existing={editing} />
+          <RoomForm key={`RoomForm:${editing?.id ?? 'new'}`} existing={editing} />
         </Panel>
       ) : (
         <Panel>

@@ -314,6 +314,7 @@ export default async function SessionCapPage({
               { key: 'x', label: '', className: 'cell-sm' },
             ]}
             empty="Nobody has taken a seat yet."
+            rowKeys={people.seated.map((h) => h.uid)}
             rows={peopleRows(people.seated)}
           />
 
@@ -330,6 +331,7 @@ export default async function SessionCapPage({
               { key: 'x', label: '', className: 'cell-sm' },
             ]}
             empty="Nobody is waiting."
+            rowKeys={people.waitlisted.map((h) => h.uid)}
             rows={peopleRows(people.waitlisted)}
           />
 

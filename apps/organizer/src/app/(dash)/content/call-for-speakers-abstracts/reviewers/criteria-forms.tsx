@@ -1,5 +1,6 @@
 'use client';
 
+import { useRef, type FormEvent } from 'react';
 import type { RubricCriterionDef } from '@kgc/shared';
 import {
   Field,
@@ -21,6 +22,9 @@ import {
   sendInvitationAction,
 } from './actions';
 
+/** The boxes a stale-save check compares, by `name`. */
+const SEEN_FIELDS = ['label', 'min', 'max', 'description'];
+
 /**
  * One scoring criterion: add a new one, or edit the one passed in.
  *
@@ -37,7 +41,37 @@ export function CriterionForm({
   existing?: RubricCriterionDef;
   locked?: boolean;
 }) {
-  const [state, action] = useFormAction(saveCriterionAction, {}, { resetOnSuccess: !existing });
+  /*
+   * What the person was looking at, field by field, sent as `seen` so the
+   * server can refuse a save made over somebody else's later edit (T619).
+   *
+   * A page refresh hands this form new values. React moves an untouched box
+   * on to them and leaves a box the person has typed in alone. So a box's
+   * "seen" value is what it showed when they started typing in it, and an
+   * untouched box's is what it shows now. Their own save resets it.
+   */
+  const before = useRef<Record<string, string>>({});
+  const noteFirstEdit = (e: FormEvent<HTMLFormElement>) => {
+    const box = e.target as HTMLInputElement;
+    if (SEEN_FIELDS.includes(box.name) && !(box.name in before.current)) {
+      before.current[box.name] = box.defaultValue;
+    }
+  };
+  const writeSeen = (e: FormEvent<HTMLFormElement>) => {
+    const form = e.currentTarget;
+    const seen: Record<string, string> = {};
+    for (const name of SEEN_FIELDS) {
+      const box = form.elements.namedItem(name) as HTMLInputElement | null;
+      seen[name] = before.current[name] ?? box?.value ?? '';
+    }
+    (form.elements.namedItem('seen') as HTMLInputElement).value = JSON.stringify(seen);
+  };
+  const [state, action] = useFormAction(saveCriterionAction, {}, {
+    resetOnSuccess: !existing,
+    onSuccess: () => {
+      before.current = {};
+    },
+  });
   const [removed, remove] = useFormAction(deleteCriterionAction, {});
 
   return (
@@ -46,9 +80,10 @@ export function CriterionForm({
     // are on the screen four times over.
     <FieldIdScope scope={`criterion-${existing?.id ?? 'new'}`}>
       <>
-        <ActionForm run={action}>
+        <ActionForm run={action} onInput={existing ? noteFirstEdit : undefined} onSubmitCapture={existing ? writeSeen : undefined}>
           <input type="hidden" name="callId" value={callId} />
           {existing && <input type="hidden" name="id" value={existing.id} />}
+          {existing && <input type="hidden" name="seen" defaultValue="" />}
           <FormBanner state={state} />
           <FormGrid>
             <Field
@@ -96,14 +131,35 @@ export function CriterionForm({
         </ActionForm>
 
         {existing && !locked && (
-          <ActionForm run={remove} style={{ marginTop: 8 }}>
-            <input type="hidden" name="callId" value={callId} />
-            <input type="hidden" name="id" value={existing.id} />
-            <FormBanner state={removed} />
-            <button type="submit" className="linkish" style={{ color: 'var(--danger)' }}>
+          // A confirm step like every other destructive button (T619). It was
+          // one click, inside a panel that could be showing another criterion.
+          <details style={{ marginTop: 8 }}>
+            <summary className="linkish" style={{ color: 'var(--danger)', cursor: 'pointer', listStyle: 'none' }}>
               Remove this criterion
-            </button>
-          </ActionForm>
+            </summary>
+            <ActionForm
+              run={remove}
+              style={{
+                background: 'var(--surface-alt)',
+                border: '1px solid var(--hairline)',
+                borderRadius: 4,
+                marginTop: 8,
+                padding: 12,
+                maxWidth: 320,
+              }}
+            >
+              <input type="hidden" name="callId" value={callId} />
+              <input type="hidden" name="id" value={existing.id} />
+              <FormBanner state={removed} />
+              <div style={{ fontSize: 12, lineHeight: 1.5, marginBottom: 10 }}>
+                This takes “{existing.label}” off the call. Reviewers stop seeing it the next time
+                they open a submission.
+              </div>
+              <SubmitButton variant="danger" small pendingLabel="Working…">
+                Remove criterion
+              </SubmitButton>
+            </ActionForm>
+          </details>
         )}
       </>
     </FieldIdScope>
