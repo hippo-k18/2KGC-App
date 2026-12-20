@@ -28,6 +28,7 @@ export function HotelList({ hotels, today }: { hotels: EditableHotel[]; today: s
     <>
       <FormBanner state={state} style={{ marginBottom: 12 }} />
       <Table
+        rowKeys={hotels.map((h) => h.id)}
         cols={[
           { key: 'h', label: 'Hotel', className: 'cell-fill' },
           { key: 's', label: 'Status', className: 'cell-xs' },

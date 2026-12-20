@@ -10,11 +10,12 @@ const root = path.resolve(import.meta.dirname, '../..');
 
 export default defineConfig({
   root,
+  oxc: { jsx: { runtime: 'automatic' } },
   resolve: {
     alias: [
       { find: /^server-only$/, replacement: path.resolve(root, 'tests/import-emulator/empty.ts') },
       { find: /^@\//, replacement: path.resolve(root, 'apps/organizer/src') + '/' },
     ],
   },
-  test: { include: ['tests/hotels/**/*.test.ts'], fileParallelism: false, testTimeout: 30_000 },
+  test: { include: ['tests/hotels/**/*.test.{ts,tsx}'], fileParallelism: false, testTimeout: 30_000 },
 });

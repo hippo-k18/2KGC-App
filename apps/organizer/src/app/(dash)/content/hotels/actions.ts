@@ -25,6 +25,7 @@ export async function saveHotelAction(_prev: FormState, formData: FormData): Pro
         note: text(formData, 'note'),
       },
       visible,
+      text(formData, 'version'),
     );
     if (!r.ok) return { error: r.error, fieldErrors: r.fieldErrors };
     revalidatePath(PATH);
@@ -51,7 +52,7 @@ export async function hotelRowAction(_prev: FormState, formData: FormData): Prom
     let done: string;
     if (op === 'up' || op === 'down') [r, done] = [await moveHotel(actor, id, op), 'Moved'];
     else if (op === 'show' || op === 'hide')
-      [r, done] = [await setHotelVisible(actor, id, op === 'show'), op === 'show' ? 'Now showing' : 'Hidden:'];
+      [r, done] = [await setHotelVisible(actor, id, op === 'show'), op === 'show' ? 'Showed' : 'Hid'];
     else if (op === 'remove') [r, done] = [await removeHotel(actor, id), 'Removed'];
     else return { error: 'That button did nothing. Reload the page.' };
     revalidatePath(PATH);

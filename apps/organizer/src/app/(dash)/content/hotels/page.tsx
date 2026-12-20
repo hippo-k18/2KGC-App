@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { TIME_ZONE, dayKey } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
-import { listHotels, type HotelRow } from '@/lib/hotels';
+import { hotelVersion, listHotels, type HotelRow } from '@/lib/hotels';
 import { publicUrl } from '@/lib/webpages';
 import { Banner, NotInputted, PageHeader, Panel, Tag } from '../../ui';
 import { HotelForm, type EditableHotel } from './hotel-form';
@@ -19,6 +19,7 @@ const editable = (h: HotelRow): EditableHotel => ({
   bookBy: h.bookBy ?? '',
   note: h.note ?? '',
   visible: h.visible === true,
+  version: hotelVersion(h),
 });
 
 /**

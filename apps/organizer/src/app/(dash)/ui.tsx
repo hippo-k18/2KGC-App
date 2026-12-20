@@ -201,10 +201,18 @@ export function Table({
   sort,
   stackSm = true,
   rowClassName,
+  rowKeys,
 }: {
   cols: Col[];
   rows: ReactNode[][];
   empty?: ReactNode;
+  /**
+   * A stable id per row, by index. Without it rows are keyed by position, so
+   * state inside a row (an open confirm panel, a typed value) moves to the row
+   * that takes its place when one is removed (T614). Pass it on any table whose
+   * rows hold controls.
+   */
+  rowKeys?: readonly string[];
   /** An extra class for one row, by index: the form builder greys out its built-in rows. */
   rowClassName?: (index: number) => string | undefined;
   /**
@@ -286,7 +294,7 @@ export function Table({
             </div>
           ) : (
             rows.map((r, i) => (
-              <div className={`whova-table-row${rowClassName?.(i) ? ` ${rowClassName(i)}` : ''}`} role="row" key={i}>
+              <div className={`whova-table-row${rowClassName?.(i) ? ` ${rowClassName(i)}` : ''}`} role="row" key={rowKeys?.[i] ?? i}>
                 {r.map((cell, j) => (
                   <div
                     key={cols[j]?.key ?? j}

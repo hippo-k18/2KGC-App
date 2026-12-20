@@ -48,6 +48,19 @@ export type SaveResult =
   | { ok: false; error: string; fieldErrors?: Partial<Record<keyof HotelInput, string>> };
 
 const GONE = 'That hotel has been removed. Go back to the list.';
+const STALE =
+  'This hotel was changed since you opened it, so nothing was saved. Go back to the list to see the changes, then make yours again.';
+
+/**
+ * Which save of a hotel this is: its `updatedAt` to the nanosecond, or '' for a
+ * hotel written without one. An edit form carries the value it was opened at,
+ * and a save against an older one is refused (T614), so a form left open in
+ * another tab cannot undo a later edit, or put a hidden hotel back on show.
+ */
+export function hotelVersion(h: Partial<HotelDoc>): string {
+  const t = h.updatedAt as { seconds?: number; nanoseconds?: number } | undefined;
+  return typeof t?.seconds === 'number' ? `${t.seconds}.${t.nanoseconds ?? 0}` : '';
+}
 
 /** Create (no `id`) or edit a hotel. A new one goes to the end of the list. */
 export async function saveHotel(
@@ -55,6 +68,8 @@ export async function saveHotel(
   id: string,
   raw: HotelInput,
   visible: boolean,
+  /** For an edit: `hotelVersion()` when the form was opened. Ignored when adding. */
+  version = '',
 ): Promise<SaveResult> {
   const { hotel, errors } = checkHotel(raw);
   if (Object.keys(errors).length > 0) {
@@ -62,10 +77,11 @@ export async function saveHotel(
   }
 
   const target = id ? ref(id) : db().collection(COLLECTIONS.hotels).doc();
-  const before = await db().runTransaction(async (tx) => {
+  const outcome = await db().runTransaction(async (tx) => {
     const list = rowsOf(await tx.get(all()));
     const existing = list.find((h) => h.id === id);
-    if (id && !existing) return null;
+    if (id && !existing) return { gone: true } as const;
+    if (existing && hotelVersion(existing) !== version) return { stale: true } as const;
     // Blank means blank: under merge an omitted key would keep the old value.
     const optional = (v: string) => v || FieldValue.delete();
     tx.set(
@@ -89,9 +105,11 @@ export async function saveHotel(
       },
       { merge: true },
     );
-    return existing ?? {};
+    return { before: existing ?? {} };
   });
-  if (!before) return { ok: false, error: GONE };
+  if ('gone' in outcome) return { ok: false, error: GONE };
+  if ('stale' in outcome) return { ok: false, error: STALE };
+  const before = outcome.before;
 
   const changed = diff(id ? loggable(before) : {}, loggable({ ...hotel, visible }));
   await appendAudit({

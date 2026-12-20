@@ -24,6 +24,8 @@ export interface EditableHotel {
   bookBy: string;
   note: string;
   visible: boolean;
+  /** `hotelVersion()` of the hotel when the form was opened. */
+  version: string;
 }
 
 export function HotelForm({ existing }: { existing?: EditableHotel }) {
@@ -33,6 +35,7 @@ export function HotelForm({ existing }: { existing?: EditableHotel }) {
   return (
     <ActionForm run={run}>
       {existing && <input type="hidden" name="id" value={existing.id} />}
+      {existing && <input type="hidden" name="version" value={existing.version} />}
       <FormBanner state={state} />
       <Field
         name="name"

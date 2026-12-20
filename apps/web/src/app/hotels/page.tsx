@@ -15,7 +15,7 @@ export const revalidate = 30;
 /** The `/documents` row, with a booking button where that page prints the host. */
 const HOTEL_ROW_CSS = `
 .hotel-card { flex-wrap: wrap; align-items: center; padding: 20px; }
-.hotel-card .doc-body { flex: 1 1 0%; }
+.hotel-card .doc-body { flex: 1 1 0%; overflow-wrap: anywhere; }
 .hotel-card .doc-body h2 { margin: 0; font-size: 1.15rem; line-height: 1.35; }
 .hotel-book { flex: 0 0 200px; margin-left: 16px; text-align: center; }
 .hotel-book .btn { display: block; }

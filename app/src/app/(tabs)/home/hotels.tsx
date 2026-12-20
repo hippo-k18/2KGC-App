@@ -1,4 +1,4 @@
-import { Linking, View } from 'react-native';
+import { Linking, Platform, View, type TextStyle } from 'react-native';
 
 import { TIME_ZONE, bookByText, dayKey } from '@kgc/shared';
 
@@ -22,6 +22,12 @@ import { useHotels, type Hotel } from '@/lib/data/hotels';
  * A saved list stays on screen when the network fails; the error takes the
  * screen only when there is nothing to show.
  */
+/**
+ * A pasted link or code with no spaces would run off the side in the web build.
+ * iOS and Android already break such a word; the browser needs telling (T614).
+ */
+const WRAP = (Platform.OS === 'web' ? { overflowWrap: 'anywhere' } : {}) as TextStyle;
+
 export default function HotelsScreen() {
   const { hotels, error, status, retry } = useHotels();
 
@@ -95,11 +101,11 @@ function HotelCard({ hotel: h, today }: { hotel: Hotel; today: string }) {
         padding: 14,
         gap: 4,
       }}>
-      <Text variant="heading" accessibilityRole="header">
+      <Text variant="heading" accessibilityRole="header" style={WRAP}>
         {h.name}
       </Text>
       {lines.map((line, i) => (
-        <Text key={i} variant="subhead" tone="secondary" selectable={line === h.address}>
+        <Text key={i} variant="subhead" tone="secondary" selectable={line === h.address} style={WRAP}>
           {line}
         </Text>
       ))}
@@ -112,7 +118,7 @@ function HotelCard({ hotel: h, today }: { hotel: Hotel; today: string }) {
           Linking.openURL(h.url).catch((e: unknown) => console.warn('[hotels] could not open', h.url, e));
         }}
       />
-      <Text variant="caption" tone="tertiary" style={{ textAlign: 'center', marginTop: 2 }}>
+      <Text variant="caption" tone="tertiary" style={[WRAP, { textAlign: 'center', marginTop: 2 }]}>
         {linkHost(h.url)}
       </Text>
     </View>

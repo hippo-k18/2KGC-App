@@ -41,27 +41,32 @@ export function hotelFromDocument(d: Pick<DocumentDoc, 'title' | 'description' |
 
 export interface CopyResult {
   created: string[];
-  skipped: string[];
   problems: string[];
 }
 
 /**
- * Copies each listed document, found by its link or its title. A hotel keeps the
- * document's id, so a second run finds it there and leaves it alone, edits and
- * all. If any of the three is missing or unfit, nothing is written.
+ * Copies each listed document, found by its link or its title, into an empty
+ * hotels list. Once the list has any hotel it refuses outright: by then the
+ * hotels belong to the dashboard, and a hotel somebody removed must not come
+ * back (T614). If any of the three is missing or unfit, nothing is written.
  */
 export async function copyHotelLinks(
   db: Firestore,
   { apply, log = () => {} }: { apply: boolean; log?: (line: string) => void },
 ): Promise<CopyResult> {
-  const result: CopyResult = { created: [], skipped: [], problems: [] };
+  const result: CopyResult = { created: [], problems: [] };
   const hotels = db.collection(COLLECTIONS.hotels);
   const [docs, existing] = await Promise.all([
     db.collection(COLLECTIONS.documents).where('eventId', '==', EVENT_ID).get(),
     hotels.where('eventId', '==', EVENT_ID).get(),
   ]);
-  const taken = new Set(existing.docs.flatMap((h) => [h.id, String(h.data().url)]));
-  let order = Math.max(-1, ...existing.docs.map((h) => Number(h.data().order) || 0)) + 1;
+  if (!existing.empty) {
+    result.problems.push(
+      `The hotels list already has ${existing.size} ${existing.size === 1 ? 'hotel' : 'hotels'}, so this has run before or somebody has added hotels on the dashboard. Copying again could bring back a hotel that was removed. Edit the list on Content > Hotels instead.`,
+    );
+    return result;
+  }
+  let order = 0;
 
   const writes: { id: string; data: Record<string, unknown> }[] = [];
   for (const want of HOTEL_LINKS) {
@@ -75,11 +80,6 @@ export async function copyHotelLinks(
     const { hotel, errors } = checkHotel(hotelFromDocument(found.data() as DocumentDoc));
     if (Object.keys(errors).length > 0) {
       result.problems.push(`documents/${found.id}: ${Object.values(errors).join(' ')}`);
-      continue;
-    }
-    if (taken.has(found.id) || taken.has(hotel.url)) {
-      log(`documents/${found.id}: already a hotel, left alone`);
-      result.skipped.push(found.id);
       continue;
     }
     const { name, url, ...rest } = hotel;
