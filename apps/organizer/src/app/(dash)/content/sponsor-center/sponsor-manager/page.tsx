@@ -29,19 +29,11 @@ import {
   type InviteRow,
 } from '@/lib/sponsor-admin';
 import { Banner, Email, GapPanel, NotInputted, PageHeader, Panel, Table, Tabs, Tag } from '../../../ui';
-import { LeadSettingsForm } from './lead-forms';
 import { SponsorForm } from './sponsor-form';
 import { SponsorImportForm } from './import-form';
 import { SponsorReportView } from './report-view';
-import {
-  ArchiveSponsorForm,
-  InviteNewSponsorForm,
-  PendingInvites,
-  SponsorMessageForm,
-  SponsorOnboardingPanel,
-  SponsorSessionsForm,
-  type InviteView,
-} from './area-forms';
+import { InviteNewSponsorForm, PendingInvites, type InviteView } from './area-forms';
+import { SponsorRecordSections } from './sponsor-record-sections';
 
 /** "6 Dec 2026", in the event's time zone. */
 function day(ms: number): string {
@@ -521,7 +513,7 @@ export default async function SponsorManagerPage({
         />
 
         {report ? (
-          <SponsorReportView report={report} strays={strayLinks} share={shareLink} />
+          <SponsorReportView key={`SponsorReportView:${report.id}`} report={report} strays={strayLinks} share={shareLink} />
         ) : reportId ? (
           <p className="body-2" style={{ marginTop: 12 }}>
             That sponsor is no longer on the list. <Link href={ROUTES.sponsorManager}>Back to the list</Link>.
@@ -581,55 +573,31 @@ export default async function SponsorManagerPage({
             <h2 style={{ fontSize: 15, marginTop: 0 }}>
               {editing ? `Edit ${editing.name}` : 'New sponsor'}
             </h2>
-            <SponsorForm key={formValues?.id ?? 'new'} existing={formValues} tiers={tiers} staff={staff} requests={requests} />
+            <SponsorForm key={`SponsorForm:${formValues?.id ?? 'new'}`} existing={formValues} tiers={tiers} staff={staff} requests={requests} />
             {editing ? (
-              <>
-                {selfOnboarding ? (
+              <SponsorRecordSections
+                key={`SponsorRecordSections:${editing.id}`}
+                sponsor={{
+                  id: editing.id,
+                  name: editing.name,
+                  archived: Boolean(editing.archivedAt),
+                  hidden: Boolean(editing.hidden),
+                }}
+                onboarding={
+                  selfOnboarding
+                    ? {
+                        invites: invites.filter((i) => i.sponsorId === editing.id).map((r) => inviteView(r, now)),
+                        contactEmail: editing.contactEmail,
+                        contactName: editing.contactName,
+                        staff: staff.map((p) => ({ name: p.name, email: p.email })),
+                      }
+                    : null
+                }
+                sessions={{ choices: sessionChoices, sponsorNames }}
+                leadSettings={{ qualifiers: leadSettings?.qualifiers ?? [], tags: leadSettings?.tags ?? [] }}
+                staffBlock={<StaffAppTable staff={staff} access={staffAccess} />}
+                leadsBlock={
                   <>
-                    <h2 className="section-header" style={{ marginTop: 28 }}>Onboarding</h2>
-                    <SponsorOnboardingPanel key={editing.id}
-                      sponsorId={editing.id}
-                      invites={invites.filter((i) => i.sponsorId === editing.id).map((r) => inviteView(r, now))}
-                      contactEmail={editing.contactEmail}
-                      contactName={editing.contactName}
-                      staff={staff.map((p) => ({ name: p.name, email: p.email }))}
-                    />
-                  </>
-                ) : null}
-
-                <h2 className="section-header" style={{ marginTop: 28 }}>Sponsored sessions</h2>
-                <p className="body-2" style={{ marginTop: 0 }}>
-                  Ticked sessions show &ldquo;Sponsored by {editing.name}&rdquo; with their logo on the agenda, the
-                  session screen and Watch.
-                </p>
-                <SponsorSessionsForm key={editing.id} sponsorId={editing.id} sessions={sessionChoices} sponsorNames={sponsorNames} />
-
-                <h2 className="section-header" style={{ marginTop: 28 }}>Sponsor message</h2>
-                <p className="body-2" style={{ marginTop: 0 }}>
-                  A short message from {editing.name}. People with the app open see it as a banner at the top of the
-                  screen, once, and it stays in the announcements list. It is not sent as a push notification.
-                </p>
-                <SponsorMessageForm key={editing.id} sponsorId={editing.id} disabled={Boolean(editing.archivedAt || editing.hidden)} />
-
-                <h2 className="section-header" style={{ marginTop: 28 }}>Lead retrieval</h2>
-                <p className="body-2" style={{ marginTop: 0 }}>
-                  Booth staff scan attendee badges in the KGC app. Each scan is a lead for {editing.name}, with a
-                  rating, tags, a note and the answers to the questions below. The exhibitor lead desk on the
-                  website is separate and stays under Exhibitor Manager.
-                </p>
-                <h3 style={{ fontSize: 14 }}>Booth staff</h3>
-                <p className="body-2" style={{ marginTop: 0 }}>
-                  Staff sign in to the KGC app with the address listed here to scan badges at the stand.
-                </p>
-                <StaffAppTable staff={staff} access={staffAccess} />
-
-                <h3 style={{ fontSize: 14, marginTop: 20 }}>Questions for each lead</h3>
-                <LeadSettingsForm key={editing.id}
-                  sponsorId={editing.id}
-                  qualifiers={leadSettings?.qualifiers ?? []}
-                  tags={leadSettings?.tags ?? []}
-                />
-
                 <h3 style={{ fontSize: 14, marginTop: 20 }}>
                   Leads <Tag color="blue">{leads.length}</Tag>
                 </h3>
@@ -646,10 +614,9 @@ export default async function SponsorManagerPage({
                   </div>
                 ) : null}
                 <LeadsTable leads={leads} qualifiers={leadSettings?.qualifiers ?? []} timeZone={timeZone} />
-
-                <h2 className="section-header" style={{ marginTop: 28 }}>Archive</h2>
-                <ArchiveSponsorForm key={editing.id} sponsorId={editing.id} archived={Boolean(editing.archivedAt)} />
-              </>
+                  </>
+                }
+              />
             ) : null}
           </>
         ) : (

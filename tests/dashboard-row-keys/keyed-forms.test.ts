@@ -19,87 +19,19 @@
  * (the outermost one, rendered by a page, is the unit that remounts).
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { scan } from './scan-keys';
 
 const SRC = resolve(__dirname, '../../apps/organizer/src');
-const APP = join(SRC, 'app');
+const EXCLUDED = (rel: string) => /^app\/\(dash\)\/(form|ui)\.tsx$|learn-page\//.test(rel);
 
 const walk = (d: string): string[] =>
   readdirSync(d).flatMap((f) => {
     const p = join(d, f);
-    return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) ? [p] : [];
+    return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f) ? [p] : [];
   });
-const rel = (p: string) => p.slice(SRC.length + 1);
-const isClient = (s: string) => /^\s*['"]use client['"]/.test(s);
-const HOLDS_STATE = /defaultValue|defaultChecked|useState\(|useFormAction\(|useActionState\(|useReducer\(/;
-const PRIMITIVES = /^app\/\(dash\)\/(form|ui)\.tsx$|learn-page\//;
-
-/** Client modules that hold state, and the components each exports. */
-function statefulComponents(): Map<string, Set<string>> {
-  const out = new Map<string, Set<string>>();
-  for (const f of walk(SRC)) {
-    const s = readFileSync(f, 'utf8');
-    if (!isClient(s) || !HOLDS_STATE.test(s) || PRIMITIVES.test(rel(f))) continue;
-    out.set(f, new Set([...s.matchAll(/export (?:default )?function ([A-Z]\w*)/g)].map((m) => m[1])));
-  }
-  return out;
-}
-
-export interface RenderSite {
-  file: string;
-  component: string;
-  line: number;
-  keyed: boolean;
-}
-
-/** Every render, by a server file under app/, of a stateful client component. */
-export function renderSites(): RenderSite[] {
-  const stateful = statefulComponents();
-  const target = (from: string, spec: string) => {
-    const base = spec.startsWith('@/') ? join(SRC, spec.slice(2)) : spec.startsWith('.') ? resolve(dirname(from), spec) : null;
-    if (!base) return null;
-    for (const ext of ['', '.tsx', '.ts', '/index.tsx', '/index.ts']) if (stateful.has(base + ext)) return base + ext;
-    return null;
-  };
-  const sites: RenderSite[] = [];
-  for (const f of walk(APP).filter((x) => x.endsWith('.tsx'))) {
-    const s = readFileSync(f, 'utf8');
-    if (isClient(s) || PRIMITIVES.test(rel(f))) continue;
-    const names = new Set<string>();
-    for (const m of s.matchAll(/import\s*\{([^}]*)\}\s*from\s*['"]([^'"]+)['"]/g)) {
-      const t = target(f, m[2]);
-      if (!t) continue;
-      for (const raw of m[1].split(',')) {
-        const n = raw.trim().replace(/^type\s+/, '').split(/\s+as\s+/).pop()!;
-        if (n && stateful.get(t)!.has(n)) names.add(n);
-      }
-    }
-    for (const m of s.matchAll(/import\s+([A-Z]\w*)\s+from\s*['"]([^'"]+)['"]/g)) {
-      const t = target(f, m[2]);
-      if (t && stateful.get(t)!.size > 0) names.add(m[1]);
-    }
-    for (const name of names) {
-      for (const m of s.matchAll(new RegExp(`<${name}(?=[\\s/>])`, 'g'))) {
-        let i = m.index! + name.length + 1;
-        for (let depth = 0; i < s.length; i++) {
-          const c = s[i];
-          if (c === '{') depth++;
-          else if (c === '}') depth--;
-          else if (c === '>' && depth === 0) break;
-        }
-        const tag = s.slice(m.index!, i + 1);
-        sites.push({
-          file: rel(f),
-          component: name,
-          line: s.slice(0, m.index!).split('\n').length,
-          keyed: /\bkey=\{/.test(tag),
-        });
-      }
-    }
-  }
-  return sites;
-}
+const real = () => new Map(walk(SRC).map((f) => [f, readFileSync(f, 'utf8')]));
 
 const NO_RECORD = 'holds no record: an add, invite, import or one-off action form';
 const SETTINGS = 'the one settings document for the event; there is no other record to switch to';
@@ -107,10 +39,29 @@ const CONTROL = 'a page control (menu, search, scope picker, export, refresh tim
 const CHROME = 'dashboard chrome, the same for every page';
 const ROW_CELL = 'a cell of a Table whose rows are keyed by record id (rowKeys)';
 const EDITOR_BY_ID = 'controlled inputs that hold every edit by record id inside the editor';
+const SCREEN = 'a shared screen rendered once by its own route; another route remounts it';
+const INSIDE_KEYED = (by: string) => `one of a group inside a component the page keys by ${by}, so the group remounts together`;
 const AUDIENCE = 'one draft whose audience the person picks; the confirm names the audience it will send to';
 
 /** `file|Component` → why an unkeyed render cannot carry one record's state onto another. */
 const SAFE: Record<string, string> = {
+  'app/(dash)/content/exhibitor-center/message-exhibitors/page.tsx|MessageScreen': SCREEN,
+  'app/(dash)/content/speaker-center/message-speakers/page.tsx|MessageScreen': SCREEN,
+  'app/(dash)/content/sponsor-center/message-sponsors/page.tsx|MessageScreen': SCREEN,
+  'app/(dash)/engagement/1-1-meeting-scheduler/page.tsx|GatheringScreen': SCREEN,
+  'app/(dash)/engagement/round-table/page.tsx|GatheringScreen': SCREEN,
+  'app/(dash)/engagement/session-feedback/page.tsx|SurveyScreen': SCREEN,
+  'app/(dash)/engagement/surveys/page.tsx|SurveyScreen': SCREEN,
+  'app/(dash)/tickets/exhibitor-ticket-setup/2-2-question-forms/page.tsx|QuestionFormScreen': SCREEN,
+  'app/(dash)/tickets/sponsor-ticket-setup/question-forms/page.tsx|QuestionFormScreen': SCREEN,
+  'app/(dash)/tickets/ticket-setup/1-2-question-forms/page.tsx|QuestionFormScreen': SCREEN,
+  'app/(dash)/content/sponsor-center/sponsor-manager/sponsor-record-sections.tsx|SponsorOnboardingPanel': INSIDE_KEYED('sponsor'),
+  'app/(dash)/content/sponsor-center/sponsor-manager/sponsor-record-sections.tsx|SponsorSessionsForm': INSIDE_KEYED('sponsor'),
+  'app/(dash)/content/sponsor-center/sponsor-manager/sponsor-record-sections.tsx|SponsorMessageForm': INSIDE_KEYED('sponsor'),
+  'app/(dash)/content/sponsor-center/sponsor-manager/sponsor-record-sections.tsx|LeadSettingsForm': INSIDE_KEYED('sponsor'),
+  'app/(dash)/content/sponsor-center/sponsor-manager/sponsor-record-sections.tsx|ArchiveSponsorForm': INSIDE_KEYED('sponsor'),
+  'app/(dash)/tickets/ticket-setup/1-1-create-tickets/edit-forms.tsx|TicketForm': INSIDE_KEYED('ticket'),
+  'app/(dash)/tickets/ticket-setup/1-1-create-tickets/edit-forms.tsx|SoldCountForm': INSIDE_KEYED('ticket'),
   'app/(dash)/attendees/admin-settings/page.tsx|AdminSettingsForm': SETTINGS,
   'app/(dash)/attendees/admin-settings/page.tsx|InviteForm': NO_RECORD,
   'app/(dash)/attendees/admin-settings/page.tsx|BlogInviteForm': NO_RECORD,
@@ -202,32 +153,89 @@ const SAFE: Record<string, string> = {
 };
 
 describe('stateful client forms are keyed by the record they show', () => {
-  const sites = renderSites();
+  const { sites, duplicateKeys } = scan(real(), { src: SRC, excluded: EXCLUDED });
 
   it('finds the forms (the scan works)', () => {
     expect(sites.length).toBeGreaterThan(100);
-    expect(sites.some((s) => s.component === 'TicketForm')).toBe(true);
+    expect(sites.some((s) => s.component === 'TicketEditForms')).toBe(true);
+    expect(sites.some((s) => s.component === 'SponsorRecordSections')).toBe(true);
   });
 
   it('keys every one, or lists it as safe with a reason', () => {
-    const unkeyed = sites.filter((s) => !s.keyed && !SAFE[`${s.file}|${s.component}`]);
+    const unkeyed = sites.filter((s) => !s.key && !SAFE[`${s.file}|${s.component}`]);
     expect(unkeyed.map((s) => `${s.file}:${s.line} <${s.component}>`)).toEqual([]);
   });
 
   it('lists nothing as safe that is no longer rendered unkeyed', () => {
-    const live = new Set(sites.filter((s) => !s.keyed).map((s) => `${s.file}|${s.component}`));
+    const live = new Set(sites.filter((s) => !s.key).map((s) => `${s.file}|${s.component}`));
     expect(Object.keys(SAFE).filter((k) => !live.has(k))).toEqual([]);
   });
 
-  // The three the T619 re-gate drove in a browser.
+  // Two siblings with one key make React keep the old record's forms on screen beside the new
+  // ones (the T619 round-3 gate: AbbVie's message form under "Edit Stardog").
+  it('never gives a stateful form a key used elsewhere in the same file', () => {
+    expect(duplicateKeys).toEqual([]);
+  });
+
   it.each([
-    ['app/(dash)/tickets/ticket-setup/1-1-create-tickets/page.tsx', 'TicketForm', "key={editing?.id ?? 'new'}"],
-    ['app/(dash)/content/documents-and-videos/documents/page.tsx', 'DocumentForm', "key={editing?.id ?? 'new'}"],
-    ['app/(dash)/content/sponsor-center/sponsor-manager/page.tsx', 'SponsorMessageForm', 'key={editing.id}'],
-    ['app/(dash)/content/sponsor-center/sponsor-manager/page.tsx', 'SponsorSessionsForm', 'key={editing.id}'],
-    ['app/(dash)/content/sponsor-center/sponsor-manager/page.tsx', 'LeadSettingsForm', 'key={editing.id}'],
-    ['app/(dash)/content/sponsor-center/sponsor-manager/page.tsx', 'ArchiveSponsorForm', 'key={editing.id}'],
+    ['app/(dash)/tickets/ticket-setup/1-1-create-tickets/page.tsx', 'TicketEditForms', "key={`TicketEditForms:${editing?.id ?? 'new'}`}"],
+    ['app/(dash)/content/documents-and-videos/documents/page.tsx', 'DocumentForm', "key={`DocumentForm:${editing?.id ?? 'new'}`}"],
+    ['app/(dash)/content/sponsor-center/sponsor-manager/page.tsx', 'SponsorRecordSections', 'key={`SponsorRecordSections:${editing.id}`}'],
   ])('%s keys <%s> by the record', (file, component, key) => {
-    expect(readFileSync(join(SRC, file), 'utf8')).toContain(`<${component} ${key}`);
+    const src = readFileSync(join(SRC, file), 'utf8');
+    expect(src.replace(/\s+/g, ' ')).toContain(`<${component} ${key}`);
+  });
+});
+
+describe('the scanner itself', () => {
+  const root = '/v/src';
+  const files = (entries: Record<string, string>) => new Map(Object.entries(entries).map(([k, v]) => [`${root}/${k}`, v]));
+  const FORM = `'use client';\nimport { useState } from 'react';\nconst seeded = () => useState(0);\n`;
+  const run = (entries: Record<string, string>) => scan(files(entries), { src: root, excluded: () => false });
+  const unkeyed = (entries: Record<string, string>) => run(entries).sites.filter((s) => !s.key).map((s) => s.component);
+
+  it('flags an unkeyed `export function` form', () => {
+    expect(unkeyed({ 'f.tsx': `${FORM}export function PlantForm() { useState(0); }`, 'p.tsx': `import { PlantForm } from './f';\n<PlantForm existing={x} />` })).toEqual(['PlantForm']);
+  });
+  it('treats a literal key as no key', () => {
+    expect(unkeyed({ 'f.tsx': `${FORM}export function PlantForm() {}`, 'p.tsx': `import { PlantForm } from './f';\n<PlantForm key="fixed" />` })).toEqual(['PlantForm']);
+  });
+  it('sees `export const` arrow components', () => {
+    expect(unkeyed({ 'f.tsx': `${FORM}export const ArrowForm = () => null;`, 'p.tsx': `import { ArrowForm } from './f';\n<ArrowForm />` })).toEqual(['ArrowForm']);
+  });
+  it('sees a client wrapper with no state of its own', () => {
+    expect(
+      unkeyed({
+        'f.tsx': `${FORM}export function PlantForm() {}`,
+        'w.tsx': `'use client';\nimport { PlantForm } from './f';\nexport function Wrapper() { return <PlantForm />; }`,
+        'p.tsx': `import { Wrapper } from './w';\n<Wrapper />`,
+      }),
+    ).toEqual(['Wrapper']);
+  });
+  it('sees a server wrapper, and the forms inside it', () => {
+    expect(
+      unkeyed({
+        'f.tsx': `${FORM}export function PlantForm() {}`,
+        'w.tsx': `import { PlantForm } from './f';\nexport function Group() { return <PlantForm />; }`,
+        'p.tsx': `import { Group } from './w';\n<Group />`,
+      }).sort(),
+    ).toEqual(['Group', 'PlantForm']);
+  });
+  it('sees namespace imports', () => {
+    expect(unkeyed({ 'f.tsx': `${FORM}export function PlantForm() {}`, 'p.tsx': `import * as G from './f';\n<G.PlantForm />` })).toEqual(['PlantForm']);
+  });
+  it('sees re-exports through a barrel', () => {
+    expect(
+      unkeyed({
+        'f.tsx': `${FORM}export function PlantForm() {}`,
+        'index.ts': `export { PlantForm as Renamed } from './f';`,
+        'p.tsx': `import { Renamed } from './index';\n<Renamed />`,
+      }),
+    ).toEqual(['Renamed']);
+  });
+  it('flags one key on two sibling forms, and passes distinct ones', () => {
+    const f = { 'f.tsx': `${FORM}export function A() {}\nexport function B() {}` };
+    expect(run({ ...f, 'p.tsx': `import { A, B } from './f';\n<><A key={x.id} /><B key={x.id} /></>` }).duplicateKeys).toHaveLength(1);
+    expect(run({ ...f, 'p.tsx': `import { A, B } from './f';\n<><A key={\`A:\${x.id}\`} /><B key={\`B:\${x.id}\`} /></>` }).duplicateKeys).toEqual([]);
   });
 });

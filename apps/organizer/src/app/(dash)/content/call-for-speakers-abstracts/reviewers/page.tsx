@@ -178,7 +178,7 @@ export default async function ReviewersPage({
                 Reviewers score each submission against these. There are none yet, so reviewers
                 can read their submissions but cannot score them.
               </p>
-              <DefaultCriteriaForm key={call.id} callId={call.id} />
+              <DefaultCriteriaForm key={`DefaultCriteriaForm:${call.id}`} callId={call.id} />
             </>
           ) : (
             <>
@@ -219,7 +219,7 @@ export default async function ReviewersPage({
                         Edit
                       </summary>
                       <div style={{ marginTop: 8 }}>
-                        <CriterionForm key={c.id}
+                        <CriterionForm key={`CriterionForm:${c.id}`}
                           callId={call.id}
                           existing={c}
                           locked={scored > 0}
@@ -232,7 +232,7 @@ export default async function ReviewersPage({
             </>
           )}
           <h3 className="section-header">Add a criterion</h3>
-          <CriterionForm key={`new:${call.id}`} callId={call.id} />
+          <CriterionForm key={`CriterionForm:new:${call.id}`} callId={call.id} />
         </Panel>
       )}
 
@@ -372,9 +372,9 @@ export default async function ReviewersPage({
             <NotInputted what="submissions to assign" compact />
           ) : (
             <>
-              <AssignByTrackForm key={call.id} callId={call.id} target={call.reviewsPerSubmission} />
+              <AssignByTrackForm key={`AssignByTrackForm:${call.id}`} callId={call.id} target={call.reviewsPerSubmission} />
               <h3 className="section-header">Or by hand</h3>
-              <AssignForm key={call.id}
+              <AssignForm key={`AssignForm:${call.id}`}
                 reviewers={assignableReviewers}
                 submissions={assignable}
               />
@@ -392,7 +392,7 @@ export default async function ReviewersPage({
             Emails the reviewer a private link to their review page. Send it again as a reminder:
             every email carries a new link and the old ones keep working.
           </p>
-          <InvitationForm key={call.id} callId={call.id} reviewers={invitable} emailOn={emailOn} />
+          <InvitationForm key={`InvitationForm:${call.id}`} callId={call.id} reviewers={invitable} emailOn={emailOn} />
         </Panel>
       )}
 

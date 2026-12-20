@@ -230,7 +230,7 @@ export default async function FormBuilderPage({
           <h2 className="section-header" style={{ marginTop: 0 }}>
             {editing ? `Edit “${editing.prompt}”` : 'New question'}
           </h2>
-          <FieldForm key={`${callId}:${editing?.id ?? 'new'}`}
+          <FieldForm key={`FieldForm:${callId}:${editing?.id ?? 'new'}`}
             callId={callId}
             existing={editing}
             answered={editing ? (answeredCount.get(editing.id) ?? 0) : 0}
@@ -255,7 +255,7 @@ export default async function FormBuilderPage({
               <h2 className="section-header" style={{ marginTop: 0 }}>
                 What applicants see
               </h2>
-              <FormPreview key={callId}
+              <FormPreview key={`FormPreview:${callId}`}
                 layout={layout}
                 fields={call.form}
                 sessionTypes={call.sessionTypes}

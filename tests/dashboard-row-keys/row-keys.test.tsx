@@ -251,16 +251,16 @@ describe('every table that had the bug passes record ids', () => {
   // An edit form opened by a ?edit= link stayed mounted when the link changed, so typed text
   // from one record could be saved onto the next. Each is keyed by the record it edits.
   it.each([
-    ['attendees/release-and-consent-forms/page.tsx', "<ConsentForm key={editing?.id ?? 'new'}"],
-    ['content/agenda-center/track-manager/page.tsx', "<TrackForm key={editing?.id ?? 'new'}"],
-    ['content/logistics-center/page.tsx', "<RoomForm key={editing?.id ?? 'new'}"],
-    ['content/exhibitor-center/exhibitor-manager/page.tsx', "<ExhibitorForm key={editing?.id ?? 'new'}"],
-    ['content/branding-center/customize-resources/page.tsx', "<PageForm key={editing?.id ?? 'new'}"],
-    ['content/sponsor-center/sponsor-manager/page.tsx', "<SponsorForm key={formValues?.id ?? 'new'}"],
-    ['content/project-management/projects-and-checklists/page.tsx', "<TaskForm key={editingRow?.id ?? 'new'}"],
-    ['content/speaker-center/speaker-manager/page.tsx', "<SpeakerForm key={editing?.id ?? 'new'}"],
-    ['content/call-for-speakers-abstracts/page.tsx', "<CallForm key={editing?.id ?? 'new'}"],
-    ['engagement/survey-screen.tsx', "<SurveyForm key={editing?.id ?? 'new'}"],
+    ['attendees/release-and-consent-forms/page.tsx', "<ConsentForm key={`ConsentForm:${editing?.id ?? 'new'}`}"],
+    ['content/agenda-center/track-manager/page.tsx', "<TrackForm key={`TrackForm:${editing?.id ?? 'new'}`}"],
+    ['content/logistics-center/page.tsx', "<RoomForm key={`RoomForm:${editing?.id ?? 'new'}`}"],
+    ['content/exhibitor-center/exhibitor-manager/page.tsx', "<ExhibitorForm key={`ExhibitorForm:${editing?.id ?? 'new'}`}"],
+    ['content/branding-center/customize-resources/page.tsx', "<PageForm key={`PageForm:${editing?.id ?? 'new'}`}"],
+    ['content/sponsor-center/sponsor-manager/page.tsx', "<SponsorForm key={`SponsorForm:${formValues?.id ?? 'new'}`}"],
+    ['content/project-management/projects-and-checklists/page.tsx', "<TaskForm key={`TaskForm:${editingRow?.id ?? 'new'}`}"],
+    ['content/speaker-center/speaker-manager/page.tsx', "<SpeakerForm key={`SpeakerForm:${editing?.id ?? 'new'}`}"],
+    ['content/call-for-speakers-abstracts/page.tsx', "<CallForm key={`CallForm:${editing?.id ?? 'new'}`}"],
+    ['engagement/survey-screen.tsx', "<SurveyForm key={`SurveyForm:${editing?.id ?? 'new'}`}"],
   ])('%s keys its edit form by record', (file, tag) => {
     expect(readFileSync(resolve(dash, file), 'utf8')).toContain(tag);
   });

@@ -337,7 +337,7 @@ export default async function AttendeeOrdersPage({
 
             <div key="a" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
               {o.refundable && stripeEnabled() && (
-                <RefundButton key={o.id}
+                <RefundButton key={`RefundButton:${o.id}`}
                   orderId={o.id}
                   amountLabel={money(o.totalCents, o.currency)}
                   email={o.email}
@@ -346,7 +346,7 @@ export default async function AttendeeOrdersPage({
                 />
               )}
               {o.channel === 'invoice' && o.status === 'pending' && (
-                <MarkPaidButton key={o.id}
+                <MarkPaidButton key={`MarkPaidButton:${o.id}`}
                   orderId={o.id}
                   amountLabel={money(o.totalCents, o.currency)}
                   companyName={o.companyName ?? o.email}

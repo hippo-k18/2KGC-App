@@ -350,7 +350,7 @@ export default async function SubmissionsPage({
               rows={rows.map((s) => [
                 <span key="p">
                   {s.status === 'draft' || s.status === 'withdrawn' ? null : (
-                    <RowCheckbox key={s.id} id={s.id} title={s.title} />
+                    <RowCheckbox key={`RowCheckbox:${s.id}`} id={s.id} title={s.title} />
                   )}
                 </span>,
                 <span key="t">
@@ -490,7 +490,7 @@ function RankingPanels({
               const s = all.find((x) => x.id === r.id)!;
               return [
                 <span key="p">
-                  <RowCheckbox key={r.id} id={r.id} title={r.title} />
+                  <RowCheckbox key={`RowCheckbox:${r.id}`} id={r.id} title={r.title} />
                 </span>,
                 <span key="k">{r.rank ?? <span className="muted">–</span>}</span>,
                 <span key="t">

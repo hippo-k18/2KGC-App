@@ -111,7 +111,7 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
       ) : null}
 
       <Panel>
-        <SessionForm key={session.id}
+        <SessionForm key={`SessionForm:${session.id}`}
           rooms={rooms}
           tracks={tracks}
           speakers={speakers}
@@ -136,7 +136,7 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
 
       <Panel>
         <h2 className="section-header">Sponsor</h2>
-        <SessionSponsorPicker key={session.id}
+        <SessionSponsorPicker key={`SessionSponsorPicker:${session.id}`}
           sessionId={session.id}
           current={session.sponsorId}
           sponsors={sponsors.filter((s) => !s.hidden).map((s) => ({ id: s.id, name: s.name }))}
@@ -156,7 +156,7 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
           Where people watch this session while it is happening. Leave it empty if the session is
           only in the room.
         </p>
-        <StreamForm key={session.id}
+        <StreamForm key={`StreamForm:${session.id}`}
           sessionId={session.id}
           existing={watch.stream}
           ticketTypeNames={ticketTypeNames}
@@ -169,7 +169,7 @@ export default async function SessionEditPage({ params }: { params: Promise<{ id
         <p className="body-2">
           The video after the session. A session can have a stream, a recording, both or neither.
         </p>
-        <RecordingForm key={session.id}
+        <RecordingForm key={`RecordingForm:${session.id}`}
           sessionId={session.id}
           sessionTitle={session.title}
           existing={watch.recording}

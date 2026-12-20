@@ -219,7 +219,7 @@ export default async function ProjectsAndChecklistsPage({
           <h2 style={{ fontSize: 15, marginTop: 0 }}>
             {editingRow ? `Edit “${editingRow.title}”` : 'New task'}
           </h2>
-          <TaskForm key={editingRow?.id ?? 'new'} existing={editingRow} projects={names} />
+          <TaskForm key={`TaskForm:${editingRow?.id ?? 'new'}`} existing={editingRow} projects={names} />
         </Panel>
       ) : projects.length === 0 ? (
         <Panel>

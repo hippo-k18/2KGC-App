@@ -193,7 +193,7 @@ export default async function CfpSpeakersPage({
                 )}
               </span>,
               <span key="c">
-                {r.email ? <ContactAuthor key={r.id} submissionId={r.id} small /> : <span className="muted">no address</span>}
+                {r.email ? <ContactAuthor key={`ContactAuthor:${r.id}`} submissionId={r.id} small /> : <span className="muted">no address</span>}
                 <span className="muted" style={{ display: 'block', fontSize: 12, marginTop: 4 }}>
                   {sent.length === 0
                     ? 'None sent from here'
@@ -214,7 +214,7 @@ export default async function CfpSpeakersPage({
             One email to each accepted speaker in the track, from contact@knowledgegraph.tech.
             You see who it goes to before it is sent. Replies arrive in the contact@ inbox.
           </p>
-          <EmailSpeakers key={callId} callId={callId} tracks={emailable} defaultKey={track} />
+          <EmailSpeakers key={`EmailSpeakers:${callId}`} callId={callId} tracks={emailable} defaultKey={track} />
         </Panel>
       )}
     </>

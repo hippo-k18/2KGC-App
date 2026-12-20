@@ -175,7 +175,7 @@ export default async function CertificatesPage() {
             {(qualifying.get(t.id) ?? 0) === 1 ? 'person qualifies' : 'people qualify'} now;{' '}
             {issued.filter((c) => c.templateId === t.id).length} issued.
           </p>
-          <TemplateForm key={t.id}
+          <TemplateForm key={`TemplateForm:${t.id}`}
             template={t}
             surveys={surveys.map((s) => ({ id: s.id, title: s.title }))}
             qualifying={qualifying.get(t.id) ?? 0}

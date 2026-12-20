@@ -287,7 +287,7 @@ export default async function AttendeesPage({
           </div>
         )}
 
-        {dataRef && <PersonDataPanel param={dataRef} />}
+        {dataRef && <PersonDataPanel key={`PersonDataPanel:${dataRef}`} param={dataRef} />}
 
         <form method="get" className="toolbar">
           {role ? <input type="hidden" name="role" value={role} /> : null}
