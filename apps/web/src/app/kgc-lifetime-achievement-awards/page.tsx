@@ -228,7 +228,7 @@ export default async function AwardsPage() {
         </div>
       </section>
 
-      <section className="band band-centred" id="vote" style={{ padding: '60px 0 64px' }}>
+      <section className="band band-centred" id="vote" style={{ padding: '48px 0 64px', scrollMarginTop: 'calc(var(--header-h) + 4px)' }}>
         <div className="wrap-kgc" style={{ maxWidth: 900, margin: '0 auto' }}>
           <h2 className="kgc-h2-sm" style={{ marginBottom: 18 }}>
             Vote for the {VOTE.year} award
