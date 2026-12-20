@@ -2,6 +2,7 @@ import Link from 'next/link';
 import { COMMUNITY_CATEGORY_LABEL as CATEGORY_LABEL, TOPIC_DESCRIPTION_MAX, TOPIC_TITLE_MAX } from '@kgc/shared';
 import { requireOrganizer } from '@/lib/auth';
 import {
+  contentStatusLabel,
   listBoardForModeration,
   listTopicsForModeration,
   type ModeratedPost,
@@ -61,6 +62,7 @@ function topicTag(category: string, topics: ReadonlyMap<string, ModeratedTopic>)
 
 function PostCard({ post, topics }: { post: ModeratedPost; topics: ReadonlyMap<string, ModeratedTopic> }) {
   const hidden = post.status !== 'visible';
+  const removed = post.status === 'removed';
 
   return (
     <div
@@ -88,7 +90,8 @@ function PostCard({ post, topics }: { post: ModeratedPost; topics: ReadonlyMap<s
         <strong style={{ fontSize: 14 }}>{post.title}</strong>
         {hidden && (
           <Tag color="red" fill="outline" small>
-            {post.status}
+            {contentStatusLabel(post.status)}
+            {post.removedAt ? ` ${dayOfInstant(post.removedAt)}` : ''}
           </Tag>
         )}
         <span style={{ flex: 1 }} />
@@ -96,6 +99,8 @@ function PostCard({ post, topics }: { post: ModeratedPost; topics: ReadonlyMap<s
           {post.authorName} · {dayOfInstant(post.createdAt)}
         </span>
 
+        {/* Its author deleted it, so there is nothing to hide or put back (T611). */}
+        {!removed && (
         <form action={moderatePostAction}>
           <input type="hidden" name="id" value={post.id} />
           <input type="hidden" name="status" value={hidden ? 'visible' : 'hidden'} />
@@ -115,6 +120,7 @@ function PostCard({ post, topics }: { post: ModeratedPost; topics: ReadonlyMap<s
             {hidden ? 'Restore' : 'Hide'}
           </button>
         </form>
+        )}
 
         {/*
           Delete is offered only on an already-hidden post. Hiding first is one
@@ -164,7 +170,7 @@ function PostCard({ post, topics }: { post: ModeratedPost; topics: ReadonlyMap<s
                       <>
                         {' '}
                         <Tag color="red" fill="outline" small>
-                          {r.status}
+                          {contentStatusLabel(r.status)}
                         </Tag>
                       </>
                     )}
@@ -179,6 +185,7 @@ function PostCard({ post, topics }: { post: ModeratedPost; topics: ReadonlyMap<s
                   thread to deal with that punishes everyone else on it.
                 */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                  {r.status !== 'removed' && (
                   <form action={moderateReplyAction}>
                     <input type="hidden" name="postId" value={r.postId} />
                     <input type="hidden" name="id" value={r.id} />
@@ -199,6 +206,7 @@ function PostCard({ post, topics }: { post: ModeratedPost; topics: ReadonlyMap<s
                       {rHidden ? 'Restore' : 'Hide'}
                     </button>
                   </form>
+                  )}
                   {rHidden && (
                     <ConfirmButton
                       action={deleteReplyAction}
@@ -234,9 +242,12 @@ export default async function ModerateCommunityBoardPage({
   const topicById = new Map(topics.map((t) => [t.id, t]));
   const hiddenTopics = topics.filter((t) => t.status !== 'visible');
 
-  const hiddenPosts = posts.filter((p) => p.status !== 'visible');
-  const hiddenReplies = posts.flatMap((p) => p.replies.filter((r) => r.status !== 'visible'));
-  const shown = view === 'hidden' ? hiddenPosts : posts;
+  const hiddenPosts = posts.filter((p) => p.status === 'hidden');
+  const hiddenReplies = posts.flatMap((p) => p.replies.filter((r) => r.status === 'hidden'));
+  // Taken down by the people who wrote them (T611), kept here to be read.
+  const removedPosts = posts.filter((p) => p.status === 'removed');
+  const removedReplies = posts.flatMap((p) => p.replies.filter((r) => r.status === 'removed'));
+  const shown = view === 'hidden' ? hiddenPosts : view === 'deleted' ? removedPosts : posts;
 
 
   return (
@@ -266,11 +277,11 @@ export default async function ModerateCommunityBoardPage({
 
       <StatTiles
         tiles={[
-          { label: 'Posts', value: posts.length, sub: `${hiddenPosts.length} hidden` },
+          { label: 'Posts', value: posts.length, sub: `${hiddenPosts.length} hidden, ${removedPosts.length} deleted by author` },
           {
             label: 'Replies',
             value: posts.reduce((n, p) => n + p.replies.length, 0),
-            sub: `${hiddenReplies.length} hidden`,
+            sub: `${hiddenReplies.length} hidden, ${removedReplies.length} deleted by author`,
           },
           {
             label: 'Topics',
@@ -290,13 +301,15 @@ export default async function ModerateCommunityBoardPage({
         <strong>Hide takes a post, a reply or a topic out of the app immediately and keeps it.</strong>{' '}
         Restore is one click and the replies survive. <strong>Delete</strong> appears once a post
         is hidden and is irreversible. The text stays only in the audit log. A hidden or deleted
-        topic&apos;s posts stay on the board with no topic.
+        topic&apos;s posts stay on the board with no topic. A post or reply its author deleted is out of
+        the app for good and stays here for you to read.
       </Banner>
 
       <Tabs
         tabs={[
-          { label: `All posts (${posts.length})`, href: '?', active: view !== 'hidden' && view !== 'topics' },
+          { label: `All posts (${posts.length})`, href: '?', active: view !== 'hidden' && view !== 'deleted' && view !== 'topics' },
           { label: `Hidden (${hiddenPosts.length})`, href: '?view=hidden', active: view === 'hidden' },
+          { label: `Deleted by author (${removedPosts.length})`, href: '?view=deleted', active: view === 'deleted' },
           { label: `Topics (${topics.length})`, href: '?view=topics', active: view === 'topics' },
         ]}
       />
@@ -307,7 +320,7 @@ export default async function ModerateCommunityBoardPage({
       <Panel>
         {shown.length === 0 ? (
           <EmptyState>
-            <p className="empty-title">{view === 'hidden' ? 'No hidden posts' : 'No posts yet'}</p>
+            <p className="empty-title">{view === 'hidden' ? 'No hidden posts' : view === 'deleted' ? 'No posts deleted by their author' : 'No posts yet'}</p>
           </EmptyState>
         ) : (
           shown.map((p) => <PostCard key={p.id} post={p} topics={topicById} />)

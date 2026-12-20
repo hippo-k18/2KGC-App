@@ -8,6 +8,8 @@ import { beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { Firestore } from 'firebase-admin/firestore';
 import { COLLECTIONS, EVENT_ID, reportId, reportTargetKey, reportTargetPath, type ReportTarget } from '@kgc/shared';
 import { db as dashDb } from '@/lib/firestore';
+import { countCommunityPosts } from '@/lib/data';
+import { contentStatusLabel, listBoardForModeration } from '@/lib/moderation';
 import { keepAllForDeletedContent, listReportQueue, resolveReports, withContent } from '@/lib/reports';
 
 let db: Firestore;
@@ -114,6 +116,40 @@ describe('decisions', () => {
     await resolveReports({ targetKey: 'reply:p1:r1', decision: 'hide', actor: ORG });
     expect((await db.doc('communityPosts/p1/replies/r1').get()).get('status')).toBe('hidden');
     expect((await db.doc('communityPosts/p1').get()).get('status')).toBe('visible');
+  });
+
+  it('a post or reply its author deleted stays deleted by its author, and the report still closes (T611)', async () => {
+    const removedAt = new Date('2027-05-04T12:00:00Z');
+    await db.doc('communityPosts/p1').update({ status: 'removed', removedAt });
+    await db.doc('communityPosts/p1/replies/r1').update({ status: 'removed', removedAt });
+    await file('good', POST);
+    await file('good', REPLY);
+    const card = (await listReportQueue()).find((i) => i.targetKey === 'communityPost:p1')!;
+    expect(card.content).toMatchObject({ exists: true, title: 'Buy now', status: 'removed' });
+    for (const targetKey of ['communityPost:p1', 'reply:p1:r1']) {
+      expect(await resolveReports({ targetKey, decision: 'hide', actor: ORG })).toEqual({ ok: true, changed: 1 });
+    }
+    expect((await db.doc('communityPosts/p1').get()).get('status')).toBe('removed');
+    expect((await db.doc('communityPosts/p1/replies/r1').get()).get('status')).toBe('removed');
+    expect((await audits()).map((e) => e.action)).toEqual(['report.resolve', 'report.resolve']);
+  });
+
+  it('the header count leaves out posts their authors deleted, and keeps hidden and old ones (T615)', async () => {
+    const before = await countCommunityPosts();
+    await db.doc('communityPosts/old-one').set({ eventId: EVENT_ID, authorId: 'x', title: 'Old', body: 'b' });
+    await db.doc('communityPosts/hid-one').set({ eventId: EVENT_ID, authorId: 'x', title: 'Hid', body: 'b', status: 'hidden' });
+    expect(await countCommunityPosts()).toBe(before + 2);
+    await db.doc('communityPosts/p1').update({ status: 'removed', removedAt: new Date() });
+    expect(await countCommunityPosts()).toBe(before + 1);
+  });
+
+  it('the moderation list keeps it readable and says when it went (T611)', async () => {
+    const removedAt = new Date('2027-05-04T12:00:00Z');
+    await db.doc('communityPosts/p1').update({ status: 'removed', removedAt });
+    const post = (await listBoardForModeration()).find((p) => p.id === 'p1')!;
+    expect(post).toMatchObject({ title: 'Buy now', status: 'removed', removedAt: removedAt.toISOString() });
+    expect(post.replies[0]).toMatchObject({ status: 'visible', removedAt: null });
+    expect(contentStatusLabel(post.status)).toBe('deleted by author');
   });
 
   it('hide on a conversation hides only the reported person\'s messages in it', async () => {

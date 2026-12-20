@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { Chevron } from '@/components/icon';
+import { SampleTag } from '@/components/sample-tag';
 import { Text } from '@/components/text';
 import { StaticFloorPlan } from '@/components/venue/floor-plan';
 import { frameStill, STILL_CAMERA } from '@/components/venue/mini-map';
@@ -27,7 +28,7 @@ export function VenueMapCard() {
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel="Venue map. Find rooms, booths and food"
+      accessibilityLabel={`Venue map. ${VENUE.sample ? 'Sample floor plan. ' : ''}Find rooms, booths and food`}
       onPress={() => router.push('/map')}
       style={({ pressed }) => ({
         height: HEIGHT,
@@ -41,7 +42,10 @@ export function VenueMapCard() {
         overflow: 'hidden',
       })}>
       <View style={{ flex: 1, justifyContent: 'center', gap: 2, paddingLeft: Spacing.md }}>
-        <Text variant="heading">Venue map</Text>
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', columnGap: 6 }}>
+          <Text variant="heading">Venue map</Text>
+          {VENUE.sample ? <SampleTag testID="home-map-sample" /> : null}
+        </View>
         <Text variant="subhead" tone="secondary" numberOfLines={2}>
           Find rooms, booths and food
         </Text>

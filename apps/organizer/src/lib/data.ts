@@ -773,6 +773,16 @@ export async function countWhereEvent(collection: string): Promise<number> {
   return all.data().count - demo.data().count;
 }
 
+/**
+ * Posts on the board, leaving out those their authors deleted (T615). Counted
+ * as all minus removed, so a post older than the `status` field still counts.
+ */
+export async function countCommunityPosts(): Promise<number> {
+  const base = db().collection(COLLECTIONS.communityPosts).where('eventId', '==', EVENT_ID);
+  const [all, removed] = await Promise.all([base.count().get(), base.where('status', '==', 'removed').count().get()]);
+  return all.data().count - removed.data().count;
+}
+
 export interface AuditRow {
   id: string;
   actor: string;

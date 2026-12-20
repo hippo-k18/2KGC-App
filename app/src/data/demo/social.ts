@@ -18,3 +18,8 @@ export function sampleSocial(name: string, index: number): ProfileSocial {
     ...(index % 3 === 2 ? {} : { x: `https://x.com/smpl_${first}_kgc` }),
   };
 }
+
+/** A link made by `sampleSocial`. Nobody has that account, so it opens an error page. */
+export function isSampleSocialUrl(url: string): boolean {
+  return /^https:\/\/www\.linkedin\.com\/in\/sample-[a-z0-9-]+-kgc$/.test(url) || /^https:\/\/x\.com\/smpl_[a-z0-9]*_kgc$/.test(url);
+}

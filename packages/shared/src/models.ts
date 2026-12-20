@@ -1272,7 +1272,13 @@ export interface CommunityPostDoc extends BaseDoc {
   title: string;
   body: string;
   editedAt?: Timestamp;
+  /**
+   * `hidden` is a moderator's decision, reversible on the dashboard. `removed`
+   * is the author's own Delete (T611): one way, and only from `visible`.
+   */
   status: "visible" | "hidden" | "removed";
+  /** When the author deleted it, with `status: "removed"`. */
+  removedAt?: Timestamp;
   /** Maintained by a Cloud Function trigger; never client-writable. */
   replyCount: number;
   /** Maintained by a Cloud Function trigger; never client-writable. */
@@ -1305,7 +1311,7 @@ export interface CommunityTopicDoc {
   /**
    * Posts filed here, moved by the poster's own client in the same batch as
    * the post (the rules check the pair), so a topic's creator can be told
-   * whether it is empty. Never decremented: a hidden post still counts.
+   * whether it is empty. Never decremented: a hidden or deleted post still counts.
    */
   postCount: number;
   lastPostAt?: Timestamp;
@@ -1366,7 +1372,10 @@ export interface CommunityReplyDoc {
    */
   parentId?: string;
   editedAt?: Timestamp;
+  /** As on a post: `hidden` by a moderator, `removed` by its author (T611). */
   status: 'visible' | 'hidden' | 'removed';
+  /** When the author deleted it, with `status: 'removed'`. */
+  removedAt?: Timestamp;
   createdAt: Timestamp;
 }
 

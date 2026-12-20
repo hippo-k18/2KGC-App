@@ -416,7 +416,13 @@ export default function CommunityScreen() {
           renderItem={({ item }) => (
             <TopicRow
               topic={item}
-              posts={Math.max(item.postCount, perTopic.count.get(item.id) ?? 0)}
+              // Counted when the whole board is loaded: `postCount` still
+              // includes posts their author deleted or a moderator hid (T611).
+              posts={
+                board.complete && !item.sample
+                  ? (perTopic.count.get(item.id) ?? 0)
+                  : Math.max(item.postCount, perTopic.count.get(item.id) ?? 0)
+              }
               activity={topicActivity(item, perTopic.newest.get(item.id) ?? 0)}
               onPress={() => openTopic(item.id)}
             />

@@ -1,10 +1,11 @@
-import { Linking, Pressable, View } from 'react-native';
+import { Alert, Linking, Platform, Pressable, View } from 'react-native';
 
 import { safeLinkedInUrl, safeXUrl } from '@kgc/shared';
 
 import { DECORATIVE, webSlop } from '@/components/a11y';
 import { Text } from '@/components/text';
 import { HIT_TARGET, Radius, Spacing } from '@/constants/theme';
+import { isSampleSocialUrl } from '@/data/demo/social';
 import { useTheme } from '@/hooks/use-theme';
 
 /** Drawn size of a compact button. `hitSlop` takes it to HIT_TARGET. */
@@ -37,8 +38,25 @@ export function socialLinksToShow(linkedin?: unknown, x?: unknown): Link[] {
   return out;
 }
 
-function open(url: string) {
-  Linking.openURL(url).catch((e) => console.warn('[social] could not open link:', (e as Error).message));
+function tell(title: string, message?: string) {
+  if (Platform.OS === 'web') window.alert([title, message].filter(Boolean).join('\n'));
+  else Alert.alert(title, message);
+}
+
+/**
+ * Opens the link, and always says something when it cannot (T611). A sample
+ * person's account is invented, so LinkedIn answers with "page not found",
+ * which reads as a broken button; the app says why instead of going there.
+ */
+export function openSocialLink({ url, service }: Pick<Link, 'url' | 'service'>) {
+  if (isSampleSocialUrl(url)) {
+    tell('Sample profile', `This person is made up, so there is no ${service} page to open.`);
+    return;
+  }
+  Linking.openURL(url).catch((e) => {
+    console.warn('[social] could not open link:', (e as Error).message);
+    tell(`Could not open ${service}`);
+  });
 }
 
 /**
@@ -72,7 +90,7 @@ export function SocialLinks({
         {links.map((l) => (
           <Pressable
             key={l.key}
-            onPress={() => open(l.url)}
+            onPress={() => openSocialLink(l)}
             accessibilityRole="link"
             accessibilityLabel={a11y(l)}
             hitSlop={SLOP}
@@ -100,7 +118,7 @@ export function SocialLinks({
       {links.map((l) => (
         <Pressable
           key={l.key}
-          onPress={() => open(l.url)}
+          onPress={() => openSocialLink(l)}
           accessibilityRole="link"
           accessibilityLabel={a11y(l)}
           testID={`social-${l.key}`}

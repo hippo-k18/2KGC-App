@@ -218,6 +218,37 @@ service cloud.firestore {
     }
 
     /**
+     * An author takes down their own post or reply (T611). One way and once:
+     * from visible to `removed`, stamped with the server's clock, and nothing
+     * else on the document moves. It starts from `visible` only, so something
+     * a moderator hid stays `hidden`; and no client rule writes `visible` back,
+     * so it cannot be undone. The caller checks who the author is. The
+     * document stays, so replies keep their parent and organizers can still
+     * read what was said.
+     */
+    function removesOwnContent() {
+      return resource.data.get('status', 'visible') == 'visible'
+        && changed().hasOnly(['status', 'removedAt'])
+        && request.resource.data.status == 'removed'
+        && request.resource.data.removedAt == request.time;
+    }
+
+    /**
+     * A post that is not one its author deleted (T615). Nobody else lists or
+     * adds replies under a deleted post. `exists` first, so a reply under no
+     * post at all is decided by the rest of its rule, as before.
+     */
+    function postNotRemoved(postId) {
+      return !exists(/databases/$(database)/documents/communityPosts/$(postId))
+        || get(/databases/$(database)/documents/communityPosts/$(postId)).data.get('status', 'visible') != 'removed';
+    }
+
+    /** Text taken down by its author is no longer theirs to rewrite (T611). */
+    function notRemoved() {
+      return resource.data.get('status', 'visible') != 'removed';
+    }
+
+    /**
      * LinkedIn and X links on a profile (T509), on `users/{uid}.social` and
      * `directory/{uid}.social`. Every attendee's phone renders them as
      * buttons, so only the one canonical form of each is stored:
@@ -2776,11 +2807,14 @@ service cloud.firestore {
       // Community Board moderation does both with the Admin SDK, and nothing
       // on a phone ever used the client branch.
       allow update: if isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
-            && changed().hasOnly(['title', 'body', 'editedAt'])
-            && cleanText(request.resource.data.title, 300)
-            && cleanText(request.resource.data.body, 10000);
+            && ((notRemoved()
+                 && changed().hasOnly(['title', 'body', 'editedAt'])
+                 && cleanText(request.resource.data.title, 300)
+                 && cleanText(request.resource.data.body, 10000))
+                || removesOwnContent());
 
-      // Soft delete via `status`, so replies and reactions do not orphan.
+      // Soft delete via `status` (`removesOwnContent` above), so replies and
+      // reactions do not orphan.
       allow delete: if false;
 
       match /replies/{id} {
@@ -2833,11 +2867,13 @@ service cloud.firestore {
         allow get: if isRegistered()
           && (resource == null
               || isOrganizer()
-              || resource.data.get('status', 'visible') == 'visible'
+              || (resource.data.get('status', 'visible') == 'visible' && postNotRemoved(postId))
               || resource.data.authorId == request.auth.uid);
 
+        // Under a post its author deleted, no list for anyone but organizers
+        // (T615): the replies went with the post.
         allow list: if isRegistered()
-          && (isOrganizer() || resource.data.status == 'visible');
+          && (isOrganizer() || (resource.data.status == 'visible' && postNotRemoved(postId)));
 
         // A reply may not arrive already hidden — moderation state is not the
         // author's to set, the same rule a question's `state` follows.
@@ -2854,6 +2890,7 @@ service cloud.firestore {
         // post: it must name a reply that exists under this post, and it is
         // set once here, since neither update branch below lists it.
         allow create: if isRegistered() && appTakesWrites()
+          && postNotRemoved(postId)
           && request.resource.data.keys().hasOnly(['authorId', 'body', 'status', 'createdAt', 'parentId'])
           && request.resource.data.authorId == request.auth.uid
           && request.resource.data.status == 'visible'
@@ -2877,13 +2914,21 @@ service cloud.firestore {
         // T597: that organizer branch now lives only on the dashboard (Admin
         // SDK). The client rule is the author's own edit.
         allow update: if isRegistered() && appTakesWrites() && resource.data.authorId == request.auth.uid
-              && changed().hasOnly(['body', 'editedAt'])
-              && cleanText(request.resource.data.body, 10000);
+              && ((notRemoved()
+                   && changed().hasOnly(['body', 'editedAt'])
+                   && cleanText(request.resource.data.body, 10000))
+                  || removesOwnContent());
 
         // Unlike a post, a reply has nothing hanging off it, so there is
         // nothing to orphan and a hard delete is safe. Authors may retract
         // their own; organizers remove anyone's from the dashboard.
-        allow delete: if isRegistered() && resource.data.authorId == request.auth.uid;
+        // The app's Delete uses the soft delete above (T611), which keeps the
+        // text for moderators; nothing in the app sends this one.
+        // Only a visible reply (T615): a hidden or removed one stays as it is,
+        // so a moderator's decision cannot be cleared by deleting and posting
+        // again under the same id.
+        allow delete: if isRegistered() && resource.data.authorId == request.auth.uid
+          && resource.data.get('status', 'visible') == 'visible';
 
         // Reactions on a reply: the same shape and rules as on the post.
         match /reactions/{rid} {

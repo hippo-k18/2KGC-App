@@ -38,8 +38,17 @@ async function setStatus(
   what: 'post' | 'reply' | 'topic',
   targetId: string,
 ) {
-  const before = (await ref.get()).data()?.status ?? 'visible';
-  await ref.update({ status, updatedAt: new Date() });
+  /*
+   * Something its author deleted stays deleted (T611). Restore would publish
+   * words they took back, and Hide would lose who took them down. Read and
+   * written together, so a Delete on a phone cannot land in between.
+   */
+  const before = await db().runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data()?.status ?? 'visible';
+    if (current !== 'removed') tx.update(ref, { status, updatedAt: new Date() });
+    return current;
+  });
+  if (before === 'removed') return;
   await appendAudit({
     actor,
     action: 'moderation.setStatus',

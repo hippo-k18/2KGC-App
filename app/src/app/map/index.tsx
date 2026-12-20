@@ -18,6 +18,7 @@ import { EmptyState } from '@/components/empty-state';
 import { DropdownFilter } from '@/components/dropdown-filter';
 import { Chevron, Icon, type IconName } from '@/components/icon';
 import { PushedHeader } from '@/components/pushed-header';
+import { SampleTag } from '@/components/sample-tag';
 import { SearchField } from '@/components/search-field';
 import { Text } from '@/components/text';
 import { FloorPlan, groupOf, rad, usePlaceSwatches, type PlaceGroup } from '@/components/venue/floor-plan';
@@ -485,7 +486,8 @@ function MapView({
     <View style={{ flex: 1, backgroundColor: colors.background }}>
       <View style={{ paddingHorizontal: Layout.cardGutter, paddingBottom: Spacing.sm, gap: Spacing.sm }}>
         <SearchField value={query} onChangeText={setQuery} placeholder="Search rooms, booths, sponsors" />
-        <View style={{ flexDirection: 'row' }}>
+        {/* Wraps, so at the largest text size the Sample label drops below the filter instead of off screen (T615). */}
+        <View style={{ flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm }}>
           <DropdownFilter
             mode="single"
             options={LEGEND.map((l) => ({ id: l.group, label: l.label, color: swatches[l.group].text }))}
@@ -496,6 +498,7 @@ function MapView({
             title="Show on the map"
             icon="mappin.and.ellipse"
           />
+          {VENUE.sample ? <SampleTag label="Sample floor plan" testID="map-sample" /> : null}
         </View>
       </View>
 
@@ -508,7 +511,7 @@ function MapView({
               style={{ flex: 1 }}
               accessible
               accessibilityRole="image"
-              accessibilityLabel={`Floor plan of ${VENUE.name}`}>
+              accessibilityLabel={VENUE.sample ? 'Sample floor plan' : `Floor plan of ${VENUE.name}`}>
               <Animated.View style={[{ position: 'absolute', left: 0, top: 0, transformOrigin: 'left top' }, contentStyle]}>
                 <FloorPlan
                   plan={VENUE}
@@ -932,9 +935,12 @@ function DirectionsPanel({
     <>
       <View style={{ flexDirection: 'row', alignItems: 'flex-start', gap: Spacing.sm }}>
         <View style={{ flex: 1, gap: 2 }}>
-          <Text variant="subhead" tone="secondary">
-            To {destination}
-          </Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+            <Text variant="subhead" tone="secondary" numberOfLines={1} style={{ flexShrink: 1 }}>
+              To {destination}
+            </Text>
+            {VENUE.sample ? <SampleTag testID="directions-sample" /> : null}
+          </View>
           <Text variant="title3" accessibilityRole="header">
             {here ? 'You are here' : `${minutes} min walk, ${Math.round(metres)} m`}
           </Text>

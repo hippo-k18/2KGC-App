@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, TextInput, View } from 'react-native';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 
 import {
@@ -31,6 +31,8 @@ import { CommunityByline } from '@/components/community-byline';
 import { useCommunityAuthors } from '@/lib/data/community-authors';
 import {
   addReply,
+  deleteOwnPost,
+  deleteOwnReply,
   editPost,
   topicOfPost,
   useCommunityTopics,
@@ -57,6 +59,7 @@ import {
   type ThreadNode,
 } from '@/lib/data/thread-core';
 import type { Author } from '@/lib/data/community-byline-core';
+import { failureKind } from '@/lib/data/errors';
 import { useBlocked } from '@/lib/data/safety';
 
 import { relative } from './index';
@@ -75,6 +78,27 @@ const COMPOSER_HEIGHT = 40;
 
 /** How far each level of a threaded reply steps in. */
 const THREAD_INDENT = 14;
+
+/**
+ * Asks before a delete that cannot be undone. `Alert` does nothing on web, so
+ * the browser's own dialog asks there.
+ */
+function confirmDelete(title: string, message: string, onDelete: () => void) {
+  if (Platform.OS === 'web') {
+    if (window.confirm(`${title}\n${message}`)) onDelete();
+    return;
+  }
+  Alert.alert(title, message, [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Delete', style: 'destructive', onPress: onDelete },
+  ]);
+}
+
+function tellDeleteFailed(title: string) {
+  const message = 'Check your connection.';
+  if (Platform.OS === 'web') window.alert(`${title}\n${message}`);
+  else Alert.alert(title, message);
+}
 
 /** A thread: the post, its replies, and a composer pinned to the keyboard. */
 export default function PostScreen() {
@@ -112,6 +136,7 @@ export default function PostScreen() {
     emoji: null,
   });
   const [editing, setEditing] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editTitle, setEditTitle] = useState('');
   const [editBody, setEditBody] = useState('');
   /** The word filter's refusal, shown above whichever box was refused. */
@@ -140,8 +165,6 @@ export default function PostScreen() {
   // the demo account's read-only server writes apply to it.
   const canReact = isSample ? !!user : canReactLive;
   const canReply = isSample ? !!user : writesOpen;
-  // Settled and absent, which is different from settled and refused.
-  const missing = postStatus === 'ready' && !post;
 
   const {
     replies: allReplies,
@@ -149,6 +172,17 @@ export default function PostScreen() {
     error: repliesError,
     retry: retryReplies,
   } = useReplies(id);
+  /*
+   * Gone: deleted outright, deleted by its author (T611), or hidden. The rules
+   * refuse everyone but the author a post that is not visible, and the same
+   * refusal is what a stale pass gets. The replies tell the two apart: they
+   * need the pass and not the post, so if they loaded, the pass is fine.
+   */
+  const refused = postStatus === 'error' && failureKind(postError) === 'denied';
+  const missing =
+    (postStatus === 'ready' && (!post || post.status === 'removed')) ||
+    (refused && !repliesLoading && !repliesError);
+  const undecided = refused && repliesLoading;
   // Replies from people I blocked are left out, count included.
   const replies = useMemo(
     () => allReplies.filter((r) => !blocked.has(r.authorId)),
@@ -226,7 +260,7 @@ export default function PostScreen() {
   // Above the early returns — see the note in `agenda/[id].tsx`.
   const header = <PushedHeader backTitle="Community" backHref="/community" />;
 
-  if (postError) {
+  if (postError && !missing && !undecided) {
     return (
       <>
         {header}
@@ -242,7 +276,7 @@ export default function PostScreen() {
       </>
     );
   }
-  if (!post) {
+  if (!post || undecided) {
     // Post-shaped, not blank — see `agenda/[id].tsx`. The card and the replies
     // heading are drawn where they will be, so the thread does not shift under a
     // thumb that is already reaching for it.
@@ -275,6 +309,24 @@ export default function PostScreen() {
   }
 
   const mine = post.authorId === user?.uid;
+  // Mine, live and still writable. A post a moderator hid is not mine to
+  // delete, and a sample post lives on this phone only.
+  const canDelete = mine && !isSample && canReactLive && post.status !== 'hidden';
+  const deletePost = () =>
+    confirmDelete('Delete this post?', 'It goes for everyone, with its replies. You cannot undo this.', async () => {
+      setDeleting(true);
+      const r = await deleteOwnPost(post.id);
+      setDeleting(false);
+      if (!r.ok) tellDeleteFailed('Could not delete the post');
+      else if (router.canGoBack()) router.back();
+      else router.replace('/community');
+    });
+  const deleteReply = (replyId: string) =>
+    confirmDelete('Delete this reply?', 'It goes for everyone. You cannot undo this.', async () => {
+      const r = await deleteOwnReply(post.id, replyId);
+      if (!r.ok) tellDeleteFailed('Could not delete the reply');
+      else setReplyingTo((to) => (to?.id === replyId ? null : to));
+    });
   const topic = topicOfPost(post, topicsById);
 
   if (blocked.has(post.authorId)) {
@@ -446,6 +498,19 @@ export default function PostScreen() {
                     <Text tone="tint">Edit</Text>
                   </Pressable>
                 ) : null}
+                {canDelete && !editing ? (
+                  <Pressable
+                    onPress={deletePost}
+                    disabled={deleting}
+                    accessibilityRole="button"
+                    accessibilityLabel="Delete this post"
+                    accessibilityState={{ disabled: deleting }}
+                    hitSlop={REACTION_SLOP}
+                    testID="post-delete"
+                    style={{ justifyContent: 'center', opacity: deleting ? 0.4 : 1, ...webSlop({}, REACTION_SLOP) }}>
+                    <Text tone="danger">Delete</Text>
+                  </Pressable>
+                ) : null}
                 <View style={{ flex: 1 }} />
                 {isSample ? null : (
                   <SafetyMenu
@@ -577,6 +642,11 @@ export default function PostScreen() {
                     me={user?.uid}
                     author={authorOf(r.authorId)}
                     onReply={() => startReply(r)}
+                    onDelete={
+                      r.authorId === user?.uid && !isSample && canReactLive && !(r as Reply).pending
+                        ? () => deleteReply(r.id)
+                        : undefined
+                    }
                     onToggleCollapsed={() => setCollapsed((c) => toggleCollapsed(c, r.id))}
                     onReact={react}
                     onPicker={openPicker}
@@ -777,6 +847,7 @@ function ReplyRow({
   me,
   author,
   onReply,
+  onDelete,
   onToggleCollapsed,
   onReact,
   onPicker,
@@ -791,6 +862,8 @@ function ReplyRow({
   me: string | undefined;
   author: Author | undefined;
   onReply: () => void;
+  /** Only on my own reply. */
+  onDelete?: () => void;
   onToggleCollapsed: () => void;
   onReact: (target: ReactionTarget, raws: RawReaction[], emoji: string) => void;
   onPicker: (target: ReactionTarget, raws: RawReaction[], summary: ReactionSummary[]) => void;
@@ -848,7 +921,7 @@ function ReplyRow({
             testIDPrefix={`reply-reaction-${r.id}`}
           />
         </View>
-        {canReact || hasReplies ? (
+        {canReact || hasReplies || onDelete ? (
           <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.lg }}>
             {canReact ? (
               <Pressable
@@ -860,6 +933,19 @@ function ReplyRow({
                 style={{ minHeight: 28, justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
                 <Text variant="subhead" tone="secondary" style={{ fontWeight: '600' }}>
                   Reply
+                </Text>
+              </Pressable>
+            ) : null}
+            {onDelete ? (
+              <Pressable
+                onPress={onDelete}
+                accessibilityRole="button"
+                accessibilityLabel="Delete this reply"
+                hitSlop={REACTION_SLOP}
+                testID={`reply-delete-${r.id}`}
+                style={{ minHeight: 28, justifyContent: 'center', ...webSlop({}, REACTION_SLOP) }}>
+                <Text variant="subhead" tone="danger" style={{ fontWeight: '600' }}>
+                  Delete
                 </Text>
               </Pressable>
             ) : null}

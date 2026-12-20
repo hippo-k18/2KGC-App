@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { COLLECTIONS, EVENT, publicSiteOrigin } from '@kgc/shared';
 import { requireAccess } from '@/lib/auth';
-import { adoptionCounts, countWhereEvent, listSessions } from '@/lib/data';
+import { adoptionCounts, countCommunityPosts, countWhereEvent, listSessions } from '@/lib/data';
 import { eventBasics } from '@/lib/event';
 import { ChevronIcon } from '@/lib/icons';
 import { IMPLEMENTED, NAV, allPaths, searchIndex, type NavNode } from '@/lib/nav';
@@ -126,7 +126,7 @@ export default async function DashLayout({ children }: { children: React.ReactNo
     listSessions(),
     adoptionCounts(),
     countWhereEvent(COLLECTIONS.announcements),
-    countWhereEvent(COLLECTIONS.communityPosts),
+    countCommunityPosts(),
     countWhereEvent(COLLECTIONS.speakers),
     countWhereEvent(COLLECTIONS.sponsors),
   ]);
