@@ -382,7 +382,7 @@ export interface RegistrationDoc extends BaseDoc {
    * dashboard leaves it out of attendee counts and check-in totals.
    */
   demo?: boolean;
-  /** Printed on the badge as a fallback sign-in door for a wrong-address attendee. */
+  /** Six characters, typed at check-in or a lead desk in place of the QR. Not printed or emailed since 2026-09-26, and not a sign-in code. */
   claimCode?: string;
   /**
    * This attendee's own referral code, e.g. `KGC27-7QF2`. Minted at fulfilment

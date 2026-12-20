@@ -414,11 +414,10 @@ export default async function NameBadgesPage({
             this dashboard cannot reach from a browser tab.
           </li>
           <li>
-            <strong>No sign-in code on the badge.</strong> <code>claimCode</code> describes itself
-            as printable, and it is left off on purpose: it is a <em>sign-in</em> credential while
-            the QR grants attendance only. Both on one card means a photograph of a badge signs
-            somebody in as its owner, which is a strictly larger threat than the one AGENTS.md
-            accepts. Reinstating it is a decision about that trade, not a missing field.
+            <strong>No claim code on the badge.</strong> <code>claimCode</code> is left off on
+            purpose: the owner took it off every ticket and badge on 2026-09-26. It no longer signs
+            anybody in. The check-in desk can still type one, and finds people by name or email
+            without it.
           </li>
           <li>
             <strong>Sheet alignment for pre-cut badge stock.</strong> Sizes here are inches in CSS

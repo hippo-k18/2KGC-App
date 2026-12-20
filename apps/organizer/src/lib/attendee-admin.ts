@@ -190,7 +190,7 @@ async function moveAppAccount(fromEmail: string, toEmail: string): Promise<boole
 
 /**
  * The same confirmation a buyer gets, at zero, for the same reason a comp pass
- * sends it: the claim code is the only way the holder reaches the app.
+ * sends it: it carries the link to their ticket.
  * `sendPurchaseConfirmation` never throws and logs every attempt, including the
  * skipped ones, so Emails shows what happened to it.
  *

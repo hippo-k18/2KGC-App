@@ -46,8 +46,8 @@ import { ROUTES } from '@/lib/nav';
  *
  * ── They are told, with the email a buyer gets ──────────────────────────────
  *
- * The claim code is how a ticket holder reaches the app, and nobody added here
- * had been sent one. A new registration now gets the purchase confirmation at
+ * The confirmation is how a ticket holder gets the link to their ticket, and
+ * nobody added here had been sent one. A new registration now gets the purchase confirmation at
  * zero, the way a complimentary pass does. Re-adding an address that is already
  * on the list does not mail it again; that is what Send confirmation again on
  * the edit panel is for.
@@ -60,7 +60,7 @@ export interface AddAttendeeState {
 }
 
 /**
- * Deliberately loose. This is the address a claim code and a badge go to, so a
+ * Deliberately loose. This is the address the ticket confirmation goes to, so a
  * rejection here costs an organizer a retype and a false accept costs somebody
  * their ticket — but a regex strict enough to be worth arguing about also
  * rejects real addresses, and `ensureRegistration` normalises before hashing.

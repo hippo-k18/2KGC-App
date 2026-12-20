@@ -432,7 +432,8 @@ export interface DeskState {
  * Check somebody in from the attendee table, with no code at all.
  *
  * This is the gap that mattered. The scanner needs a `qrSecret` or a
- * `claimCode`, and both live on the attendee's phone — so a flat battery, a
+ * `claimCode`. The QR lives on the attendee's phone and the claim code is no
+ * longer shown to them (owner, 2026-09-26) — so a flat battery, a
  * cracked screen or someone who never installed the app was, until now,
  * un-checkinable. Whova's running check-in screen is a searchable table with an
  * inline "Check in" button per row for exactly this reason, and a queue of a

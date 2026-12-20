@@ -35,7 +35,7 @@ export const dynamic = 'force-dynamic';
  *
  * ⚠️ A conference that emails people who asked it to stop gets its sending
  * domain blocked, and the damage lands on the *transactional* mail — the
- * receipts and claim codes — not on the newsletter that caused it. So the
+ * receipts and sign-in codes — not on the newsletter that caused it. So the
  * mailable count is shown beside the total everywhere, an import can never
  * clear an unsubscribe, and every audience this feeds is filtered before it is
  * counted.

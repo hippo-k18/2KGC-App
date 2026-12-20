@@ -30,11 +30,10 @@ export const dynamic = 'force-dynamic';
  *
  * The templates are TypeScript functions in `scripts/src/lib/email.ts`, shared
  * by `apps/web` and this dashboard because neither can import the other. They
- * are code because the confirmation is not a newsletter: it carries the claim
- * code that turns a purchase into an account and the capability-token order
- * link, and a WYSIWYG editor over a message containing a credential is a way to
- * accidentally delete the credential. Editing copy therefore means editing the
- * file and deploying.
+ * are code because the confirmation is not a newsletter: it carries the
+ * capability-token order link, and a WYSIWYG editor over a message containing a
+ * credential is a way to accidentally delete the credential. Editing copy
+ * therefore means editing the file and deploying.
  *
  * That is a real limitation, not a virtue, and it is stated as one below.
  *
@@ -131,8 +130,9 @@ export default async function ConfirmationEmailsPage({
             {failed.length} {failed.length === 1 ? 'confirmation' : 'confirmations'} did not reach
             the buyer.
           </strong>{' '}
-          Each failed row below gives the reason. These buyers have paid and have no claim code, so
-          they cannot create their account yet.
+          Each failed row below gives the reason. A ticket is still saved when its confirmation
+          fails, but the buyer has not been sent the link to it. If the address is wrong, they
+          cannot see the ticket in the app until it is corrected.
         </Banner>
       )}
 

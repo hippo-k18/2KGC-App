@@ -8,7 +8,7 @@ import { addAttendeeAction, type AddAttendeeState } from './add-actions';
  * One attendee, by hand.
  *
  * Three fields, because a registration has three things worth typing: the
- * address a claim code goes to, the name that goes on a badge, and which ticket
+ * address the confirmation goes to, the name that goes on a badge, and which ticket
  * they are counted under. Everything else about an attendee — title, company,
  * interests, photo — belongs to the profile they create when they sign in, and
  * this form does not pretend to own it.
