@@ -228,20 +228,7 @@ export default async function AwardsPage() {
         </div>
       </section>
 
-      <section className="band band-centred" style={{ padding: '84px 0 76px' }}>
-        <div className="wrap-kgc about-prose" style={{ maxWidth: 900, margin: '0 auto' }}>
-          <h2 style={{ marginBottom: 28 }}>
-            The Knowledge Graph Conference Lifetime Achievement Award
-          </h2>
-          <p style={{ textAlign: 'center' }}>
-            A primary goal of KGC is to increase awareness of the exciting world of knowledge graphs,
-            semantic technologies and AI. One of the ways we do that is by highlighting the leading
-            contributors to the field.
-          </p>
-        </div>
-      </section>
-
-      <section className="band band-centred" id="vote" style={{ padding: '0 0 76px' }}>
+      <section className="band band-centred" id="vote" style={{ padding: '60px 0 64px' }}>
         <div className="wrap-kgc" style={{ maxWidth: 900, margin: '0 auto' }}>
           <h2 className="kgc-h2-sm" style={{ marginBottom: 18 }}>
             Vote for the {VOTE.year} award
@@ -257,6 +244,19 @@ export default async function AwardsPage() {
               Vote now
             </a>
           </div>
+        </div>
+      </section>
+
+      <section className="band band-centred" style={{ padding: '0 0 76px' }}>
+        <div className="wrap-kgc about-prose" style={{ maxWidth: 900, margin: '0 auto' }}>
+          <h2 style={{ marginBottom: 28 }}>
+            The Knowledge Graph Conference Lifetime Achievement Award
+          </h2>
+          <p style={{ textAlign: 'center' }}>
+            A primary goal of KGC is to increase awareness of the exciting world of knowledge graphs,
+            semantic technologies and AI. One of the ways we do that is by highlighting the leading
+            contributors to the field.
+          </p>
         </div>
       </section>
 
