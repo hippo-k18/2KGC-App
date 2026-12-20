@@ -72,6 +72,8 @@
     "test:demo": "node scripts/demo/build-rules.mjs --check && vitest run scripts/demo",
     "test:demo-rules": "firebase emulators:exec --only firestore --config firebase.demo-rules-test.json --project kgc-demo-event \"vitest run --config tests/demo-rules/vitest.config.mts\"",
     "test:demo-www": "vitest run --config tests/demo-www/vitest.config.mts",
+    "test:hotels": "firebase emulators:exec --only firestore --config firebase.hotels-test.json --project demo-hotels \"vitest run --config tests/hotels/vitest.config.mts\"",
+    "test:rules:hotels": "firebase emulators:exec --only firestore,storage --config firebase.hotels-test.json --project demo-hotels \"vitest run tests/rules --no-file-parallelism\"",
     "test:push": "firebase emulators:exec --only firestore --config firebase.push-test.json --project demo-push \"vitest run --config tests/push/vitest.config.mts\""
   },
   "devDependencies": {

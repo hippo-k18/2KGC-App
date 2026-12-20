@@ -212,6 +212,8 @@ export const COLLECTIONS = {
    * they appear on the phone as well as the site. See `custom-pages-core.ts`.
    */
   pages: "pages",
+  /** Hotel booking links, for `/hotels` and the app's Hotels screen. See `hotels-core.ts`. */
+  hotels: "hotels",
   /**
    * Photo, video and recording releases — the published wording, with the
    * signatures underneath at `consentForms/{id}/responses/{responseId}`.

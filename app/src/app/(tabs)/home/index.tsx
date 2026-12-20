@@ -28,6 +28,7 @@ import { SessionCard } from '@/components/session-card';
 import { SuggestedCarousel } from '@/components/suggested-people';
 import { ProfileButton, TabHeader } from '@/components/tab-header';
 import { useVenueMapAvailable } from '@/lib/data/app-content';
+import { useHotels } from '@/lib/data/hotels';
 import { VenueMapCard } from '@/components/venue/home-map-card';
 import { TicketLinkOffer } from '@/components/ticket-link-offer';
 import { useCollapsingTitle } from '@/hooks/use-collapsing-title';
@@ -646,6 +647,8 @@ function ExploreGrid({
   messagingEnabled: boolean;
 }) {
   const venueMap = useVenueMapAvailable();
+  // The tile exists only while there is a hotel to show (T610).
+  const { hotels } = useHotels();
   const colors = useTheme();
   const router = useRouter();
   const { width } = useWindowDimensions();
@@ -692,6 +695,9 @@ function ExploreGrid({
       : []),
     { label: 'My profile', icon: 'person.crop.circle', onPress: () => router.push('/me/profile') },
     { label: 'Logistics', icon: 'mappin.and.ellipse', onPress: () => router.push('/home/logistics') },
+    ...(hotels?.length
+      ? [{ label: 'Hotels', icon: 'bed.double', onPress: () => router.push('/home/hotels' as Href) } as Resource]
+      : []),
     { label: 'Surveys', icon: 'list.bullet.clipboard', onPress: () => router.push('/home/surveys') },
   ];
   const tiles: Resource[] = more

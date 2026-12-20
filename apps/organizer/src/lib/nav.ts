@@ -114,7 +114,9 @@ export const NAV: NavNode[] = [
       { name: "video_hosting", title: "Video Hosting", slug: "video-hosting" },
       { name: "video_access", title: "Attendee Video Access", slug: "attendee-video-access" }
     ] },
-    { name: "logistics_center", title: "Logistics Center", slug: "logistics-center" }
+    { name: "logistics_center", title: "Logistics Center", slug: "logistics-center" },
+    // Not Whova's: the hotel booking links on the website's /hotels page and in the app (T610).
+    { name: "hotels", title: "Hotels", slug: "hotels" }
   ] },
   { name: "virtual_hybrid", title: "Virtual & Hybrid", slug: "virtual-and-hybrid", widthClass: "large", children: [
     { name: "virtual_hybrid_setup", title: "Virtual & Hybrid Setup", slug: "virtual-and-hybrid-setup" },
@@ -433,6 +435,7 @@ export const IMPLEMENTED = new Set<string>([
   'content/exhibitor-center/outreach-campaigns',
   'content/fair-center/fair-manager',
   'content/logistics-center',
+  'content/hotels',
   'content/project-management/message-team-members',
   'content/speaker-center/release-and-consent-forms',
   'content/sponsor-center/outreach-campaigns',

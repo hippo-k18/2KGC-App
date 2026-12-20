@@ -37,7 +37,7 @@ export const isBlogHost = (host: string | null | undefined) => /^blog\./i.test(h
  */
 export const MAIN_SITE_ROUTES = new Set([
   'about', 'account', 'agenda', 'announcements', 'b', 'call-for-posters', 'certificate', 'checkout', 'code-of-conduct',
-  'community', 'consent', 'documents', 'exhibitor', 'exhibitors', 'hcls',
+  'community', 'consent', 'documents', 'exhibitor', 'exhibitors', 'hcls', 'hotels',
   'kgc-lifetime-achievement-awards', 'learn', 'order', 'past-speakers', 'previous-events', 'privacy', 'r',
   'review', 'rooms', 'search', 'speaker', 'speakers', 'sponsor', 'sponsor-onboarding', 'sponsor-report', 'startup-pitch', 'submit',
   'team', 'terms', 'ticket', 'tickets', 'u',

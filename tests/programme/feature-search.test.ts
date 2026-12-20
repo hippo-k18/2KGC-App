@@ -35,8 +35,8 @@ describe('the index itself', () => {
     // Email Log (T274), which Whova has no screens for, and the call for
     // speakers' five screens (T293), Content › Learn Page (T309) and Tools ›
     // Change requests (T428), the call for speakers' Speakers (T444) and Tools ›
-    // Moderator Tools › App Feedback (T481).
-    expect(ENTRIES.length).toBe(226);
+    // Moderator Tools › App Feedback (T481), and Content › Hotels (T610).
+    expect(ENTRIES.length).toBe(227);
   });
 
   it('finds the Reports queue', () => {
@@ -193,6 +193,9 @@ const DEMO: [query: string, expected: string][] = [
   ['handouts', 'content/documents-and-videos/documents'],
   ['recording', 'content/documents-and-videos/video-hosting'],
   ['shuttle', 'content/logistics-center'],
+  ['hotel', 'content/hotels'],
+  ['room block', 'content/hotels'],
+  ['where to stay', 'content/hotels'],
 
   // Partners
   ['vendor', 'content/exhibitor-center/exhibitor-manager'],

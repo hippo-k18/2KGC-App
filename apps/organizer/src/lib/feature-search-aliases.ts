@@ -95,7 +95,8 @@ export const ALIASES: Record<string, string[]> = {
   'content/documents-and-videos/documents': ['handout', 'handouts', 'slides', 'pdf', 'materials', 'upload files'],
   'content/branding-center/customize-resources': ['custom page', 'pages', 'wifi', 'wi-fi', 'faq', 'venue info', 'write a page'],
   'content/documents-and-videos/video-hosting': ['recording', 'recordings', 'videos'],
-  'content/logistics-center': ['logistics', 'shuttle', 'hotel', 'travel', 'parking', 'directions'],
+  'content/logistics-center': ['logistics', 'shuttle', 'travel', 'parking', 'directions'],
+  'content/hotels': ['hotel', 'accommodation', 'room block', 'group rate', 'lodging', 'where to stay', 'booking link'],
 
   // ── Partners ───────────────────────────────────────────────────────────
   'content/exhibitor-center/exhibitor-manager': ['vendor', 'vendors', 'booth', 'booths', 'stand', 'stands'],

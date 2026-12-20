@@ -49,6 +49,7 @@ ROUTES=(
   "home-survey|kgc://home/survey/seed-survey-keynote"
   "home-documents|kgc://home/documents"
   "home-logistics|kgc://home/logistics"
+  "home-hotels|kgc://home/hotels"
   "home-page|kgc://home/page/$PAGE"
   "me|kgc://me"
   "me-more|kgc://me|scroll2"

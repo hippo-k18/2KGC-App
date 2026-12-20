@@ -82,6 +82,7 @@ export const RESERVED_PAGE_SLUGS: readonly string[] = [
   "sponsor-report",
   "favicon.ico",
   "hcls",
+  "hotels",
   "kgc-lifetime-achievement-awards",
   "learn",
   "order",

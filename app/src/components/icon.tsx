@@ -99,6 +99,8 @@ const ANDROID_EQUIVALENT = {
   calendar: 'event',
   /** The first tutorial card (T522): Home, as on the tab bar. */
   house: 'home',
+  /** Hotels (T610). */
+  'bed.double': 'hotel',
   /** "Add to Agenda". The one row that costs a second font — see above. */
   'calendar.badge.plus': { mc: 'calendar-plus' },
   magnifyingglass: 'search',

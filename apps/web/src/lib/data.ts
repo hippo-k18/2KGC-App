@@ -11,6 +11,7 @@ import {
   type CallDoc,
   type CallMilestone,
   type DocumentDoc,
+  type HotelDoc,
   type ExhibitorDoc,
   type PageContentDoc,
   type PageContentKey,
@@ -40,6 +41,8 @@ import {
   resolveEventBasics,
   resolveSponsorTiers,
   servableLogoURL,
+  compareHotels,
+  servableHotel,
   sortPages,
   tierRank,
   tierSize,
@@ -925,6 +928,46 @@ export async function listPublicDocuments(): Promise<PublicDocument[]> {
           ...(d.sessionId ? { sessionId: d.sessionId } : {}),
         }),
       );
+  }, []);
+}
+
+// ---------------------------------------------------------------------------
+// Hotels
+// ---------------------------------------------------------------------------
+
+export interface PublicHotel {
+  id: string;
+  name: string;
+  url: string;
+  /** The site the booking link opens, printed beside it. */
+  host: string;
+  address?: string;
+  rate?: string;
+  bookBy?: string;
+  note?: string;
+}
+
+/**
+ * The hotels on show, in the organizer's order. Hidden ones are dropped here,
+ * on the server, and filtered in memory like the lists above.
+ */
+export async function listPublicHotels(): Promise<PublicHotel[]> {
+  return shared('listPublicHotels', async () => {
+    const snap = await db().collection(COLLECTIONS.hotels).where('eventId', '==', EVENT_ID).get();
+    return snap.docs
+      .map((d) => ({ id: d.id, ...(d.data() as HotelDoc) }))
+      .filter(servableHotel)
+      .sort(compareHotels)
+      .map((h) => ({
+        id: h.id,
+        name: h.name,
+        url: h.url,
+        host: linkHost(h.url),
+        ...(h.address ? { address: h.address } : {}),
+        ...(h.rate ? { rate: h.rate } : {}),
+        ...(h.bookBy ? { bookBy: h.bookBy } : {}),
+        ...(h.note ? { note: h.note } : {}),
+      }));
   }, []);
 }
 

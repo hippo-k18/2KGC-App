@@ -1892,6 +1892,18 @@ service cloud.firestore {
     }
 
     /**
+     * Hotel booking links (T610). The same arrangement as `pages`: an attendee
+     * reads only a hotel with `visible == true`, so a `list` has to carry that
+     * filter, and nobody writes from a client. A hotel is a link people are
+     * told to book and pay through, so only the dashboard may set it.
+     */
+    match /hotels/{hotelId} {
+      allow read: if isRegistered()
+        && (resource.data.visible == true || isOrganizer());
+      allow write: if false;
+    }
+
+    /**
      * Surveys — session feedback and the post-event survey.
      *
      * The `status` predicate is the one `sessions` already makes, for the same
