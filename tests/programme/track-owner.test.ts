@@ -18,6 +18,7 @@ import {
   parseScopeKeys,
   splitScopeKey,
   seesEventStats,
+  typesInScope,
 } from '../../apps/organizer/src/lib/team-core';
 import { NAV, allPaths } from '../../apps/organizer/src/lib/nav';
 
@@ -294,5 +295,28 @@ describe('every call-for-papers server action checks the track or the role', () 
         expect(src, rel).toMatch(/inCfpScope\(scope,/);
       }
     }
+  });
+});
+
+describe('the session types a person can filter by (T609)', () => {
+  const CALL_TYPES = ['talk', 'workshop', 'hcls', 'poster'] as const;
+
+  it('is every type of the call for the program chair and an owner, the multi-role case included', () => {
+    for (const roles of [['reviews'], ['owner'], ['trackOwner', 'reviews']] as TeamRole[][]) {
+      expect(typesInScope(cfpScope(roles, ['type:hcls']), CALL_TYPES, []), roles.join()).toEqual([...CALL_TYPES]);
+    }
+  });
+
+  it('is only their own types for a track owner, in the order of the call', () => {
+    const scope = cfpScope(['trackOwner', 'agenda'], ['type:poster', 'type:hcls']);
+    expect(typesInScope(scope, CALL_TYPES, [])).toEqual(['hcls', 'poster']);
+    // A type they own that this call does not offer is not a filter on it.
+    expect(typesInScope(cfpScope(TO, ['type:demo']), CALL_TYPES, [])).toEqual([]);
+    expect(typesInScope(cfpScope(TO, []), CALL_TYPES, [])).toEqual([]);
+  });
+
+  it('reads the types off the visible submissions when the key is a real track', () => {
+    const scope = cfpScope(TO, ['track:t1', 'type:poster']);
+    expect(typesInScope(scope, CALL_TYPES, [{ sessionType: 'talk' }, { sessionType: null }, {}])).toEqual(['talk', 'poster']);
   });
 });

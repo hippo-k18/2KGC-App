@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { requireCfpAccess } from '@/lib/auth';
 import { ROUTES } from '@/lib/nav';
-import { canOpen, inCfpScope } from '@/lib/team-core';
+import { canOpen, inCfpScope, typesInScope } from '@/lib/team-core';
 import { currentCfpCallId, getCfpCall, listCfpSubmissions } from '@/lib/cfp';
 import {
   REVIEW_HELP,
@@ -54,7 +54,9 @@ export default async function ReviewPage({
   }
 
   const all = (await listCfpSubmissions(call.id)).filter((r) => inCfpScope(scope, r));
-  const type = sp.type && (call.sessionTypes as string[]).includes(sp.type) ? sp.type : undefined;
+  // Only the types a track owner has (T609); a `?type=` outside them is ignored.
+  const types = typesInScope(scope, call.sessionTypes, all);
+  const type = sp.type && (types as string[]).includes(sp.type) ? sp.type : undefined;
   const counts = reviewCounts(all);
   const queue = reviewQueue(all, call.cfp.lastPassAtMs).filter(
     ({ row }) => !type || row.sessionType === type,
@@ -105,7 +107,7 @@ export default async function ReviewPage({
       />
 
       <Panel>
-        <TypeFilter base={`${CFA_BASE}/review`} current={type} params={{ call: sp.call }} types={call.sessionTypes} />
+        <TypeFilter base={`${CFA_BASE}/review`} current={type} params={{ call: sp.call }} types={types} />
         {queue.length === 0 ? (
           <p className="body-2" style={{ margin: 0 }}>
             Nothing is waiting for a decision{type ? ` among the ${type}s` : ''}.

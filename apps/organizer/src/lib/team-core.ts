@@ -355,6 +355,26 @@ export function inCfpScope(
   return keysOf(sub).some((k) => scope.has(k));
 }
 
+/**
+ * The session types to offer as a filter (T609): the call's own types, cut to
+ * the ones this scope can find something under.
+ *
+ * A `type:` key names its type outright. A `track:` key says nothing about
+ * type, so for those the types are read off `visible`, the submissions already
+ * cut down by `inCfpScope()`. Everyone with the whole call gets every type.
+ * Also what a `?type=` is checked against, so a type outside the scope is
+ * ignored like any other unknown value.
+ */
+export function typesInScope<T extends string>(
+  scope: CfpScope,
+  types: readonly T[],
+  visible: readonly { sessionType?: string | null }[],
+): T[] {
+  if (scope === null) return [...types];
+  const seen = new Set(visible.map((s) => s.sessionType));
+  return types.filter((t) => scope.has(typeKey(t)) || seen.has(t));
+}
+
 /** Does a submission match one chosen key (the Speakers screen's filter, the email to a track)? */
 export function matchesKey(sub: { trackId?: string | null; sessionType?: string | null }, key: string): boolean {
   return keysOf(sub).includes(key);
