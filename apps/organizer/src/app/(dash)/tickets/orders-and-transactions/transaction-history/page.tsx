@@ -42,6 +42,8 @@ export const dynamic = 'force-dynamic';
  */
 
 type Entry = {
+  /** Stable per row, so an open raw-error toggle stays with its entry when the page or filter changes (T619). */
+  id: string;
   at: string;
   kind: 'purchase' | 'refund' | 'invoice-raised' | 'email';
   who: string;
@@ -81,6 +83,7 @@ export default async function TransactionHistoryPage({
   for (const o of orders) {
     if (o.channel === 'invoice' && o.status === 'pending') {
       entries.push({
+        id: `invoice-raised:${o.id}`,
         at: o.purchasedAt,
         kind: 'invoice-raised',
         who: o.companyName ?? o.email,
@@ -92,6 +95,7 @@ export default async function TransactionHistoryPage({
       });
     } else {
       entries.push({
+        id: `purchase:${o.id}`,
         at: o.purchasedAt,
         kind: 'purchase',
         who: o.buyerName || o.email,
@@ -116,6 +120,7 @@ export default async function TransactionHistoryPage({
      */
     if (o.refundedCents > 0) {
       entries.push({
+        id: `refund:${o.id}`,
         at: o.refundedAt ?? o.purchasedAt,
         kind: 'refund',
         who: o.buyerName || o.email,
@@ -133,6 +138,7 @@ export default async function TransactionHistoryPage({
 
   for (const e of emails) {
     entries.push({
+      id: `email:${e.id}`,
       at: e.at,
       kind: 'email',
       who: e.to,
@@ -277,6 +283,7 @@ export default async function TransactionHistoryPage({
             { key: 'what', label: 'What', className: 'cell-fill' },
             { key: 'amt', label: 'Amount', className: 'cell-sm' },
           ]}
+          rowKeys={rows.map((e) => e.id)}
           rows={wrapCol(rows.map((e) => [
             <span key="w" className="muted" style={{ fontSize: 12 }}>
               {dayOfInstant(e.at)}

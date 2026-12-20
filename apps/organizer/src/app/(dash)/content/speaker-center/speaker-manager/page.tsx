@@ -390,7 +390,7 @@ export default async function SpeakerManagerPage({
           <h2 className="section-header" style={{ marginTop: 0 }}>
             {editing ? `Edit ${editing.name}` : 'New speaker'}
           </h2>
-          <SpeakerForm existing={editing} />
+          <SpeakerForm key={editing?.id ?? 'new'} existing={editing} />
         </Panel>
       ) : (
         <>

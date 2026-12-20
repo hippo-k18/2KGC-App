@@ -114,7 +114,7 @@ export default async function CustomizeResourcesPage({
           <h2 style={{ fontSize: 15, marginTop: 0 }}>
             {editing ? `Edit “${editing.title}”` : 'New page'}
           </h2>
-          <PageForm existing={editing} />
+          <PageForm key={editing?.id ?? 'new'} existing={editing} />
         </Panel>
       ) : (
         <Panel>

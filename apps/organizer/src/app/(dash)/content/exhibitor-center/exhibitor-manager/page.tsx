@@ -172,7 +172,7 @@ export default async function ExhibitorManagerPage({
           <h2 style={{ fontSize: 15, marginTop: 0 }}>
             {editing ? `Edit ${editing.name}` : 'New exhibitor'}
           </h2>
-          <ExhibitorForm existing={editing} />
+          <ExhibitorForm key={editing?.id ?? 'new'} existing={editing} />
         </Panel>
       ) : (
         <Panel>

@@ -236,10 +236,33 @@ describe('every table that had the bug passes record ids', () => {
     ['attendees/categories/page.tsx', 'rows={pageRows.map((a) =>', 'rowKeys={pageRows.map((a) => a.registrationId ?? a.email)}'],
     ['content/speaker-center/speaker-manager/page.tsx', 'rows={pageRows.map((s) => [', 'rowKeys={pageRows.map((s) => s.id)}'],
     ['content/call-for-speakers-abstracts/reviewers/page.tsx', 'rows={reviewers.map((r) => [', 'rowKeys={reviewers.map((r) => r.id)}'],
+    ['tickets/ticket-setup/1-7-registration-settings/page.tsx', 'rows={group.rows.map((r) => [', 'rowKeys={group.rows.map((r) => r.id)}'],
+    ['tickets/exhibitor-ticket-setup/2-3-booth-selection/page.tsx', 'rows={booths.map((b) => [', 'rowKeys={booths.map((b) => b.id)}'],
+    ['tools/moderator-tools/app-feedback/page.tsx', 'rows={rows.map((r) => [', 'rowKeys={rows.map((r) => r.id)}'],
+    ['engagement/gathering-screen.tsx', 'rows={rows.map((g) => [', 'rowKeys={rows.map((g) => g.id)}'],
+    ['content/exhibitor-center/passport-contest/page.tsx', 'rows={booths.map((b) => [', 'rowKeys={booths.map((b) => b.id)}'],
+    ['tickets/orders-and-transactions/transaction-history/page.tsx', 'rows={wrapCol(rows.map((e) => [', 'rowKeys={rows.map((e) => e.id)}'],
   ];
 
   it.each(cases)('%s: %s', (file, rows, keys) => {
     expect(tableWith(file, rows)).toContain(keys);
+  });
+
+  // An edit form opened by a ?edit= link stayed mounted when the link changed, so typed text
+  // from one record could be saved onto the next. Each is keyed by the record it edits.
+  it.each([
+    ['attendees/release-and-consent-forms/page.tsx', "<ConsentForm key={editing?.id ?? 'new'}"],
+    ['content/agenda-center/track-manager/page.tsx', "<TrackForm key={editing?.id ?? 'new'}"],
+    ['content/logistics-center/page.tsx', "<RoomForm key={editing?.id ?? 'new'}"],
+    ['content/exhibitor-center/exhibitor-manager/page.tsx', "<ExhibitorForm key={editing?.id ?? 'new'}"],
+    ['content/branding-center/customize-resources/page.tsx', "<PageForm key={editing?.id ?? 'new'}"],
+    ['content/sponsor-center/sponsor-manager/page.tsx', "<SponsorForm key={formValues?.id ?? 'new'}"],
+    ['content/project-management/projects-and-checklists/page.tsx', "<TaskForm key={editingRow?.id ?? 'new'}"],
+    ['content/speaker-center/speaker-manager/page.tsx', "<SpeakerForm key={editing?.id ?? 'new'}"],
+    ['content/call-for-speakers-abstracts/page.tsx', "<CallForm key={editing?.id ?? 'new'}"],
+    ['engagement/survey-screen.tsx', "<SurveyForm key={editing?.id ?? 'new'}"],
+  ])('%s keys its edit form by record', (file, tag) => {
+    expect(readFileSync(resolve(dash, file), 'utf8')).toContain(tag);
   });
 
   it('builds the form builder keys from the same three parts as its rows', () => {

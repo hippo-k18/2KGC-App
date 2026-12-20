@@ -169,6 +169,7 @@ export default async function RegistrationSettingsPage() {
                   { key: 's', label: 'Status', className: 'cell-md' },
                   { key: 'a', label: '', className: 'cell-fill' },
                 ]}
+                rowKeys={group.rows.map((r) => r.id)}
                 rows={group.rows.map((r) => [
                   <span key="n">
                     <strong>{r.name}</strong>

@@ -97,7 +97,7 @@ export default async function ReleaseAndConsentFormsPage({
       {showForm ? (
         <Panel>
           <h2 className="section-header">{editing ? 'Edit form' : 'New consent form'}</h2>
-          <ConsentForm existing={editing} />
+          <ConsentForm key={editing?.id ?? 'new'} existing={editing} />
         </Panel>
       ) : reg ? (
         <>

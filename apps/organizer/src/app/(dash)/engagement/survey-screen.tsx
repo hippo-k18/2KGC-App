@@ -175,7 +175,7 @@ export async function SurveyScreen({
           <h2 style={{ fontSize: 15, marginTop: 0 }}>
             {editing ? `Edit “${editing.title}”` : 'New survey'}
           </h2>
-          <SurveyForm existing={editing} sessions={sessions} fixedSession={mode === 'session'} />
+          <SurveyForm key={editing?.id ?? 'new'} existing={editing} sessions={sessions} fixedSession={mode === 'session'} />
         </Panel>
       ) : (
         <Panel>

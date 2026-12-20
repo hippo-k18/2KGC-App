@@ -108,6 +108,7 @@ export default async function AppFeedbackPage({
             { key: 'when', label: 'Received', className: 'cell-sm' },
             { key: 'status', label: 'Status', className: 'cell-sm' },
           ]}
+          rowKeys={rows.map((r) => r.id)}
           rows={rows.map((r) => [
             r.hasImage && !r.demo ? (
               <FeedbackThumb key="i" href={imageHref(r.id)} alt={`Screenshot from ${r.sender}`} />

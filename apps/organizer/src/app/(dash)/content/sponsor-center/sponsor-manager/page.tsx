@@ -581,7 +581,7 @@ export default async function SponsorManagerPage({
             <h2 style={{ fontSize: 15, marginTop: 0 }}>
               {editing ? `Edit ${editing.name}` : 'New sponsor'}
             </h2>
-            <SponsorForm existing={formValues} tiers={tiers} staff={staff} requests={requests} />
+            <SponsorForm key={formValues?.id ?? 'new'} existing={formValues} tiers={tiers} staff={staff} requests={requests} />
             {editing ? (
               <>
                 {selfOnboarding ? (
