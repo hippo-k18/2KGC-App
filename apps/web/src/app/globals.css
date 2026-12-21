@@ -11153,8 +11153,6 @@ body:has([data-home-venue]) .venue-home {
 .lta-nominees a {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
   height: 100%;
   padding: 18px 22px;
   background: var(--white);
@@ -11165,24 +11163,20 @@ body:has([data-home-venue]) .venue-home {
   font-weight: 600;
   line-height: 1.4;
   text-decoration: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-}
-
-/* A small arrow: each name opens the nominee's own page in a new tab. */
-.lta-nominees a::after {
-  content: "\2197";
-  content: "\2197" / "";
-  flex: none;
-  color: var(--palette-2);
-  font-weight: 400;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
 }
 
 .lta-nominees a:hover,
 .lta-nominees a:focus-visible {
   border-color: var(--palette-2);
   box-shadow: 0 2px 10px rgb(38 55 89 / 0.12);
+  color: var(--palette-2);
+  text-decoration-line: underline;
 }
 
 .lta-vote-cta {
   margin-top: 32px;
+  text-align: center;
 }
