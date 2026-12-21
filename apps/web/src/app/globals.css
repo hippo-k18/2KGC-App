@@ -11114,69 +11114,276 @@ body:has([data-home-venue]) .venue-home {
 }
 
 /*
- * The 2027 Lifetime Achievement Award vote (T620V). It spans the page's normal
- * content width (`wrap-kgc`), heading and text left-aligned, with the nominees
- * as white cards in a grid: one across on a phone, two on a tablet, four on a
- * desktop, the same steps as `.g4`.
+ * The 2027 Lifetime Achievement Award vote (T620V). Full content width
+ * (`wrap-kgc`), heading left, Vote now centred under the nominees.
+ *
+ * Shared parts first, then the two treatments the owner is choosing between,
+ * keyed off `.lta-vote-cards` and `.lta-vote-roll` on the section.
+ *
+ * Each nominee is one link: their KGC speaker photo or their initials, the
+ * name, and an affiliation only where the site already had one. Eight of the
+ * thirteen have no photo, so the initials are deliberately quiet (navy on a
+ * white disc, not a saturated block) and the five photos are what the eye
+ * lands on. The hover ring is the `/speakers` teal node ring.
  */
 .lta-vote-head {
   text-align: left;
-  margin-bottom: 12px;
+  margin-bottom: 10px;
 }
 
 .lta-vote-intro {
-  margin: 0 0 28px;
+  margin: 0 0 36px;
   font-size: 18px;
+  line-height: 1.6;
 }
 
 .lta-nominees {
   list-style: none;
   margin: 0;
   padding: 0;
-  display: grid;
-  gap: 16px;
-  grid-template-columns: 1fr;
-}
-
-@media (width >= 560px) {
-  .lta-nominees {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-}
-
-@media (width >= 1040px) {
-  .lta-nominees {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
 }
 
 .lta-nominees a {
-  display: flex;
-  align-items: center;
-  height: 100%;
-  padding: 18px 22px;
-  background: var(--white);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--heading);
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 1.4;
+  color: inherit;
   text-decoration: none;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
 }
 
-.lta-nominees a:hover,
-.lta-nominees a:focus-visible {
-  border-color: var(--palette-2);
-  box-shadow: 0 2px 10px rgb(38 55 89 / 0.12);
+.lta-nominee-face {
+  display: block;
+  flex: none;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 0 0 1px rgb(16 36 58 / 8%), 0 0 0 8px rgb(23 85 106 / 0%);
+  transition: box-shadow 0.2s ease;
+}
+
+.lta-nominee-initials {
+  display: grid;
+  place-items: center;
+  background: var(--white);
   color: var(--palette-2);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+}
+
+.lta-nominee-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.lta-nominee-name {
+  font-weight: 700;
   text-decoration-line: underline;
+  text-decoration-color: transparent;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+  transition: color 0.2s ease, text-decoration-color 0.2s ease;
+}
+
+.lta-nominees a:hover .lta-nominee-name,
+.lta-nominees a:focus-visible .lta-nominee-name {
+  text-decoration-color: currentColor;
+}
+
+.lta-nominees a:hover .lta-nominee-face,
+.lta-nominees a:focus-visible .lta-nominee-face {
+  box-shadow: 0 0 0 1px var(--palette-6), 0 0 0 8px rgb(23 85 106 / 14%);
 }
 
 .lta-vote-cta {
-  margin-top: 32px;
+  margin-top: 44px;
   text-align: center;
+}
+
+/* ---- Option A: photo cards, the `/speakers` tile in miniature. ----------- */
+.lta-vote-cards {
+  padding: 56px 0 76px;
+}
+
+/* Flex, not grid, so the 13th card sits centred under the row above it. */
+.lta-vote-cards .lta-nominees {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 24px;
+  --per-row: 5;
+}
+
+.lta-vote-cards .lta-nominees li {
+  flex: 0 0 calc((100% - (var(--per-row) - 1) * 24px) / var(--per-row));
+  min-width: 0;
+}
+
+.lta-vote-cards .lta-nominees a {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  height: 100%;
+  padding: 32px 18px 28px;
+  border-radius: 14px;
+  background: var(--palette-7);
+  text-align: center;
+  transition: background 0.2s ease;
+}
+
+.lta-vote-cards .lta-nominees a:hover,
+.lta-vote-cards .lta-nominees a:focus-visible {
+  background: var(--palette-3);
+}
+
+.lta-vote-cards .lta-nominee-face {
+  width: 120px;
+  height: 120px;
+}
+
+.lta-vote-cards .lta-nominee-initials {
+  font-size: 2rem;
+}
+
+.lta-vote-cards .lta-nominee-text {
+  margin-top: 20px;
+  align-items: center;
+}
+
+.lta-vote-cards .lta-nominee-name {
+  font-size: 19px;
+  line-height: 1.35;
+  color: var(--heading);
+}
+
+.lta-vote-cards .lta-nominees a:hover .lta-nominee-name,
+.lta-vote-cards .lta-nominees a:focus-visible .lta-nominee-name {
+  color: var(--palette-2);
+}
+
+.lta-vote-cards .lta-nominee-org {
+  margin-top: 4px;
+  font-size: 14px;
+  color: #555;
+}
+
+@media (width < 1200px) {
+  .lta-vote-cards .lta-nominees { --per-row: 4; }
+}
+
+@media (width < 900px) {
+  .lta-vote-cards .lta-nominees { --per-row: 3; }
+}
+
+@media (width < 640px) {
+  .lta-vote-cards .lta-nominees { --per-row: 2; gap: 14px; }
+  .lta-vote-cards .lta-nominees li { flex-basis: calc((100% - 14px) / 2); }
+  .lta-vote-cards .lta-nominees a { padding: 22px 10px 18px; }
+  .lta-vote-cards .lta-nominee-face { width: 84px; height: 84px; }
+  .lta-vote-cards .lta-nominee-initials { font-size: 1.5rem; }
+  .lta-vote-cards .lta-nominee-text { margin-top: 14px; }
+  .lta-vote-cards .lta-nominee-name { font-size: 16px; }
+  .lta-vote-cards .lta-nominee-org { font-size: 13px; }
+}
+
+/* ---- Option B: a roll call on the deep navy band, like "Why attend". ----- */
+.lta-vote-roll {
+  padding: 72px 0 84px;
+  background: var(--palette-1);
+  color: var(--palette-3);
+}
+
+.lta-vote-roll .lta-vote-head {
+  color: var(--white);
+  font-size: 40px;
+  line-height: 1.25;
+}
+
+.lta-vote-roll .lta-vote-intro {
+  color: var(--palette-3);
+  margin-bottom: 44px;
+}
+
+.lta-vote-roll .lta-nominees {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  column-gap: 40px;
+}
+
+.lta-vote-roll .lta-nominees li {
+  border-top: 1px solid rgb(224 229 238 / 18%);
+}
+
+.lta-vote-roll .lta-nominees a {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  min-height: 100%;
+  padding: 20px 0;
+}
+
+.lta-vote-roll .lta-nominee-face {
+  width: 56px;
+  height: 56px;
+  box-shadow: 0 0 0 1px rgb(224 229 238 / 24%), 0 0 0 6px rgb(141 204 238 / 0%);
+}
+
+.lta-vote-roll .lta-nominees a:hover .lta-nominee-face,
+.lta-vote-roll .lta-nominees a:focus-visible .lta-nominee-face {
+  box-shadow: 0 0 0 1px var(--palette-4), 0 0 0 6px rgb(141 204 238 / 18%);
+}
+
+.lta-vote-roll .lta-nominee-initials {
+  font-size: 1.05rem;
+  background: rgb(224 229 238 / 10%);
+  color: var(--palette-3);
+}
+
+/* The section after the vote has no top padding of its own (it followed a
+   light band); on the dark band it needs room. */
+.lta-vote-roll + .band {
+  padding-top: 72px !important;
+}
+
+.lta-vote-roll .lta-nominee-name {
+  font-size: 20px;
+  line-height: 1.3;
+  color: var(--white);
+}
+
+.lta-vote-roll .lta-nominees a:hover .lta-nominee-name,
+.lta-vote-roll .lta-nominees a:focus-visible .lta-nominee-name {
+  color: var(--palette-4);
+}
+
+.lta-vote-roll .lta-nominee-org {
+  margin-top: 3px;
+  font-size: 14px;
+  color: rgb(224 229 238 / 72%);
+}
+
+.lta-vote-roll .lta-nominees a:focus-visible {
+  outline: 2px solid var(--palette-4);
+  outline-offset: 4px;
+}
+
+@media (width < 1100px) {
+  .lta-vote-roll .lta-nominees { grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 32px; }
+}
+
+@media (width < 760px) {
+  .lta-vote-roll .lta-nominees { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
+}
+
+@media (width < 520px) {
+  .lta-vote-roll { padding: 52px 0 64px; }
+  .lta-vote-roll .lta-vote-head { font-size: 30px; }
+  .lta-vote-roll .lta-vote-intro { margin-bottom: 28px; }
+  .lta-vote-roll .lta-nominees { grid-template-columns: 1fr; }
+  .lta-vote-roll .lta-nominees a { padding: 14px 0; gap: 14px; }
+  .lta-vote-roll .lta-nominee-face { width: 48px; height: 48px; }
+  .lta-vote-roll .lta-nominee-initials { font-size: 1rem; }
+  .lta-vote-roll .lta-nominee-name { font-size: 18px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lta-nominees a,
+  .lta-nominee-face,
+  .lta-nominee-name { transition: none; }
 }

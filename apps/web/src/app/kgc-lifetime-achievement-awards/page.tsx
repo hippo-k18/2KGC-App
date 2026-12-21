@@ -79,23 +79,42 @@ const CURRENT = {
  * The 2027 voting form (the team, 2026-12-12). A Google Form, linked rather
  * than embedded so the page stays light. Remove this block when voting closes.
  */
-const VOTE = {
+type Nominee = { name: string; href: string; photo?: string; org?: string };
+
+/**
+ * Two treatments of the vote for the owner to choose between (T620V):
+ * `cards` is a grid of photo cards like `/speakers`; `roll` is a roll call of
+ * names on the site's deep navy band. Delete the loser once chosen.
+ */
+const VOTE_LAYOUT: 'cards' | 'roll' = 'cards';
+
+const VOTE: { year: number; formUrl: string; nominees: Nominee[] } = {
   year: 2027,
   formUrl: 'https://docs.google.com/forms/d/e/1FAIpQLSeE7JkOutvoHI8UgM3wr9AhUJH_lndYeuI7UiKLibtDdkpnuQ/viewform',
   // Each nominee's page is the one the team linked in the announcement and the form (2026-12-11).
+  //
+  // `photo` and `org` only where this site already has them (T620V):
+  //   - photos are the nominees' own KGC speaker photos, from `/speakers` (the
+  //     2026 roster in scripts/src/lib/speakers-2026.ts) or, for Auer, from
+  //     `/past-speakers`;
+  //   - `org` is the company on that same roster entry, except Aasman's, which
+  //     is the roster's product name ("allegrograph"), so his comes from his
+  //     past-speakers entry (Franz Inc, the company his nominee link points to).
+  // Everyone else gets their initials. Never add a photo or affiliation from
+  // anywhere else.
   nominees: [
-    { name: 'Jans Aasman', href: 'https://franz.com/about/bios/jaasman.lhtml' },
+    { name: 'Jans Aasman', href: 'https://franz.com/about/bios/jaasman.lhtml', photo: '/kgc/speakers/jans-aasman.jpg', org: 'Franz Inc' },
     { name: 'Molham Aref', href: 'https://www.linkedin.com/in/molham/' },
-    { name: 'Sören Auer', href: 'https://www.linkedin.com/in/soerenauer' },
+    { name: 'Sören Auer', href: 'https://www.linkedin.com/in/soerenauer', photo: '/kgc/past-speakers/soren-auer.webp' },
     { name: 'David Bader', href: 'https://davidbader.net/' },
     { name: 'Oscar Corcho', href: 'https://oeg.fi.upm.es/index.php/en/teachers/11-ocorcho/index.html' },
     { name: 'Pat Hayes', href: 'https://www.wikidata.org/wiki/Q7143532' },
     { name: 'Pascal Hitzler', href: 'https://www.linkedin.com/in/pascalhitzler/' },
     { name: 'Ian Horrocks', href: 'https://en.wikipedia.org/wiki/Ian_Horrocks' },
-    { name: 'Atanas Kiryakov', href: 'https://graphwise.ai/author/atanas-kiryakov/' },
-    { name: 'Dave McComb', href: 'https://www.linkedin.com/in/davemccomb/' },
+    { name: 'Atanas Kiryakov', href: 'https://graphwise.ai/author/atanas-kiryakov/', photo: '/kgc/speakers/atanas-kiryakov.jpg', org: 'Graphwise' },
+    { name: 'Dave McComb', href: 'https://www.linkedin.com/in/davemccomb/', photo: '/kgc/speakers/dave-mccomb.jpg', org: 'Semantic Arts' },
     { name: 'Andy Seaborne', href: 'https://uk.linkedin.com/in/andyseaborne' },
-    { name: 'Evren Sirin', href: 'https://www.stardog.com/company/about/' },
+    { name: 'Evren Sirin', href: 'https://www.stardog.com/company/about/', photo: '/kgc/speakers/evren-sirin.jpg', org: 'Stardog' },
     { name: 'Frank van Harmelen', href: 'https://www.cs.vu.nl/~frankh/' },
   ],
 };
@@ -210,6 +229,23 @@ function Laureate({ recipient: r, year }: { recipient: Recipient; year?: number 
   );
 }
 
+/** First letters of the first and last word: "Frank van Harmelen" is FH. */
+function initials(name: string) {
+  const words = name.split(/\s+/);
+  return (words[0][0] + (words.length > 1 ? words[words.length - 1][0] : '')).toUpperCase();
+}
+
+/** A nominee's KGC speaker photo, or their initials where the site has none. */
+function NomineeFace({ nominee: n }: { nominee: Nominee }) {
+  return n.photo ? (
+    <Image className="lta-nominee-face" src={n.photo} alt="" width={240} height={240} sizes="120px" />
+  ) : (
+    <span className="lta-nominee-face lta-nominee-initials" aria-hidden="true">
+      {initials(n.name)}
+    </span>
+  );
+}
+
 /** Re-read every 30 seconds, so the ticket-sales switch reaches this page. */
 export const revalidate = 30;
 
@@ -229,8 +265,11 @@ export default async function AwardsPage() {
         </div>
       </section>
 
-      {/* Full content width, left-aligned, nominees in a grid (T620V). */}
-      <section className="band" id="vote" style={{ padding: '48px 0 64px', scrollMarginTop: 'calc(var(--header-h) + 4px)' }}>
+      <section
+        className={`lta-vote lta-vote-${VOTE_LAYOUT}`}
+        id="vote"
+        style={{ scrollMarginTop: 'calc(var(--header-h) + 4px)' }}
+      >
         <div className="wrap-kgc">
           <h2 className="kgc-h2-sm lta-vote-head">Vote for the {VOTE.year} award</h2>
           <p className="lta-vote-intro">Voting is open. This year&rsquo;s nominees are:</p>
@@ -238,7 +277,11 @@ export default async function AwardsPage() {
             {VOTE.nominees.map((n) => (
               <li key={n.name}>
                 <a href={n.href} target="_blank" rel="noopener noreferrer">
-                  {n.name}
+                  <NomineeFace nominee={n} />
+                  <span className="lta-nominee-text">
+                    <span className="lta-nominee-name">{n.name}</span>
+                    {n.org ? <span className="lta-nominee-org">{n.org}</span> : null}
+                  </span>
                 </a>
               </li>
             ))}
