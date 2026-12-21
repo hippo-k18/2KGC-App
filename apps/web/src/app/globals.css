@@ -11113,24 +11113,76 @@ body:has([data-home-venue]) .venue-home {
   font-size: 0.92rem;
 }
 
-/* Lifetime Achievement Award nominees (2027 vote): a centred, balanced list. */
+/*
+ * The 2027 Lifetime Achievement Award vote (T620V). It spans the page's normal
+ * content width (`wrap-kgc`), heading and text left-aligned, with the nominees
+ * as white cards in a grid: one across on a phone, two on a tablet, four on a
+ * desktop, the same steps as `.g4`.
+ */
+.lta-vote-head {
+  text-align: left;
+  margin-bottom: 12px;
+}
+
+.lta-vote-intro {
+  margin: 0 0 28px;
+  font-size: 18px;
+}
+
 .lta-nominees {
   list-style: none;
-  margin: 0 auto;
+  margin: 0;
   padding: 0;
-  max-width: 720px;
-  columns: 3 200px;
-  column-gap: 32px;
-  text-align: center;
-  font-size: 18px;
-  line-height: 2;
+  display: grid;
+  gap: 16px;
+  grid-template-columns: 1fr;
 }
-.lta-nominees li { break-inside: avoid; }
+
+@media (width >= 560px) {
+  .lta-nominees {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (width >= 1040px) {
+  .lta-nominees {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
 .lta-nominees a {
-  color: inherit;
-  text-decoration: underline;
-  text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 100%;
+  padding: 18px 22px;
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--heading);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 1.4;
+  text-decoration: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
+
+/* A small arrow: each name opens the nominee's own page in a new tab. */
+.lta-nominees a::after {
+  content: "\2197";
+  content: "\2197" / "";
+  flex: none;
+  color: var(--palette-2);
+  font-weight: 400;
+}
+
 .lta-nominees a:hover,
-.lta-nominees a:focus-visible { text-decoration-thickness: 2px; }
+.lta-nominees a:focus-visible {
+  border-color: var(--palette-2);
+  box-shadow: 0 2px 10px rgb(38 55 89 / 0.12);
+}
+
+.lta-vote-cta {
+  margin-top: 32px;
+}

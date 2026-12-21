@@ -229,12 +229,11 @@ export default async function AwardsPage() {
         </div>
       </section>
 
-      <section className="band band-centred" id="vote" style={{ padding: '48px 0 64px', scrollMarginTop: 'calc(var(--header-h) + 4px)' }}>
-        <div className="wrap-kgc" style={{ maxWidth: 900, margin: '0 auto' }}>
-          <h2 className="kgc-h2-sm" style={{ marginBottom: 18 }}>
-            Vote for the {VOTE.year} award
-          </h2>
-          <p style={{ textAlign: 'center', marginBottom: 26 }}>Voting is open. This year&rsquo;s nominees are:</p>
+      {/* Full content width, left-aligned, nominees in a grid (T620V). */}
+      <section className="band" id="vote" style={{ padding: '48px 0 64px', scrollMarginTop: 'calc(var(--header-h) + 4px)' }}>
+        <div className="wrap-kgc">
+          <h2 className="kgc-h2-sm lta-vote-head">Vote for the {VOTE.year} award</h2>
+          <p className="lta-vote-intro">Voting is open. This year&rsquo;s nominees are:</p>
           <ul className="lta-nominees">
             {VOTE.nominees.map((n) => (
               <li key={n.name}>
@@ -244,7 +243,7 @@ export default async function AwardsPage() {
               </li>
             ))}
           </ul>
-          <div style={{ marginTop: 34 }}>
+          <div className="lta-vote-cta">
             <a className="btn btn-accent btn-kgc" href={VOTE.formUrl} target="_blank" rel="noopener noreferrer">
               Vote now
             </a>
