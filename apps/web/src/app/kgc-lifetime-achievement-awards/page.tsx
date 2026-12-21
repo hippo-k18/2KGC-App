@@ -86,7 +86,7 @@ type Nominee = { name: string; href: string; photo?: string; org?: string };
  * `cards` is a grid of photo cards like `/speakers`; `roll` is a roll call of
  * names on the site's deep navy band. Delete the loser once chosen.
  */
-const VOTE_LAYOUT: 'cards' | 'roll' = 'cards';
+const VOTE_LAYOUT: 'cards' | 'roll' = 'roll';
 
 const VOTE: { year: number; formUrl: string; nominees: Nominee[] } = {
   year: 2027,
