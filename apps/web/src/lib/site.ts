@@ -18,11 +18,12 @@ import { EVENT } from '@kgc/shared';
  * redirect to a marketing homepage. It is declared once here and read by both
  * the footer socials and `/community`, so the two cannot disagree again.
  *
- * ⚠️ It is the workspace URL, not an invite: someone who is not already a
- * member lands on a sign-in screen. Swap it for the shared invite link when
- * someone has one — the destination changes, this declaration does not.
+ * Since 2026-12-24 (T621) it is the shared invite link, so someone who is not
+ * yet a member can join. The site has no separate link for existing members:
+ * both the footer and the Community page's "Join the Slack" read this one.
  */
-export const SLACK_WORKSPACE = 'https://knowledgegraphconf.slack.com/';
+export const SLACK_WORKSPACE =
+  'https://join.slack.com/t/knowledgegraphconf/shared_invite/zt-q2px0zub-qYQSn3d9YM8uE1mt9Jd7Sg';
 
 /**
  * The conference's YouTube channel, read by the footer socials, /about and
