@@ -181,7 +181,8 @@ export default async function HclsPage() {
             curation, querying, knowledge discovery, ontology mapping, matching, reconciliation,
             machine learning approaches and applications. Several invited speakers are thought
             leaders in the healthcare and life sciences space, and a panel discussion brings together
-            experts from industry, government and academia.
+            experts from industry, government and academia. Population health is a focus area for
+            2027 submissions.
           </p>
           <p>In summary, the symposium is a platform to discuss:</p>
         </div>

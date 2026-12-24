@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { HCLS_ORGANIZERS, initials, linkLabel } from './hcls-organizers';
 
 describe('HCLS organizers (T381)', () => {
-  it('lists the six organizers in the order they were given', () => {
+  it('lists the organizers in the order they were given', () => {
     expect(HCLS_ORGANIZERS.map((o) => o.name)).toEqual([
       'Helena Deus',
       'Tom Plasterer',
@@ -12,6 +12,7 @@ describe('HCLS organizers (T381)', () => {
       'Jamie McCusker',
       'Ted Slater',
       'Analee Etheredge',
+      'Eric Little',
     ]);
   });
 
@@ -23,6 +24,7 @@ describe('HCLS organizers (T381)', () => {
       'Jamie McCusker': 'https://www.linkedin.com/in/jpmccu',
       'Ted Slater': 'https://www.linkedin.com/in/tedslater',
       'Analee Etheredge': 'https://www.linkedin.com/in/aetheredge/',
+      'Eric Little': 'https://www.linkedin.com/in/eric-little-71b2a0b/',
     });
   });
 

@@ -64,6 +64,13 @@ export const HCLS_ORGANIZERS: readonly HclsOrganizer[] = [
     /** Supplied by the owner (T414, 2026-11-16). */
     photo: '/kgc/organizers/analee-etheredge.webp',
   },
+  {
+    /** Company and link from the dashboard request (T621, 2026-12-22). */
+    name: 'Eric Little',
+    affiliation: 'Knowledge3',
+    link: 'https://www.linkedin.com/in/eric-little-71b2a0b/',
+    photo: '/kgc/past-speakers/eric-little-phd.webp',
+  },
 ];
 
 /** What the link says: the site it goes to, so nobody clicks blind. */
